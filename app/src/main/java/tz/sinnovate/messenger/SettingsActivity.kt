@@ -17,6 +17,7 @@ package tz.sinnovate.messenger
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -294,6 +295,33 @@ class SettingsActivity : Activity() {
         }
         c.addView(timing)
 
+        // [P017] Overnight sleep schedule (ver010)
+        val sleep = UiKit.card(this, "Sleep schedule")
+        sleep.tag = "sleep"
+        sleep.addView(UiKit.label(this,
+            "During these hours the account stays silent (no automatic replies or group checks). " +
+            "Messages that arrive are left as Waiting and are not auto-replied when the window ends. " +
+            "Times use this phone's clock. Default 00:00–05:00.",
+            0.85f, false, UiKit.MUTED))
+        val sleepOn = UiKit.switch(this, "Sleep schedule on", prefs.sleepEnabled) {}
+        sleep.addView(sleepOn)
+        var sleepStartAt = SleepSchedule.minutes(prefs.sleepStart)
+        var sleepEndAt = SleepSchedule.minutes(prefs.sleepEnd)
+        val sleepStartBtn = UiKit.button(this, "Start  " + SleepSchedule.format(sleepStartAt), primary = false) {}
+        val sleepEndBtn = UiKit.button(this, "End  " + SleepSchedule.format(sleepEndAt), primary = false) {}
+        fun pickSleep(title: String, initial: Int, set: (Int) -> Unit, btn: android.widget.Button) {
+            TimePickerDialog(this, { _, h, m ->
+                val v = h * 60 + m
+                set(v)
+                btn.text = title + "  " + SleepSchedule.format(v)
+            }, initial / 60, initial % 60, true).show()
+        }
+        sleepStartBtn.setOnClickListener { pickSleep("Start", sleepStartAt, { sleepStartAt = it }, sleepStartBtn) }
+        sleepEndBtn.setOnClickListener { pickSleep("End", sleepEndAt, { sleepEndAt = it }, sleepEndBtn) }
+        sleep.addView(sleepStartBtn)
+        sleep.addView(sleepEndBtn)
+        c.addView(sleep)
+
         // [P008] Quiet hours
         val quiet = UiKit.card(this, "Quiet hours")
         quiet.tag = "quiet"
@@ -336,6 +364,9 @@ class SettingsActivity : Activity() {
             prefs.pauseMinutes = num(pause, 60)
             prefs.maxPerHour = num(perHour, 6)
             prefs.historySize = num(history, 10)
+            prefs.sleepEnabled = sleepOn.isChecked
+            prefs.sleepStart = SleepSchedule.format(sleepStartAt)
+            prefs.sleepEnd = SleepSchedule.format(sleepEndAt)
             prefs.quietOn = quietOn.isChecked
             prefs.quietStart = num(qs, 22)
             prefs.quietEnd = num(qe, 7)

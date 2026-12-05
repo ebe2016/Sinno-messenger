@@ -48,6 +48,7 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.v }}
           name: SINNO MESSENGER ${{ steps.ver.outputs.v }}
+          body_path: RELEASE_NOTES.md
           files: SINNO_MESSENGER_*.apk
           overwrite_files: true
 
@@ -66,5 +67,6 @@ jobs:
           token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ steps.ver.outputs.v }}
           name: SINNO MESSENGER ${{ steps.ver.outputs.v }}
+          body_path: RELEASE_NOTES.md
           files: SINNO_MESSENGER_*.apk
           overwrite_files: true

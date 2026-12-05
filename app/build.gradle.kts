@@ -19,8 +19,8 @@ android {
         applicationId = "tz.sinnovate.messenger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "ver009"
+        versionCode = 10
+        versionName = "ver010"
     }
 
     signingConfigs {

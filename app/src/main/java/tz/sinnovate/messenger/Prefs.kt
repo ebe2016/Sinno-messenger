@@ -94,6 +94,17 @@ class Prefs(ctx: Context) {
         get() = int("cps_max", 7)
         set(v) = put("cps_max", v.coerceIn(1, 50))
 
+    // ver010: overnight sleep window (phone local time). Default 00:00–05:00, on.
+    var sleepEnabled: Boolean
+        get() = bool("sleep_enabled", true)
+        set(v) = put("sleep_enabled", v)
+    var sleepStart: String
+        get() = SleepSchedule.normalize(str("sleep_start", SleepSchedule.DEFAULT_START))
+        set(v) = put("sleep_start", SleepSchedule.normalize(v))
+    var sleepEnd: String
+        get() = SleepSchedule.normalize(str("sleep_end", SleepSchedule.DEFAULT_END))
+        set(v) = put("sleep_end", SleepSchedule.normalize(v))
+
     // Quiet hours (24-hour clock): no replies between start and end
     var quietOn: Boolean
         get() = bool("quiet_on", true)

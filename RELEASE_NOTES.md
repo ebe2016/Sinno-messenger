@@ -1,0 +1,1 @@
+Sleep schedule: by default the app stays silent from 00:00 to 05:00 (this phone's clock). No automatic replies, typing delays, or group-check runs during that window; messages that arrive are left as Waiting and are not auto-replied when the window ends. Change the hours from the gear next to Pause AI, or in Settings.

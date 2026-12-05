@@ -133,7 +133,10 @@ class UnansweredActivity : Activity() {
         if (prefs.apiKey(prefs.provider).isBlank()) {
             Toast.makeText(this, "Add an API key in Settings ⚙ first", Toast.LENGTH_LONG).show(); return
         }
-        Toast.makeText(this, "Writing a reply…", Toast.LENGTH_SHORT).show()
+        val sleepNote = SleepSchedule.skipNote(prefs)
+        Toast.makeText(this,
+            if (sleepNote != null) "$sleepNote – you asked for a reply, so SINNO will still write."
+            else "Writing a reply…", Toast.LENGTH_LONG).show()
         val ok = svc.answerNow(ch.key) { msg ->
             Toast.makeText(this, msg.take(200), Toast.LENGTH_LONG).show()
             build()
@@ -149,6 +152,8 @@ class UnansweredActivity : Activity() {
         if (prefs.apiKey(prefs.provider).isBlank()) {
             Toast.makeText(this, "Add an API key in Settings ⚙ first", Toast.LENGTH_LONG).show(); return
         }
+        val sleepNote = SleepSchedule.skipNote(prefs)
+        if (sleepNote != null) Toast.makeText(this, "$sleepNote – you asked for a draft, so SINNO will still write.", Toast.LENGTH_LONG).show()
         val wait = AlertDialog.Builder(this).setMessage("Writing a draft…").setCancelable(false).show()
         io.execute {
             try {

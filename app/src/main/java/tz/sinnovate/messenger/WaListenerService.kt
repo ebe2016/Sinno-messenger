@@ -259,6 +259,7 @@ class WaListenerService : NotificationListenerService() {
         if (prefs.onlyList.isNotBlank() && !listOf(prefs.onlyList).anyMatch(name)) return "chat is not on the reply-only list"
         val until = maxOf(pausedUntil[chatKey] ?: 0L, pausedByName[chatName] ?: 0L)
         if (System.currentTimeMillis() < until) return "paused after you took over"
+        SleepSchedule.skipNote(prefs)?.let { return it }
         if (inQuietHours()) return "quiet hours"
         val hour = recentSends(chatKey)
         if (hour >= prefs.maxPerHour) return "hourly reply limit reached"
@@ -347,6 +348,14 @@ class WaListenerService : NotificationListenerService() {
     // [P013] Wait a typing time that fits the reply length, then send
     private fun typeThenSend(p: Pending, provider: String, text: String) {
         if (p.cancelled) return
+        if (!p.force) {
+            val why = skipReason(p.chatKey, p.chatName, p.isGroup)
+            if (why != null) {
+                store.log(p.chatName, "SKIP", why)
+                store.noteReason(p.chatKey, why)
+                return
+            }
+        }
         val cps = rnd(prefs.cpsMin, prefs.cpsMax).coerceAtLeast(1)
         val typing = (text.length * 1000L / cps + Random.nextLong(500, 2500)).coerceIn(2000L, 45_000L)
         main.postDelayed({ send(p, provider, text) }, typing)

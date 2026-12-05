@@ -110,6 +110,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var updateStatus: String? = null
     private var lastOpenChatName: String? = "__unset__"
     private var pauseGearOpen = false
+    private var sleepGearOpen = false
     private var groupGearOpen = false
     private var groupCheck: GroupCheck? = null
     private var groupProgress: String? = null
@@ -485,6 +486,10 @@ class FloatingBubble(private val svc: WaListenerService) {
                 "Send mode: Manual  -  SINNO writes the reply; you tap Send",
                 size() - 2f, MUTED, false))
         }
+        SleepSchedule.statusLine(prefs)?.let { line ->
+            head.addView(text(line, size() - 1f, if (SleepSchedule.asleep(prefs)) RED else MUTED, true)
+                .apply { setPadding(0, dp(6), 0, 0) })
+        }
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         b.addView(head)
 
@@ -528,6 +533,11 @@ class FloatingBubble(private val svc: WaListenerService) {
                 }, "Pause length") { pauseGearOpen = !pauseGearOpen; renderBody() })
             if (pauseGearOpen) b.addView(pausePicker())
         }
+        b.addView(withTinyGear(
+            text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
+                size() - 1f, if (SleepSchedule.asleep(prefs)) RED else MUTED, SleepSchedule.asleep(prefs)),
+            "Sleep schedule") { sleepGearOpen = !sleepGearOpen; renderBody() })
+        if (sleepGearOpen) b.addView(sleepPicker())
         if (prefs.quickAction("officer")) b.addView(pill("🧑‍💼  Send to Officer list", false) {
             val chat = WaAccessibilityService.instance?.readOpenChat()
             val name = chat?.name ?: openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
@@ -612,7 +622,12 @@ class FloatingBubble(private val svc: WaListenerService) {
             hist = store.history(store.keyForName(chat.name, chat.pkg))
             if (hist.isEmpty()) return toast("No customer message visible – scroll to the latest messages")
         }
-        quickBusy = true; quickStatus = "SINNO is writing for ${chat.name}…"; renderBody()
+        quickBusy = true
+        val sleepNote = SleepSchedule.skipNote(prefs)
+        quickStatus = if (sleepNote != null)
+            "$sleepNote – you tapped reply, so SINNO will still write for ${chat.name}."
+        else "SINNO is writing for ${chat.name}…"
+        renderBody()
         io.execute {
             try {
                 CourseData.refreshIfStale(prefs)
@@ -847,6 +862,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun draft(chatKey: String, name: String) {
         if (draftBusy) return
         if (prefs.apiKey(prefs.provider).isBlank()) { toast("Add an API key in Settings first"); return }
+        SleepSchedule.skipNote(prefs)?.let { toast("$it – you asked for a draft, so SINNO will still write.") }
         draftBusy = true; draftText = null; renderBody()
         io.execute {
             val result = try {
@@ -1020,6 +1036,12 @@ class FloatingBubble(private val svc: WaListenerService) {
 
     private fun startGroupCheck() {
         if (groupCheck?.running == true) return
+        SleepSchedule.skipNote(prefs)?.let { note ->
+            toast(note)
+            groupProgress = note
+            renderBody()
+            return
+        }
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
         if (prefs.groupCheckName.isBlank()) {
             groupGearOpen = true
@@ -1141,6 +1163,49 @@ class FloatingBubble(private val svc: WaListenerService) {
             .create()
         dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dlg.show()
+    }
+
+
+    private fun sleepPicker(): LinearLayout {
+        val box = card()
+        box.addView(section("Sleep schedule", GREEN_DARK))
+        box.addView(text("During these hours the account stays silent: no automatic replies, no typing delays, and no group-check runs. Messages that arrive are left as Waiting and are not replied to when the window ends. Times use this phone's clock.",
+            size() - 2f, MUTED, false))
+        var startAt = SleepSchedule.minutes(prefs.sleepStart)
+        var endAt = SleepSchedule.minutes(prefs.sleepEnd)
+        val startBtn = pill("Start  " + SleepSchedule.format(startAt), false) {}
+        val endBtn = pill("End  " + SleepSchedule.format(endAt), false) {}
+        fun pick(title: String, initial: Int, set: (Int) -> Unit, btn: android.widget.TextView) {
+            val dlg = android.app.TimePickerDialog(ctx, { _, h, m ->
+                val v = h * 60 + m
+                set(v)
+                btn.text = title + "  " + SleepSchedule.format(v)
+            }, initial / 60, initial % 60, true)
+            dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            dlg.show()
+        }
+        startBtn.setOnClickListener { pick("Start", startAt, { startAt = it }, startBtn) }
+        endBtn.setOnClickListener { pick("End", endAt, { endAt = it }, endBtn) }
+        val on = Switch(ctx).apply {
+            text = "Sleep schedule on"
+            isChecked = prefs.sleepEnabled
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        box.addView(on)
+        box.addView(startBtn)
+        box.addView(endBtn)
+        box.addView(pill("Save", true) {
+            prefs.sleepEnabled = on.isChecked
+            prefs.sleepStart = SleepSchedule.format(startAt)
+            prefs.sleepEnd = SleepSchedule.format(endAt)
+            sleepGearOpen = false
+            toast(if (prefs.sleepEnabled)
+                "Sleep ${prefs.sleepStart}–${prefs.sleepEnd}" + (SleepSchedule.skipNote(prefs)?.let { " · $it" } ?: "")
+            else "Sleep schedule off")
+            renderBody()
+        })
+        return box
     }
 
     private fun toast(s: String) = Toast.makeText(svc, s, Toast.LENGTH_SHORT).show()

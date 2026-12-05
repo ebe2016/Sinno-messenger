@@ -127,6 +127,7 @@ class MainActivity : Activity() {
         sum.addView(UiKit.label(this,
             "• Groups: " + (if (prefs.groups) "ON" else "off (one-to-one only)") + "\n" +
             "• Reading wait: ${prefs.readMin}–${prefs.readMax} s, typing ${prefs.cpsMin}–${prefs.cpsMax} chars/s\n" +
+            "• Sleep: " + (SleepSchedule.statusLine(prefs) ?: "off") + "\n" +
             "• Quiet hours: " + (if (prefs.quietOn) "%02d:00–%02d:00".format(prefs.quietStart, prefs.quietEnd) else "off") + "\n" +
             "• Pause after you reply: ${prefs.pauseMinutes} min\n" +
             "• Max ${prefs.maxPerHour} replies per chat per hour\n" +

@@ -111,6 +111,7 @@ class GroupCheck(
             finish("The screen is off – turn it on and try again.")
             return
         }
+        SleepSchedule.skipNote(prefs)?.let { finish(it); return }
 
         val people = store.allPeople()
         val skipped = people.filter { store.isJoined(group, it.number, it.name) }
@@ -122,6 +123,7 @@ class GroupCheck(
         for (p in todo) {
             if (stop) { rows.add(Row(p.name, "stopped", "stopped by you")); break }
             if (!screenOn()) { rows.add(Row(p.name, "failed", "screen is off")); break }
+            SleepSchedule.skipNote(prefs)?.let { rows.add(Row(p.name, "stopped", it)); break }
             i++
             progress("$i/${todo.size} – ${p.name} – working…  (Skipping ${skipped.size} already joined)")
             val row = try { processOne(p, group, a11y) } catch (e: Exception) {
