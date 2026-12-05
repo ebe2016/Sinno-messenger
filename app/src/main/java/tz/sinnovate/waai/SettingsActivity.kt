@@ -1,0 +1,193 @@
+/*
+ * File: SettingsActivity.kt
+ * Purpose: Settings screen (opened with the gear icon).
+ * What it does: Lets you set the AI provider and fallback, the API key and model for ChatGPT,
+ *               Claude and Gemini (with a Test button each), the persona prompt, groups on/off,
+ *               which WhatsApp apps to watch, backup mode for the Cloud API bot, human-like
+ *               timing, quiet hours, pause and hourly limits, and ignore / reply-only lists.
+ *               Nothing is stored until you tap Save.
+ * Created: 2026-12-05
+ */
+package tz.sinnovate.waai
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.Switch
+import android.widget.Toast
+import java.util.concurrent.Executors
+
+class SettingsActivity : Activity() {
+
+    private lateinit var prefs: Prefs
+    private val io = Executors.newSingleThreadExecutor()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        build()
+    }
+
+    private fun num(e: EditText, d: Int): Int = e.text.toString().trim().toIntOrNull() ?: d
+
+    // [P001] Build the screen
+    private fun build() {
+        val c = UiKit.screen(this, "Settings", onGear = null, onBack = { finish() })
+
+        // [P002] AI choice
+        val ai = UiKit.card(this, "AI")
+        ai.addView(UiKit.label(this, "Main AI", 0.9f, true))
+        val provider = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                AiClient.PROVIDERS.map { AiClient.label(it) })
+            setSelection(AiClient.PROVIDERS.indexOf(prefs.provider).coerceAtLeast(0))
+        }
+        ai.addView(provider)
+        val fallback = UiKit.switch(this, "If it fails, try the other AIs (that have keys)", prefs.fallback) {}
+        ai.addView(fallback)
+        c.addView(ai)
+
+        // [P003] One card per provider: key, model, test
+        val keys = HashMap<String, EditText>()
+        val models = HashMap<String, EditText>()
+        for (p in AiClient.PROVIDERS) {
+            val card = UiKit.card(this, AiClient.label(p))
+            val k = UiKit.input(this, "API key", prefs.apiKey(p), secret = true)
+            val m = UiKit.input(this, "Model (default ${prefs.defaultModel(p)})", prefs.model(p))
+            keys[p] = k
+            models[p] = m
+            card.addView(UiKit.label(this, "API key", 0.85f, false, UiKit.MUTED))
+            card.addView(k)
+            card.addView(UiKit.label(this, "Model", 0.85f, false, UiKit.MUTED))
+            card.addView(m)
+            card.addView(UiKit.button(this, "Test ${AiClient.label(p)}", primary = false) {
+                testProvider(p, k.text.toString(), m.text.toString())
+            })
+            c.addView(card)
+        }
+
+        // [P004] Persona prompt
+        val persona = UiKit.card(this, "How the AI should reply")
+        val prompt = UiKit.input(this, "Instructions for the AI", prefs.systemPrompt, lines = 6)
+        persona.addView(prompt)
+        persona.addView(UiKit.button(this, "Reset to default text", primary = false) {
+            prompt.setText(Prefs.DEFAULT_PROMPT)
+        })
+        c.addView(persona)
+
+        // [P005] Which chats
+        val chats = UiKit.card(this, "Which chats")
+        val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) {}
+        val wa = UiKit.switch(this, "Watch WhatsApp", prefs.watchWhatsApp) {}
+        val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) {}
+        val ignore = UiKit.input(this, "e.g. Mama, +255712…", prefs.ignoreList)
+        val only = UiKit.input(this, "leave empty to answer everyone", prefs.onlyList)
+        chats.addView(groups)
+        chats.addView(wa)
+        chats.addView(wab)
+        chats.addView(UiKit.label(this, "Never reply to (comma-separated names/numbers)", 0.85f, false, UiKit.MUTED))
+        chats.addView(ignore)
+        chats.addView(UiKit.label(this, "Reply ONLY to (comma-separated, optional)", 0.85f, false, UiKit.MUTED))
+        chats.addView(only)
+        c.addView(chats)
+
+        // [P006] Backup mode for the Cloud API bot on the same number
+        val backup = UiKit.card(this, "Backup mode (Cloud API bot)")
+        backup.addView(UiKit.label(this,
+            "Turn this ON while coexistence is active and the Cloud API bot is answering this " +
+            "number. The app then stays silent and only logs. Turn it OFF to let the app reply.",
+            0.85f, false, UiKit.MUTED))
+        val coexist = UiKit.switch(this, "Cloud API bot is active on this number", prefs.coexistActive) {}
+        backup.addView(coexist)
+        c.addView(backup)
+
+        // [P007] Human-like timing and limits
+        val timing = UiKit.card(this, "Timing and limits")
+        val readMin = UiKit.input(this, "seconds", prefs.readMin.toString(), number = true)
+        val readMax = UiKit.input(this, "seconds", prefs.readMax.toString(), number = true)
+        val cpsMin = UiKit.input(this, "chars/second", prefs.cpsMin.toString(), number = true)
+        val cpsMax = UiKit.input(this, "chars/second", prefs.cpsMax.toString(), number = true)
+        val pause = UiKit.input(this, "minutes", prefs.pauseMinutes.toString(), number = true)
+        val perHour = UiKit.input(this, "replies", prefs.maxPerHour.toString(), number = true)
+        val history = UiKit.input(this, "messages", prefs.historySize.toString(), number = true)
+        listOf(
+            "Wait before reading – shortest (s)" to readMin,
+            "Wait before reading – longest (s)" to readMax,
+            "Typing speed – slowest (chars/s)" to cpsMin,
+            "Typing speed – fastest (chars/s)" to cpsMax,
+            "Pause a chat after you reply/open it (min)" to pause,
+            "Most replies per chat per hour" to perHour,
+            "Messages of history sent to the AI" to history
+        ).forEach { (t, e) ->
+            timing.addView(UiKit.label(this, t, 0.85f, false, UiKit.MUTED))
+            timing.addView(e)
+        }
+        c.addView(timing)
+
+        // [P008] Quiet hours
+        val quiet = UiKit.card(this, "Quiet hours")
+        val quietOn: Switch = UiKit.switch(this, "No replies during quiet hours", prefs.quietOn) {}
+        val qs = UiKit.input(this, "0–23", prefs.quietStart.toString(), number = true)
+        val qe = UiKit.input(this, "0–23", prefs.quietEnd.toString(), number = true)
+        quiet.addView(quietOn)
+        quiet.addView(UiKit.label(this, "Start hour (24h)", 0.85f, false, UiKit.MUTED))
+        quiet.addView(qs)
+        quiet.addView(UiKit.label(this, "End hour (24h)", 0.85f, false, UiKit.MUTED))
+        quiet.addView(qe)
+        c.addView(quiet)
+
+        // [P009] Save everything
+        c.addView(UiKit.button(this, "Save") {
+            prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
+            prefs.fallback = fallback.isChecked
+            for (p in AiClient.PROVIDERS) {
+                prefs.setApiKey(p, keys[p]!!.text.toString())
+                prefs.setModel(p, models[p]!!.text.toString())
+            }
+            prefs.systemPrompt = prompt.text.toString()
+            prefs.groups = groups.isChecked
+            prefs.watchWhatsApp = wa.isChecked
+            prefs.watchBusiness = wab.isChecked
+            prefs.ignoreList = ignore.text.toString()
+            prefs.onlyList = only.text.toString()
+            prefs.coexistActive = coexist.isChecked
+            val rMin = num(readMin, 20)
+            val rMax = num(readMax, 90)
+            prefs.readMin = minOf(rMin, rMax)
+            prefs.readMax = maxOf(rMin, rMax)
+            val cMin = num(cpsMin, 3)
+            val cMax = num(cpsMax, 7)
+            prefs.cpsMin = minOf(cMin, cMax)
+            prefs.cpsMax = maxOf(cMin, cMax)
+            prefs.pauseMinutes = num(pause, 60)
+            prefs.maxPerHour = num(perHour, 6)
+            prefs.historySize = num(history, 10)
+            prefs.quietOn = quietOn.isChecked
+            prefs.quietStart = num(qs, 22)
+            prefs.quietEnd = num(qe, 7)
+            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+            finish()
+        })
+    }
+
+    // [P010] Send one short test question with the key/model typed on screen (not yet saved)
+    private fun testProvider(p: String, key: String, model: String) {
+        if (key.isBlank()) {
+            Toast.makeText(this, "Type the API key first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "Testing ${AiClient.label(p)}…", Toast.LENGTH_SHORT).show()
+        val useModel = model.trim().ifEmpty { prefs.defaultModel(p) }
+        io.execute {
+            val result = try {
+                "✔ " + AiClient.askDirect(p, key.trim(), useModel, "Reply in one short friendly sentence.",
+                    listOf(AiClient.Msg("user", "Habari! Are you working?")))
+            } catch (e: Exception) {
+                "✖ ${e.message}"
+            }
+            runOnUiThread { Toast.makeText(this, result, Toast.LENGTH_LONG).show() }
+        }
+    }
+}

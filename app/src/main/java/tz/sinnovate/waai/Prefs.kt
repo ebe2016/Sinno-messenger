@@ -1,0 +1,146 @@
+/*
+ * File: Prefs.kt
+ * Purpose: Single place that stores and reads every user setting of SINNO WA AI.
+ * What it does: Wraps SharedPreferences with typed properties and default values for the
+ *               master switch, backup (coexistence) mode, AI provider choice, API keys,
+ *               models, persona prompt, human-like timing, groups, quiet hours, chat
+ *               filters and the on-screen text size.
+ * Created: 2026-12-05
+ */
+package tz.sinnovate.waai
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class Prefs(ctx: Context) {
+
+    // Storage file shared by the app screens and the notification listener service
+    private val sp: SharedPreferences =
+        ctx.applicationContext.getSharedPreferences("sinno_wa_ai", Context.MODE_PRIVATE)
+
+    // Small helpers to read/write values with one line each
+    private fun bool(k: String, d: Boolean) = sp.getBoolean(k, d)
+    private fun int(k: String, d: Int) = sp.getInt(k, d)
+    private fun str(k: String, d: String) = sp.getString(k, d) ?: d
+    private fun put(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
+    private fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
+    private fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
+
+    // Master on/off for auto-replying
+    var enabled: Boolean
+        get() = bool("enabled", false)
+        set(v) = put("enabled", v)
+
+    // Backup mode: when the Cloud API bot (coexistence) is active on this number,
+    // the app stays silent and only logs messages
+    var coexistActive: Boolean
+        get() = bool("coexist_active", false)
+        set(v) = put("coexist_active", v)
+
+    // Which AI answers first: "openai", "claude" or "gemini"
+    var provider: String
+        get() = str("provider", "openai")
+        set(v) = put("provider", v)
+
+    // Try the other providers (that have keys) if the chosen one fails
+    var fallback: Boolean
+        get() = bool("fallback", true)
+        set(v) = put("fallback", v)
+
+    // API key and model per provider
+    fun apiKey(p: String): String = str("key_$p", "")
+    fun setApiKey(p: String, v: String) = put("key_$p", v.trim())
+    fun model(p: String): String = str("model_$p", defaultModel(p))
+    fun setModel(p: String, v: String) = put("model_$p", v.trim().ifEmpty { defaultModel(p) })
+
+    fun defaultModel(p: String): String = when (p) {
+        "openai" -> "gpt-4.1-mini"
+        "claude" -> "claude-haiku-5-5"
+        else -> "gemini-2.5-flash"
+    }
+
+    // Persona / instructions sent to the AI with every chat
+    var systemPrompt: String
+        get() = str("system_prompt", DEFAULT_PROMPT)
+        set(v) = put("system_prompt", v.ifBlank { DEFAULT_PROMPT })
+
+    // Reply in group chats (off by default: one-to-one only)
+    var groups: Boolean
+        get() = bool("groups", false)
+        set(v) = put("groups", v)
+
+    // Which WhatsApp apps to watch
+    var watchWhatsApp: Boolean
+        get() = bool("watch_wa", true)
+        set(v) = put("watch_wa", v)
+    var watchBusiness: Boolean
+        get() = bool("watch_wab", true)
+        set(v) = put("watch_wab", v)
+
+    // Human-like timing: wait before "reading" (seconds) and typing speed (characters/second)
+    var readMin: Int
+        get() = int("read_min", 20)
+        set(v) = put("read_min", v.coerceIn(1, 3600))
+    var readMax: Int
+        get() = int("read_max", 90)
+        set(v) = put("read_max", v.coerceIn(1, 3600))
+    var cpsMin: Int
+        get() = int("cps_min", 3)
+        set(v) = put("cps_min", v.coerceIn(1, 50))
+    var cpsMax: Int
+        get() = int("cps_max", 7)
+        set(v) = put("cps_max", v.coerceIn(1, 50))
+
+    // Quiet hours (24-hour clock): no replies between start and end
+    var quietOn: Boolean
+        get() = bool("quiet_on", true)
+        set(v) = put("quiet_on", v)
+    var quietStart: Int
+        get() = int("quiet_start", 22)
+        set(v) = put("quiet_start", v.coerceIn(0, 23))
+    var quietEnd: Int
+        get() = int("quiet_end", 7)
+        set(v) = put("quiet_end", v.coerceIn(0, 23))
+
+    // Pause a chat for this many minutes after you reply or open it yourself
+    var pauseMinutes: Int
+        get() = int("pause_min", 60)
+        set(v) = put("pause_min", v.coerceIn(0, 10080))
+
+    // Most replies the app may send to one chat in one hour
+    var maxPerHour: Int
+        get() = int("max_per_hour", 6)
+        set(v) = put("max_per_hour", v.coerceIn(1, 100))
+
+    // How many recent messages of a chat are sent to the AI as context
+    var historySize: Int
+        get() = int("history", 10)
+        set(v) = put("history", v.coerceIn(2, 40))
+
+    // Comma-separated chat names/numbers to never answer, or (if filled) the only ones to answer
+    var ignoreList: String
+        get() = str("ignore", "")
+        set(v) = put("ignore", v)
+    var onlyList: String
+        get() = str("only", "")
+        set(v) = put("only", v)
+
+    // On-screen text size and whether it is kept after the app closes or updates
+    var textSize: Float
+        get() = sp.getFloat("text_size", 16f)
+        set(v) = sp.edit().putFloat("text_size", v).apply()
+    var saveTextSize: Boolean
+        get() = bool("save_text_size", true)
+        set(v) = put("save_text_size", v)
+
+    companion object {
+        // Default persona; editable in Settings
+        const val DEFAULT_PROMPT =
+            "You are replying to WhatsApp messages on behalf of Ismail (Sinnovate Institute, Tanzania). " +
+            "Write like a real person typing on a phone: short, warm and natural, no bullet points, " +
+            "no markdown, usually one to three sentences. Reply in the same language the sender used " +
+            "(Swahili or English). If something needs Ismail's decision or you are not sure, say he " +
+            "will get back to them shortly. Do not give specific tax figures, tax law or tax advice; " +
+            "say Ismail will follow up on that personally."
+    }
+}

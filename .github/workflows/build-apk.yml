@@ -1,0 +1,52 @@
+# File: .github/workflows/build-apk.yml
+# Purpose: Builds the SINNO WA AI APK on GitHub, so no Android Studio is needed.
+# What it does: On every push to main (or when run by hand), installs Java and the Android SDK,
+#               builds the app, names the file SINNO_WA_AI_<version>.apk and attaches it to a
+#               GitHub Release for that version, ready to download on the phone.
+# Created: 2026-12-05
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Name the APK by version
+        id: ver
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/debug/app-debug.apk "SINNO_WA_AI_${V}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SINNO_WA_AI_${{ steps.ver.outputs.v }}
+          path: SINNO_WA_AI_*.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.v }}
+          name: SINNO WA AI ${{ steps.ver.outputs.v }}
+          files: SINNO_WA_AI_*.apk
+          overwrite_files: true

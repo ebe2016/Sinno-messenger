@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  File: colors.xml
+  Purpose: Colour resources for SINNO WA AI.
+  What it does: Holds the green used behind the launcher icon.
+  Created: 2026-12-05
+-->
+<resources>
+    <color name="launcher_bg">#075E54</color>
+</resources>

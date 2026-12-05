@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  File: strings.xml
+  Purpose: Text resources for SINNO WA AI.
+  What it does: Holds the app name shown under the launcher icon and in Android settings.
+  Created: 2026-12-05
+-->
+<resources>
+    <string name="app_name">SINNO WA AI</string>
+</resources>

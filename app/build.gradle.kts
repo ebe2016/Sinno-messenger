@@ -1,0 +1,52 @@
+/*
+ * File: app/build.gradle.kts
+ * Purpose: Build settings for the SINNO WA AI Android app.
+ * What it does: Sets the package id, Android versions (min 8.0), version name ver001, and signs
+ *               every build with the fixed key in app/debug.keystore so new versions install
+ *               over old ones without uninstalling. No extra libraries are used.
+ * Created: 2026-12-05
+ */
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "tz.sinnovate.waai"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "tz.sinnovate.waai"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "ver001"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}

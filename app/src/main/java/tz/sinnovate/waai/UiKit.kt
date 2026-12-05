@@ -1,0 +1,212 @@
+/*
+ * File: UiKit.kt
+ * Purpose: Shared look and building blocks for the app's screens.
+ * What it does: Builds the green title bar (with the gear button), the text-size control
+ *               (down/up buttons plus a "Save size" tick so the size survives app restarts
+ *               and updates), white cards, labels, inputs, switches and buttons, all sized
+ *               from the chosen text size.
+ * Created: 2026-12-05
+ */
+package tz.sinnovate.waai
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+
+object UiKit {
+
+    const val GREEN = 0xFF128C7E.toInt()
+    const val GREEN_DARK = 0xFF075E54.toInt()
+    const val BG = 0xFFF0F2F5.toInt()
+    const val INK = 0xFF1F2933.toInt()
+    const val MUTED = 0xFF5F6B7A.toInt()
+    const val RED = 0xFFC0392B.toInt()
+
+    // Size used in this run when "Save size" is not ticked
+    var sessionTextSize: Float? = null
+
+    fun textSize(ctx: Context): Float = sessionTextSize ?: Prefs(ctx).textSize
+
+    fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+
+    private fun full() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    // [P001] Whole screen: title bar + text-size bar + scrolling content; returns the content column
+    fun screen(act: Activity, title: String, onGear: (() -> Unit)?, onBack: (() -> Unit)?): LinearLayout {
+        val root = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+
+        val bar = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(GREEN_DARK)
+            setPadding(dp(act, 12), dp(act, 12), dp(act, 8), dp(act, 12))
+        }
+        if (onBack != null) {
+            bar.addView(iconButton(act, R.drawable.ic_back, "Back", onBack))
+        }
+        bar.addView(TextView(act).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(act) * 1.25f)
+            setPadding(dp(act, 6), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (onGear != null) {
+            bar.addView(iconButton(act, R.drawable.ic_gear, "Settings", onGear))
+        }
+        root.addView(bar, full())
+        root.addView(textSizeBar(act), full())
+
+        val scroll = ScrollView(act)
+        val content = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(act, 16), dp(act, 12), dp(act, 16), dp(act, 24))
+        }
+        scroll.addView(content, full())
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        act.setContentView(root)
+        return content
+    }
+
+    private fun iconButton(ctx: Context, icon: Int, desc: String, onClick: () -> Unit): ImageButton =
+        ImageButton(ctx).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = desc
+            val p = dp(ctx, 8)
+            setPadding(p, p, p, p)
+            setOnClickListener { onClick() }
+        }
+
+    // [P002] Text size control: ▼ value ▲ and a tick to keep the size
+    private fun textSizeBar(act: Activity): LinearLayout {
+        val prefs = Prefs(act)
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(act, 16), dp(act, 2), dp(act, 16), dp(act, 2))
+        }
+        val size = textSize(act)
+        row.addView(label(act, "Text size", 0.85f, false, MUTED))
+        fun change(delta: Float) {
+            val v = (textSize(act) + delta).coerceIn(12f, 28f)
+            sessionTextSize = v
+            if (prefs.saveTextSize) prefs.textSize = v
+            act.recreate()
+        }
+        row.addView(smallButton(act, "▼") { change(-1f) })
+        row.addView(label(act, size.toInt().toString(), 0.95f, true, INK).apply {
+            setPadding(dp(act, 6), 0, dp(act, 6), 0)
+        })
+        row.addView(smallButton(act, "▲") { change(1f) })
+        row.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
+        row.addView(CheckBox(act).apply {
+            text = "Save size"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.85f)
+            isChecked = prefs.saveTextSize
+            setOnCheckedChangeListener { _, on ->
+                prefs.saveTextSize = on
+                if (on) prefs.textSize = textSize(act)
+            }
+        })
+        return row
+    }
+
+    private fun smallButton(ctx: Context, s: String, onClick: () -> Unit): Button =
+        Button(ctx, null, android.R.attr.borderlessButtonStyle).apply {
+            text = s
+            setTextColor(GREEN_DARK)
+            minWidth = dp(ctx, 40)
+            minimumWidth = dp(ctx, 40)
+            setOnClickListener { onClick() }
+        }
+
+    // [P003] Basic pieces
+    fun label(ctx: Context, s: String, scale: Float = 1f, bold: Boolean = false, color: Int = INK): TextView =
+        TextView(ctx).apply {
+            text = s
+            setTextColor(color)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx) * scale)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
+    fun card(ctx: Context, title: String? = null): LinearLayout {
+        val c = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(ctx, 14)
+            setPadding(p, p, p, p)
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(ctx, 12).toFloat()
+            }
+        }
+        c.layoutParams = full().apply { setMargins(0, 0, 0, dp(ctx, 12)) }
+        if (title != null) c.addView(label(ctx, title, 1.05f, true, GREEN_DARK).apply {
+            setPadding(0, 0, 0, dp(ctx, 6))
+        })
+        return c
+    }
+
+    fun button(ctx: Context, s: String, primary: Boolean = true, onClick: () -> Unit): Button =
+        Button(ctx).apply {
+            text = s
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx))
+            setTextColor(if (primary) Color.WHITE else GREEN_DARK)
+            background = GradientDrawable().apply {
+                setColor(if (primary) GREEN else Color.WHITE)
+                setStroke(dp(ctx, 1), GREEN)
+                cornerRadius = dp(ctx, 10).toFloat()
+            }
+            layoutParams = full().apply { setMargins(0, dp(ctx, 6), 0, 0) }
+            setOnClickListener { onClick() }
+        }
+
+    fun switch(ctx: Context, s: String, on: Boolean, onChange: (Boolean) -> Unit): Switch =
+        Switch(ctx).apply {
+            text = s
+            isChecked = on
+            setTextColor(INK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx))
+            setPadding(0, dp(ctx, 6), 0, dp(ctx, 6))
+            setOnCheckedChangeListener { _, v -> onChange(v) }
+        }
+
+    fun input(ctx: Context, hint: String, value: String, number: Boolean = false,
+              secret: Boolean = false, lines: Int = 1): EditText =
+        EditText(ctx).apply {
+            this.hint = hint
+            setText(value)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx))
+            inputType = when {
+                number -> InputType.TYPE_CLASS_NUMBER
+                secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                lines > 1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                else -> InputType.TYPE_CLASS_TEXT
+            }
+            if (lines > 1) {
+                minLines = lines
+                gravity = Gravity.TOP or Gravity.START
+            } else {
+                maxLines = 1
+            }
+        }
+}

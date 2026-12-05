@@ -1,0 +1,11 @@
+# File: .gitignore
+# Purpose: Keeps build output and local files out of the GitHub repo.
+# Created: 2026-12-05
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
