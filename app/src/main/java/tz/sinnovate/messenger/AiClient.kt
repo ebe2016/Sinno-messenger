@@ -6,7 +6,7 @@
  *               when the chosen one fails. Must be called off the main thread.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import org.json.JSONArray
 import org.json.JSONObject

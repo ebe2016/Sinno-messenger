@@ -1,6 +1,6 @@
 /*
  * File: WaListenerService.kt
- * Purpose: The engine of SINNO WA AI - reads WhatsApp notifications and replies through them.
+ * Purpose: The engine of SINNO MESSENGER - reads WhatsApp notifications and replies through them.
  * What it does: Listens to WhatsApp / WhatsApp Business notifications, pulls out new incoming
  *               messages, applies the rules (on/off, backup mode, groups, filters, quiet hours,
  *               pauses, hourly cap), waits a random human-like "reading" time, asks the chosen
@@ -9,7 +9,7 @@
  *               yourself.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import android.app.Notification
 import android.app.PendingIntent

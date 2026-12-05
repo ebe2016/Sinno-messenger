@@ -1,8 +1,9 @@
 # File: .github/workflows/build-apk.yml
-# Purpose: Builds the SINNO WA AI APK on GitHub, so no Android Studio is needed.
+# Purpose: Builds the SINNO MESSENGER APK on GitHub, so no Android Studio is needed.
 # What it does: On every push to main (or when run by hand), installs Java and the Android SDK,
-#               builds the app, names the file SINNO_WA_AI_<version>.apk and attaches it to a
-#               GitHub Release for that version, ready to download on the phone.
+#               builds the app, names the file SINNO_MESSENGER_<version>.apk and attaches it to a
+#               GitHub Release for that version, ready to download on the phone. If the
+#               RELEASES_TOKEN secret exists, also publishes it to the public releases repo.
 # Created: 2026-12-05
 name: Build APK
 
@@ -36,16 +37,34 @@ jobs:
         run: |
           V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "v=$V" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/debug/app-debug.apk "SINNO_WA_AI_${V}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "SINNO_MESSENGER_${V}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SINNO_WA_AI_${{ steps.ver.outputs.v }}
-          path: SINNO_WA_AI_*.apk
+          name: SINNO_MESSENGER_${{ steps.ver.outputs.v }}
+          path: SINNO_MESSENGER_*.apk
 
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.v }}
-          name: SINNO WA AI ${{ steps.ver.outputs.v }}
-          files: SINNO_WA_AI_*.apk
+          name: SINNO MESSENGER ${{ steps.ver.outputs.v }}
+          files: SINNO_MESSENGER_*.apk
+          overwrite_files: true
+
+      # Copies the APK to the PUBLIC repo ebe2016/sinno-messenger-releases, where the app's
+      # "Check for update" button looks. Runs only when the RELEASES_TOKEN secret is set.
+      - name: Check for public-release token
+        id: pub
+        env:
+          T: ${{ secrets.RELEASES_TOKEN }}
+        run: echo "ok=$([ -n "$T" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
+      - uses: softprops/action-gh-release@v2
+        if: steps.pub.outputs.ok == 'yes'
+        with:
+          repository: ebe2016/sinno-messenger-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ steps.ver.outputs.v }}
+          name: SINNO MESSENGER ${{ steps.ver.outputs.v }}
+          files: SINNO_MESSENGER_*.apk
           overwrite_files: true

@@ -5,13 +5,17 @@
  *               Claude and Gemini (with a Test button each), the persona prompt, groups on/off,
  *               which WhatsApp apps to watch, backup mode for the Cloud API bot, human-like
  *               timing, quiet hours, pause and hourly limits, and ignore / reply-only lists.
- *               Nothing is stored until you tap Save.
+ *               Nothing is stored until you tap Save. Also holds "Check for update", which
+ *               installs new versions from the public GitHub releases repo.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
+import android.widget.TextView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Spinner
@@ -28,6 +32,17 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         build()
+        showInstallStatus(intent)
+    }
+
+    // Android's installer reports back here after an update is downloaded
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        showInstallStatus(intent)
+    }
+
+    private fun showInstallStatus(i: Intent?) {
+        Updater.handleStatus(this, i)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
     }
 
     private fun num(e: EditText, d: Int): Int = e.text.toString().trim().toIntOrNull() ?: d
@@ -35,6 +50,14 @@ class SettingsActivity : Activity() {
     // [P001] Build the screen
     private fun build() {
         val c = UiKit.screen(this, "Settings", onGear = null, onBack = { finish() })
+
+        // [P011] App updates from the public releases repo
+        val upd = UiKit.card(this, "App updates")
+        upd.addView(UiKit.label(this, "Installed: SINNO MESSENGER " + Updater.installedVersion(this), 0.9f))
+        val status = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
+        upd.addView(status)
+        upd.addView(UiKit.button(this, "Check for update") { checkForUpdate(status) })
+        c.addView(upd)
 
         // [P002] AI choice
         val ai = UiKit.card(this, "AI")
@@ -188,6 +211,57 @@ class SettingsActivity : Activity() {
                 "✖ ${e.message}"
             }
             runOnUiThread { Toast.makeText(this, result, Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    // [P012] Look for a newer version online and offer to install it
+    private fun checkForUpdate(status: TextView) {
+        status.text = "Checking…"
+        io.execute {
+            try {
+                val rel = Updater.fetchLatest()
+                val mine = Updater.installedVersion(this)
+                runOnUiThread {
+                    if (Updater.versionNumber(rel.version) <= Updater.versionNumber(mine)) {
+                        status.text = "You have the latest version ($mine)."
+                    } else {
+                        status.text = "New version available: ${rel.version}"
+                        AlertDialog.Builder(this)
+                            .setTitle("Update to ${rel.version}?")
+                            .setMessage(rel.notes.ifBlank { "A new version of SINNO MESSENGER is ready." })
+                            .setPositiveButton("Update") { _, _ -> startUpdate(rel, status) }
+                            .setNegativeButton("Later", null)
+                            .show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Could not check: ${e.message}" }
+            }
+        }
+    }
+
+    // [P013] First time only: send the user to the one switch that allows installing updates
+    private fun startUpdate(rel: Updater.Release, status: TextView) {
+        if (!Updater.canInstall(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Allow updates")
+                .setMessage("Android needs your OK once. On the next screen turn on " +
+                    "\"Allow from this source\", come back, and tap Update again.")
+                .setPositiveButton("Open setting") { _, _ -> Updater.openInstallPermission(this) }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        status.text = "Downloading ${rel.version}… 0%"
+        io.execute {
+            try {
+                Updater.downloadAndInstall(this, rel.apkUrl) { pct ->
+                    runOnUiThread { status.text = "Downloading ${rel.version}… $pct%" }
+                }
+                runOnUiThread { status.text = "Downloaded – confirm Install when Android asks." }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Update failed: ${e.message}" }
+            }
         }
     }
 }

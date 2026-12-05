@@ -1,6 +1,6 @@
 /*
  * File: settings.gradle.kts
- * Purpose: Gradle project settings for SINNO WA AI.
+ * Purpose: Gradle project settings for SINNO MESSENGER.
  * What it does: Names the project, includes the app module and lists where plugins and
  *               libraries are downloaded from.
  * Created: 2026-12-05
@@ -19,5 +19,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SINNO_WA_AI"
+rootProject.name = "SINNO_MESSENGER"
 include(":app")

@@ -1,13 +1,13 @@
 /*
  * File: Prefs.kt
- * Purpose: Single place that stores and reads every user setting of SINNO WA AI.
+ * Purpose: Single place that stores and reads every user setting of SINNO MESSENGER.
  * What it does: Wraps SharedPreferences with typed properties and default values for the
  *               master switch, backup (coexistence) mode, AI provider choice, API keys,
  *               models, persona prompt, human-like timing, groups, quiet hours, chat
  *               filters and the on-screen text size.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -16,7 +16,7 @@ class Prefs(ctx: Context) {
 
     // Storage file shared by the app screens and the notification listener service
     private val sp: SharedPreferences =
-        ctx.applicationContext.getSharedPreferences("sinno_wa_ai", Context.MODE_PRIVATE)
+        ctx.applicationContext.getSharedPreferences("sinno_messenger", Context.MODE_PRIVATE)
 
     // Small helpers to read/write values with one line each
     private fun bool(k: String, d: Boolean) = sp.getBoolean(k, d)

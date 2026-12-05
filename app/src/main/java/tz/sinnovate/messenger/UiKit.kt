@@ -7,7 +7,7 @@
  *               from the chosen text size.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import android.app.Activity
 import android.content.Context

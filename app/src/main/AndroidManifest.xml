@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   File: AndroidManifest.xml
-  Purpose: Declares SINNO WA AI to Android.
+  Purpose: Declares SINNO MESSENGER to Android.
   What it does: Requests internet (to reach the AI) and the battery-optimisation prompt,
                 registers the two screens and the notification listener service that reads
-                and replies to WhatsApp notifications.
+                and replies to WhatsApp notifications. Also allows self-updates from GitHub.
   Created: 2026-12-05
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Lets the app install its own updates (you still allow it once in Android settings) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -30,7 +32,8 @@
 
         <activity
             android:name=".SettingsActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:launchMode="singleTop" />
 
         <service
             android:name=".WaListenerService"

@@ -6,7 +6,7 @@
  *               automatically.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import android.content.Context
 import org.json.JSONArray
@@ -15,7 +15,7 @@ import java.io.File
 
 class ChatStore(ctx: Context) {
 
-    private val sp = ctx.applicationContext.getSharedPreferences("sinno_wa_ai_chats", Context.MODE_PRIVATE)
+    private val sp = ctx.applicationContext.getSharedPreferences("sinno_messenger_chats", Context.MODE_PRIVATE)
     private val logFile = File(ctx.applicationContext.filesDir, "log.jsonl")
 
     private fun key(chatKey: String) = "h_" + chatKey.hashCode()

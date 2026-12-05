@@ -1,7 +1,7 @@
 /*
  * File: app/build.gradle.kts
- * Purpose: Build settings for the SINNO WA AI Android app.
- * What it does: Sets the package id, Android versions (min 8.0), version name ver001, and signs
+ * Purpose: Build settings for the SINNO MESSENGER Android app.
+ * What it does: Sets the package id, Android versions (min 8.0), version name (verXXX), and signs
  *               every build with the fixed key in app/debug.keystore so new versions install
  *               over old ones without uninstalling. No extra libraries are used.
  * Created: 2026-12-05
@@ -12,15 +12,15 @@ plugins {
 }
 
 android {
-    namespace = "tz.sinnovate.waai"
+    namespace = "tz.sinnovate.messenger"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "tz.sinnovate.waai"
+        applicationId = "tz.sinnovate.messenger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "ver001"
+        versionCode = 2
+        versionName = "ver002"
     }
 
     signingConfigs {

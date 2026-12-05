@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   File: themes.xml
-  Purpose: App theme for SINNO WA AI.
+  Purpose: App theme for SINNO MESSENGER.
   What it does: Uses the built-in Material light theme without an action bar (the app draws
                 its own green title bar) and colours the status bar and controls green.
   Created: 2026-12-05

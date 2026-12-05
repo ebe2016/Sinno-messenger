@@ -1,13 +1,13 @@
 /*
  * File: MainActivity.kt
- * Purpose: Home screen of SINNO WA AI.
+ * Purpose: Home screen of SINNO MESSENGER.
  * What it does: Shows whether the app may read notifications (with buttons to grant it and to
  *               allow background running), the auto-reply on/off switch, the backup-mode
  *               status, a quick picker for the AI (ChatGPT / Claude / Gemini), a summary of
  *               the rules, and the activity log. The gear icon opens Settings.
  * Created: 2026-12-05
  */
-package tz.sinnovate.waai
+package tz.sinnovate.messenger
 
 import android.app.Activity
 import android.content.Intent
@@ -44,7 +44,7 @@ class MainActivity : Activity() {
 
     // [P001] Build the whole screen
     private fun build() {
-        val c = UiKit.screen(this, "SINNO WA AI",
+        val c = UiKit.screen(this, "SINNO MESSENGER",
             onGear = { startActivity(Intent(this, SettingsActivity::class.java)) }, onBack = null)
 
         // [P002] Permissions card
@@ -55,7 +55,7 @@ class MainActivity : Activity() {
             1f, true, if (access) UiKit.GREEN else UiKit.RED))
         if (!access) {
             perm.addView(UiKit.label(this,
-                "Android 13+: if the switch is greyed out, open App info for SINNO WA AI, tap ⋮ " +
+                "Android 13+: if the switch is greyed out, open App info for SINNO MESSENGER, tap ⋮ " +
                 "(top right) → \"Allow restricted settings\", then try again.", 0.85f, false, UiKit.MUTED))
             perm.addView(UiKit.button(this, "Grant notification access") {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

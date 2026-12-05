@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   File: ic_launcher_foreground.xml
-  Purpose: Foreground of the SINNO WA AI launcher icon.
+  Purpose: Foreground of the SINNO MESSENGER launcher icon.
   What it does: Draws a white chat bubble with three "typing" dots, centred in the safe zone
                 of an adaptive icon.
   Created: 2026-12-05

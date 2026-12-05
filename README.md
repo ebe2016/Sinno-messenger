@@ -1,9 +1,9 @@
 <!--
   File: README.md
-  Purpose: How to build, install and use SINNO WA AI.
+  Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNO WA AI — ver001
+# SINNO MESSENGER — ver002
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -12,18 +12,26 @@ It uses the WhatsApp app's own **Reply** button in the notification. It is not a
 WhatsApp API, so Meta can still restrict or ban the number. Use it at your own risk.
 
 ## Get the APK
-Every push to `main` builds the app on GitHub (Actions → *Build APK*). The file
-`SINNO_WA_AI_ver001.apk` is attached to the **ver001** release. Open the release on the phone and download it.
+Every push to `main` builds the app on GitHub (Actions → *Build APK*) and attaches
+`SINNO_MESSENGER_<version>.apk` to a release of that version in this private repo.
+
+Public downloads and in-app updates come from **github.com/ebe2016/sinno-messenger-releases**.
+The build copies each APK there automatically when the repo secret `RELEASES_TOKEN` is set
+(a GitHub token allowed to write to that public repo).
 
 To build it yourself instead, open this folder in Android Studio and choose *Build → Build APK*.
 
 ## Install on the phone (one time)
 1. Open the APK and allow "Install unknown apps" for your browser or file manager.
-2. Open **SINNO WA AI** and tap **Grant notification access**, then switch it on.
+2. Open **SINNO MESSENGER** and tap **Grant notification access**, then switch it on.
    - **Android 13 and newer:** if the switch is greyed out, go to *App info → ⋮ → Allow restricted settings*, then try again.
 3. Tap **Allow running in background** so the battery saver does not stop it.
 4. Tap the **⚙ gear** and add at least one API key. Use **Test** to check it, then tap **Save**.
 5. Turn on **Auto-reply ON**.
+
+## Updating
+⚙ → **App updates → Check for update**. The first time, Android asks you to turn on
+*Allow from this source* for SINNO MESSENGER. After that each update is **Update → Install**.
 
 ## How it behaves
 - **Human-like timing:** it waits a random reading time (20–90 s by default) and restarts the wait
@@ -46,7 +54,8 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `Prefs.kt` | All settings and their defaults |
 | `ChatStore.kt` | Short chat history for the AI and the activity log |
 | `MainActivity.kt` | Home screen: permissions, on/off, AI picker, log |
-| `SettingsActivity.kt` | ⚙ Settings screen |
+| `SettingsActivity.kt` | ⚙ Settings screen, including Check for update |
+| `Updater.kt` | Finds, downloads and installs new versions from the public releases repo |
 | `UiKit.kt` | Shared look, title bar, text-size control |
 
 API keys are stored only on the phone (app backup is disabled).
