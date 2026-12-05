@@ -12,6 +12,7 @@
  *               photos WhatsApp auto-downloaded for photo messages.
  *               ver004: gives the AI the live svt.ac.tz course list, puts chats the AI hands over
  *               on the "Officer to respond" list, and hosts the floating SINNO-MSG icon.
+ *               ver005: pause / "sent by SINNO" marks by chat name, for replies made on the open chat.
  * Created: 2026-12-05 (ver003 and ver004 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
@@ -78,6 +79,8 @@ class WaListenerService : NotificationListenerService() {
     private val chatNames = HashMap<String, String>()
     private val chatGroup = HashMap<String, Boolean>()
     private val chatPkg = HashMap<String, String>()
+    private val pausedByName = HashMap<String, Long>()   // ver005: pauses set from the open chat
+    private val sentByName = HashMap<String, Long>()     // ver005: SINNO replied on the open chat
     private val photoMsgs = mutableListOf<Pair<String, Long>>()   // (chat, time) of recent photo messages
     private var startedAt = System.currentTimeMillis()
     private var bubble: FloatingBubble? = null
@@ -160,7 +163,8 @@ class WaListenerService : NotificationListenerService() {
                 if (m.time <= since) continue
                 if (m.time > newest) newest = m.time
                 if (m.self) {
-                    val ours = System.currentTimeMillis() - (sentByUsAt[chatKey] ?: 0L) < 30_000
+                    val now = System.currentTimeMillis()
+                    val ours = now - (sentByUsAt[chatKey] ?: 0L) < 30_000 || now - (sentByName[chatName] ?: 0L) < 60_000
                     if (!ours) {
                         userTookOver(chatKey, chatName, "you replied yourself")
                         store.noteAnswered(chatKey)
@@ -253,7 +257,7 @@ class WaListenerService : NotificationListenerService() {
         val name = chatName.lowercase()
         if (listOf(prefs.ignoreList).anyMatch(name)) return "chat is on the ignore list"
         if (prefs.onlyList.isNotBlank() && !listOf(prefs.onlyList).anyMatch(name)) return "chat is not on the reply-only list"
-        val until = pausedUntil[chatKey] ?: 0L
+        val until = maxOf(pausedUntil[chatKey] ?: 0L, pausedByName[chatName] ?: 0L)
         if (System.currentTimeMillis() < until) return "paused after you took over"
         if (inQuietHours()) return "quiet hours"
         val hour = recentSends(chatKey)
@@ -457,6 +461,30 @@ class WaListenerService : NotificationListenerService() {
         working.remove(chatKey)?.let { it.cancelled = true }
         pausedUntil[chatKey] = System.currentTimeMillis() + minutes * 60_000L
         store.log(chatNames[chatKey] ?: chatKey, "INFO", "Paused $minutes min from the floating icon")
+    }
+
+    // [P021] ver005: pause a chat known only by its name (the chat open on screen)
+    fun pauseByName(name: String, minutes: Int) {
+        val until = System.currentTimeMillis() + minutes * 60_000L
+        pausedByName[name] = until
+        chatNames.filterValues { it == name }.keys.forEach { k ->
+            waiting.remove(k)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
+            working.remove(k)?.let { it.cancelled = true }
+            pausedUntil[k] = until
+        }
+        store.log(name, "INFO", "Paused $minutes min from the floating icon")
+    }
+
+    // [P022] ver005: SINNO replied on the open chat – don't treat it as you taking over, and
+    // stop any timed auto-reply that was still waiting for this chat
+    fun markSentByName(name: String) {
+        sentByName[name] = System.currentTimeMillis()
+        chatNames.filterValues { it == name }.keys.forEach { k ->
+            sentByUsAt[k] = System.currentTimeMillis()
+            waiting.remove(k)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
+            working.remove(k)?.let { it.cancelled = true }
+            sentTimes.getOrPut(k) { mutableListOf() }.add(System.currentTimeMillis())
+        }
     }
 
     // Random whole number between a and b (in any order)

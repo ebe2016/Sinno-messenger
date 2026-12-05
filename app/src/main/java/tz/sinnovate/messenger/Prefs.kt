@@ -161,6 +161,32 @@ class Prefs(ctx: Context) {
         get() = bool("save_panel_text", true)
         set(v) = put("save_panel_text", v)
 
+    // ver005: panel layout – "float", "half" or "full"; size after squeezing (0 = default)
+    var panelMode: String
+        get() = str("panel_mode", "float")
+        set(v) = put("panel_mode", v)
+    var panelW: Int
+        get() = int("panel_w", 0)
+        set(v) = put("panel_w", v)
+    var panelH: Int
+        get() = int("panel_h", 0)
+        set(v) = put("panel_h", v)
+    var halfH: Int
+        get() = int("half_h", 0)
+        set(v) = put("half_h", v)
+    var panelTab: String
+        get() = str("panel_tab", "quick")
+        set(v) = put("panel_tab", v)
+
+    // ver005: press WhatsApp's Send button after SINNO writes into the open chat
+    var autoSendScreen: Boolean
+        get() = bool("auto_send_screen", true)
+        set(v) = put("auto_send_screen", v)
+
+    // ver005: which quick actions are shown (reply, pause, officer, course, toggle)
+    fun quickAction(id: String): Boolean = bool("qa_$id", true)
+    fun setQuickAction(id: String, on: Boolean) = put("qa_$id", on)
+
     // On-screen text size and whether it is kept after the app closes or updates
     var textSize: Float
         get() = sp.getFloat("text_size", 16f)

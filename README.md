@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNO MESSENGER — ver004
+# SINNO MESSENGER — ver005
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -68,6 +68,16 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
   Waiting lists, Draft reply / Pause AI for the latest chat, recent activity; drag handle, text
   size with Save size, full screen, minimize.
 
+## ver005 – floating panel
+- The earlier panel contents are now behind the ⚙ gear in the panel header, together with
+  **Quick actions settings**: *Press Send automatically* (on by default) and show/hide for each action.
+- Main area tabs: **⚡ Quick actions · Officer · Waiting**.
+- Quick actions on the chat open in WhatsApp: **SINNO, reply to this chat**, **Send course link**,
+  **Pause AI for this chat**, **Send to Officer list**, **Auto-reply ON/OFF**. They need *SINNO
+  accessibility* (Android Settings → Accessibility → SINNO-MSG).
+- Layouts: movable card, **half screen** (drag the ⠿ handle up/down to squeeze) and full screen;
+  the card can be squeezed with the grip at its bottom-right corner.
+
 ## Files
 | File | What it does |
 |---|---|
@@ -83,6 +93,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `WaOpen.kt` | Opens a customer's chat in WhatsApp with a reply typed |
 | `CourseData.kt` | Downloads the live course list from svt.ac.tz for the AI |
 | `FloatingBubble.kt` | Floating SINNO-MSG icon and panel over WhatsApp |
+| `WaAccessibilityService.kt` | Reads the open WhatsApp chat and types/sends SINNO's reply |
 | `Updater.kt` | Finds, downloads and installs new versions from the public releases repo |
 | `UiKit.kt` | Shared look, title bar, text-size control |
 

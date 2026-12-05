@@ -2,9 +2,12 @@
 <!--
   File: strings.xml
   Purpose: Text resources for SINNO MESSENGER.
-  What it does: Holds the app name shown under the launcher icon and in Android settings.
+  What it does: Holds the app name shown under the launcher icon and in Android settings,
+                and (ver005) the Accessibility description.
   Created: 2026-12-05
 -->
 <resources>
     <string name="app_name">SINNO MESSENGER</string>
+    <!-- ver005: shown in Android's Accessibility settings -->
+    <string name="a11y_desc">Lets the SINNO-MSG floating icon read the WhatsApp chat that is open on screen and write (and, if you allow it, send) SINNO\'s reply. Works only in WhatsApp and WhatsApp Business, and only when you tap a quick action.</string>
 </resources>

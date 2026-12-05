@@ -9,7 +9,11 @@
  *               activity, and a button to open the app. Window controls: six-dot drag handle,
  *               text size ▼ ▲ with a "Save size" tick, full screen, and minimize back to the icon.
  *               Needs "Display over other apps" and "Usage access" (both set from Settings).
- * Created: 2026-12-05 (ver004)
+ *               ver005: the old contents moved behind a ⚙ gear (with quick-action settings and
+ *               "Press Send automatically"); the main area has tabs Quick actions · Officer ·
+ *               Waiting; "SINNO, reply to this chat" works on the chat open in WhatsApp through
+ *               Accessibility; half-screen layout, and the panel can be squeezed (resized).
+ * Created: 2026-12-05 (ver004; ver005 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -86,7 +90,9 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var panelView: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var body: LinearLayout? = null
-    private var fullScreen = false
+    private var gearOpen = false
+    private var quickBusy = false
+    private var quickStatus: String? = null
     private var sessionSize: Float? = null
     private var draftText: String? = null
     private var draftBusy = false
@@ -239,32 +245,45 @@ class FloatingBubble(private val svc: WaListenerService) {
         bubbleView = null; panelView = null; panelParams = null; body = null; badge = null
     }
 
+    // [P008] Panel layout: "float" (movable card), "half" (bottom half, squeezable) or "full"
+    private fun mode(): String = prefs.panelMode
+
     private fun buildPanel() {
         val dm = svc.resources.displayMetrics
+        val m = mode()
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
-                cornerRadius = if (fullScreen) 0f else dp(18).toFloat()
+                cornerRadius = if (m == "full") 0f else dp(18).toFloat()
                 setStroke(dp(1), 0x22000000)
             }
             elevation = dp(12).toFloat()
             clipToOutline = true
         }
 
-        // Header: ⠿ drag handle · title · full screen · minimize
+        // Header: ⠿ drag handle · title · gear · half screen · full screen · minimize
         val head = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(GREEN_DARK)
-            setPadding(dp(10), dp(8), dp(6), dp(8))
+            setPadding(dp(10), dp(6), dp(4), dp(6))
         }
-        val handle = text("⠿", 20f, Color.WHITE, true).apply { setPadding(dp(4), 0, dp(10), 0); contentDescription = "Drag" }
+        val handle = text("⠿", 20f, Color.WHITE, true).apply {
+            setPadding(dp(4), 0, dp(10), 0)
+            contentDescription = if (m == "half") "Drag up or down to resize" else "Drag to move"
+        }
         head.addView(handle)
         head.addView(text("SINNO-MSG", size() + 2f, Color.WHITE, true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(iconBtn(if (fullScreen) "🗗" else "⛶", "Full screen") { fullScreen = !fullScreen; rebuildPanel() })
-        head.addView(iconBtn("—", "Minimize") { minimize() })
+        head.addView(imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { gearOpen = !gearOpen; renderBody(); rebuildHeaderLater() })
+        head.addView(imgBtn(R.drawable.ic_half, "Half screen", m == "half") {
+            prefs.panelMode = if (m == "half") "float" else "half"; rebuildPanel()
+        })
+        head.addView(imgBtn(if (m == "full") R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen, "Full screen", false) {
+            prefs.panelMode = if (m == "full") "float" else "full"; rebuildPanel()
+        })
+        head.addView(imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimize() })
         root.addView(head)
 
         // Text size row: ▼ size ▲ and "Save size" tick
@@ -288,21 +307,74 @@ class FloatingBubble(private val svc: WaListenerService) {
         root.addView(sizeRow)
 
         val scroll = ScrollView(ctx)
-        val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(12)) }
+        val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll.addView(b)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         body = b
         renderBody()
 
-        val w = if (fullScreen) ViewGroup.LayoutParams.MATCH_PARENT else minOf(dp(340), dm.widthPixels - dp(16))
-        val h = if (fullScreen) ViewGroup.LayoutParams.MATCH_PARENT else (dm.heightPixels * 0.72).toInt()
-        val lp = overlayParams(w, h).apply {
-            x = if (fullScreen) 0 else (dm.widthPixels - minOf(dp(340), dm.widthPixels - dp(16))) / 2
-            y = if (fullScreen) 0 else dp(70)
+        // Squeeze grip (bottom-right) for the movable card
+        val grip = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_resize)
+            setColorFilter(MUTED)
+            contentDescription = "Drag to resize"
+            setPadding(dp(6), dp(2), dp(6), dp(4))
         }
-        if (!fullScreen) dragOrTap(handle, lp, onTap = null, onDrop = null, window = root)
+        if (m == "float") {
+            val gripRow = LinearLayout(ctx).apply { gravity = Gravity.END; addView(grip, LinearLayout.LayoutParams(dp(36), dp(28))) }
+            root.addView(gripRow)
+        }
+
+        // Window size and place for each layout
+        val defW = minOf(dp(340), dm.widthPixels - dp(16))
+        val defH = (dm.heightPixels * 0.72).toInt()
+        val lp = when (m) {
+            "full" -> overlayParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            "half" -> overlayParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                if (prefs.halfH > 0) prefs.halfH else dm.heightPixels / 2).apply { gravity = Gravity.BOTTOM or Gravity.START }
+            else -> overlayParams(if (prefs.panelW > 0) prefs.panelW else defW, if (prefs.panelH > 0) prefs.panelH else defH).apply {
+                x = (dm.widthPixels - width) / 2
+                y = dp(70)
+            }
+        }
+        when (m) {
+            "float" -> {
+                dragOrTap(handle, lp, onTap = null, onDrop = null, window = root)
+                resizeWith(grip, lp, root, widthToo = true) { prefs.panelW = lp.width; prefs.panelH = lp.height }
+            }
+            "half" -> resizeWith(handle, lp, root, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
+        }
         wm.addView(root, lp)
         panelView = root; panelParams = lp
+    }
+
+    // Header icons are recoloured when the gear is open/closed
+    private fun rebuildHeaderLater() = main.post { rebuildPanel() }
+
+    // [P009] Squeeze: drag the grip (or, in half screen, the header) to change the size
+    private fun resizeWith(h: View, lp: WindowManager.LayoutParams, window: View, widthToo: Boolean,
+                           fromTop: Boolean = false, onEnd: () -> Unit) {
+        val dm = svc.resources.displayMetrics
+        var sx = 0f; var sy = 0f; var ow = 0; var oh = 0
+        h.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY
+                    ow = if (lp.width > 0) lp.width else window.width
+                    oh = if (lp.height > 0) lp.height else window.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = (ev.rawY - sy).toInt()
+                    lp.height = (if (fromTop) oh - dy else oh + dy).coerceIn(dp(220), dm.heightPixels - dp(40))
+                    if (widthToo) lp.width = (ow + (ev.rawX - sx).toInt()).coerceIn(dp(240), dm.widthPixels)
+                    safeUpdate(window, lp)
+                    true
+                }
+                MotionEvent.ACTION_UP -> { onEnd(); true }
+                else -> false
+            }
+        }
     }
 
     private fun rebuildPanel() {
@@ -318,10 +390,198 @@ class FloatingBubble(private val svc: WaListenerService) {
         rebuildPanel()
     }
 
-    // [P006] Panel contents
+    // [P010] Main area: gear view, or the tabs Quick actions · Officer · Waiting
     private fun renderBody() {
         val b = body ?: return
         b.removeAllViews()
+        if (gearOpen) { renderGear(b); return }
+
+        val off = store.officerList()
+        val wait = store.waiting()
+        val tabs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        listOf("quick" to "⚡ Quick actions", "officer" to "Officer (${off.size})", "waiting" to "Waiting (${wait.size})")
+            .forEach { (id, label) ->
+                tabs.addView(chip(label, prefs.panelTab == id) { prefs.panelTab = id; renderBody() },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }
+        b.addView(tabs)
+        when (prefs.panelTab) {
+            "officer" -> {
+                if (off.isEmpty()) b.addView(text("Nothing for the Officer.", size(), MUTED, false))
+                off.forEach { o ->
+                    b.addView(rowWithDone("🧑‍💼 " + o.name, o.question.ifBlank { o.aiReply },
+                        onOpen = { WaOpen.open(svc, o.number, o.pkg, null) },
+                        onDone = { store.officerDone(o.key); renderBody() }))
+                }
+            }
+            "waiting" -> {
+                if (wait.isEmpty()) b.addView(text("Nobody is waiting.", size(), MUTED, false))
+                wait.forEach { ch ->
+                    b.addView(rowWithDone((if (ch.isNew) "🆕 " else "💬 ") + ch.name,
+                        (ch.pending.lastOrNull()?.text ?: "") + " · " + ch.reason,
+                        onOpen = { WaOpen.open(svc, ch.number, ch.pkg, null) },
+                        onDone = { store.noteAnswered(ch.key); renderBody() }))
+                }
+            }
+            else -> renderQuick(b)
+        }
+    }
+
+    // [P011] Quick actions on the chat that is open in WhatsApp
+    private fun renderQuick(b: LinearLayout) {
+        val a11y = WaAccessibilityService.instance
+        val open = a11y?.readOpenChat()
+        val head = card()
+        if (a11y == null) {
+            head.addView(text("Turn on SINNO accessibility so SINNO can act on the chat open in WhatsApp.", size(), RED, true))
+            head.addView(text("If the switch is greyed out: App info → ⋮ → Allow restricted settings.", size() - 2f, MUTED, false))
+            head.addView(pill("Turn on accessibility", true) {
+                svc.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+        } else {
+            head.addView(text(if (open != null) "Open chat: ${open.name}" else "Open a chat in WhatsApp",
+                size() + 1f, if (open != null) GREEN_DARK else MUTED, true))
+            head.addView(text(if (prefs.autoSendScreen) "SINNO writes and sends the reply" else "SINNO writes the reply; you tap Send",
+                size() - 2f, MUTED, false))
+        }
+        quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
+        b.addView(head)
+
+        if (prefs.quickAction("reply")) b.addView(pill(if (quickBusy) "Writing…" else "🤖  SINNO, reply to this chat", true) {
+            screenReply(courseOnly = false)
+        })
+        if (prefs.quickAction("course")) b.addView(pill("🔗  Send course link", false) { screenReply(courseOnly = true) })
+        if (prefs.quickAction("pause")) b.addView(pill("⏸  Pause AI for this chat (60 min)", false) {
+            val name = openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
+            svc.pauseByName(name, 60); quickStatus = "AI paused 60 min for $name"; renderBody()
+        })
+        if (prefs.quickAction("officer")) b.addView(pill("🧑‍💼  Send to Officer list", false) {
+            val chat = WaAccessibilityService.instance?.readOpenChat()
+            val name = chat?.name ?: openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
+            val pkg = chat?.pkg ?: WaListenerService.WAB
+            val q = chat?.messages?.lastOrNull { !it.first }?.second ?: ""
+            store.noteOfficer(store.keyForName(name, pkg), name, pkg, q, "Marked by you from the floating icon")
+            quickStatus = "$name added to Officer to respond"; renderBody()
+        })
+        if (prefs.quickAction("toggle")) {
+            val t = card()
+            t.addView(Switch(ctx).apply {
+                text = "Auto-reply"
+                isChecked = prefs.enabled
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
+                typeface = Typeface.DEFAULT_BOLD
+                setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
+            })
+            b.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(0, dp(8), 0, 0) })
+        }
+    }
+
+    private fun openChatName(): String? =
+        WaAccessibilityService.instance?.readOpenChat()?.name ?: svc.lastChat()?.second
+
+    // [P012] AI reply (or course link) for the open chat → typed into WhatsApp → sent if allowed
+    private fun screenReply(courseOnly: Boolean) {
+        if (quickBusy) return
+        val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
+        val chat = a11y.readOpenChat() ?: return toast("Open a chat in WhatsApp first")
+        if (prefs.apiKey(prefs.provider).isBlank()) return toast("Add an API key in Settings first")
+        var hist = chat.messages.map { AiClient.Msg(if (it.first) "assistant" else "user", it.second) }
+        if (hist.none { it.role == "user" }) {
+            hist = store.history(store.keyForName(chat.name, chat.pkg))
+            if (hist.isEmpty()) return toast("No customer message visible – scroll to the latest messages")
+        }
+        quickBusy = true; quickStatus = "SINNO is writing for ${chat.name}…"; renderBody()
+        io.execute {
+            try {
+                CourseData.refreshIfStale(prefs)
+                val system = AiClient.systemFor(prefs, chat.name, false) + if (courseOnly)
+                    "\nTASK NOW: reply with one or two short sentences and the single most relevant course link " +
+                    "from the course list (the course the customer asks about or the advert they came from)." else ""
+                val (_, raw) = AiClient.askWithFallback(prefs, system, hist)
+                val (text, officer) = AiClient.splitOfficer(raw)
+                main.post {
+                    val key = store.keyForName(chat.name, chat.pkg)
+                    if (officer) store.noteOfficer(key, chat.name, chat.pkg,
+                        chat.messages.lastOrNull { !it.first }?.second ?: "", text)
+                    if (prefs.autoSendScreen) svc.markSentByName(chat.name)
+                    a11y.fillAndSend(text, prefs.autoSendScreen) { msg ->
+                        quickBusy = false
+                        quickStatus = "$msg: $text"
+                        if (msg == "Sent") {
+                            store.add(key, "assistant", text, prefs.historySize)
+                            store.answeredByName(chat.name)
+                            store.log(chat.name, "OUT", "[open chat] $text")
+                        }
+                        renderBody()
+                    }
+                }
+            } catch (e: Exception) {
+                main.post { quickBusy = false; quickStatus = "AI failed: ${e.message}"; renderBody() }
+            }
+        }
+    }
+
+    // [P013] Gear: everything that used to be on the panel, plus quick-action settings
+    private fun renderGear(b: LinearLayout) {
+        b.addView(pill("‹  Back to tabs", false) { gearOpen = false; rebuildPanel() })
+        val qs = card()
+        qs.addView(section("Quick actions settings", GREEN_DARK))
+        qs.addView(Switch(ctx).apply {
+            text = "Press Send automatically"
+            isChecked = prefs.autoSendScreen
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
+            setOnCheckedChangeListener { _, on -> prefs.autoSendScreen = on }
+        })
+        qs.addView(text("Show these quick actions:", size() - 1f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
+        listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link", "pause" to "Pause AI for this chat",
+            "officer" to "Send to Officer list", "toggle" to "Auto-reply ON/OFF").forEach { (id, label) ->
+            qs.addView(CheckBox(ctx).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
+                isChecked = prefs.quickAction(id)
+                setOnCheckedChangeListener { _, on -> prefs.setQuickAction(id, on) }
+            })
+        }
+        val on = WaAccessibilityService.instance != null
+        qs.addView(text((if (on) "✔" else "✖") + " SINNO accessibility (reply to open chat)", size() - 1f,
+            if (on) GREEN else RED, true).apply { setPadding(0, dp(6), 0, 0) })
+        if (!on) qs.addView(pill("Turn on accessibility", true) {
+            svc.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        })
+        b.addView(qs)
+        renderOld(b)
+    }
+
+    private fun rowWithDone(title: String, sub: String, onOpen: () -> Unit, onDone: () -> Unit) =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(0, dp(3), 0, dp(3)) }
+            addView(row(title, sub, onOpen), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(ctx).apply {
+                text = "✓ Done"
+                setTextColor(GREEN_DARK)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(10), dp(4), dp(10))
+                setOnClickListener { onDone() }
+            })
+        }
+
+    private fun imgBtn(icon: Int, desc: String, active: Boolean, onClick: () -> Unit) = ImageView(ctx).apply {
+        setImageResource(icon)
+        setColorFilter(Color.WHITE)
+        contentDescription = desc
+        setPadding(dp(9), dp(8), dp(9), dp(8))
+        if (active) background = GradientDrawable().apply { setColor(0x33FFFFFF); cornerRadius = dp(8).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(dp(42), dp(40))
+        setOnClickListener { onClick() }
+    }
+
+    // [P006] The earlier panel contents (ver004), now shown under the gear
+    private fun renderOld(b: LinearLayout) {
 
         // Auto-reply + AI choice
         val ctl = card()

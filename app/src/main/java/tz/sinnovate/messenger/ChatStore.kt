@@ -201,6 +201,15 @@ class ChatStore(ctx: Context) {
         return Pair(w.size, w.count { it.isNew })
     }
 
+    // [P012] ver005: chats with this name are answered (SINNO replied on the open chat)
+    fun answeredByName(name: String) {
+        waiting().filter { it.name == name }.forEach { noteAnswered(it.key) }
+    }
+
+    // ver005: the stored key for a chat name (live chats first), or a key made from the name
+    fun keyForName(name: String, pkg: String): String =
+        waiting().firstOrNull { it.name == name }?.key ?: "screen|$pkg|$name"
+
     // ---------------- Officer to respond (ver004) ----------------
 
     private val officerFile = File(app.filesDir, "officer.json")
