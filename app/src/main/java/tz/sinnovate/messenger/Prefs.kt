@@ -14,6 +14,9 @@ import android.content.SharedPreferences
 
 class Prefs(ctx: Context) {
 
+    // App context (ver006: used to read the knowledge text bundled inside the app)
+    val context: Context = ctx.applicationContext
+
     // Storage file shared by the app screens and the notification listener service
     private val sp: SharedPreferences =
         ctx.applicationContext.getSharedPreferences("sinno_messenger", Context.MODE_PRIVATE)
@@ -140,6 +143,21 @@ class Prefs(ctx: Context) {
     var coursesCount: Int
         get() = int("courses_count", 0)
         set(v) = put("courses_count", v)
+    // ver006: knowledge base = full text of svt.ac.tz (site file), the owner's extra text blocks
+    // (extra file) and a live copy of the site's public course/timetable records; saved on the phone
+    var knowSite: String
+        get() = str("know_site", "")
+        set(v) = put("know_site", v)
+    var knowExtra: String
+        get() = str("know_extra", "")
+        set(v) = put("know_extra", v)
+    var knowLive: String
+        get() = str("know_live", "")
+        set(v) = put("know_live", v)
+    var knowAt: Long
+        get() = sp.getLong("know_at", 0L)
+        set(v) = sp.edit().putLong("know_at", v).apply()
+
     var courseNotes: String
         get() = str("course_notes", "")
         set(v) = put("course_notes", v)

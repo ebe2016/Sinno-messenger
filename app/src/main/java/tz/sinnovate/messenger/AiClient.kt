@@ -5,7 +5,7 @@
  *               format, calls its HTTPS API, returns the reply text, and falls back to the other
  *               providers (with keys) when the chosen one fails. Also builds the instruction text
  *               sent with every chat. Must be called off the main thread.
- *               ver004: adds the live svt.ac.tz course list and the hidden Officer hand-over tag.
+ *               ver004: adds the hidden Officer hand-over tag. ver006: the AI gets the full text of svt.ac.tz as its knowledge base.
  * Created: 2026-12-05 (photos added 2026-12-05, ver003; courses/Officer 2026-12-05, ver004)
  */
 package tz.sinnovate.messenger
@@ -34,7 +34,7 @@ object AiClient {
     const val OFFICER_TAG = "[[OFFICER]]"
 
     // [P001] Instructions sent with every chat: your text from Settings, who we are talking to,
-    // the live svt.ac.tz course list (ver004) and the Officer hand-over tag (ver004)
+    // the full svt.ac.tz knowledge base (ver006) and the Officer hand-over tag (ver004)
     fun systemFor(prefs: Prefs, chatName: String, isGroup: Boolean): String =
         prefs.systemPrompt + "\n" + (if (isGroup)
             "This is a WhatsApp group named \"$chatName\"; each message starts with the sender's name."
@@ -44,8 +44,13 @@ object AiClient {
             "\nIf a message says it is a photo, voice note or file but nothing is attached, you cannot see it." +
             "\nThis WhatsApp Business number may already have sent the customer an automatic greeting and a " +
             "website link. Do not repeat a greeting or a general website link; answer the customer's actual question." +
-            "\nWhen the course list below has the answer (duration, schedule, mode, fee, link), give it directly " +
-            "and add that course's own link. Only hand over to the Officer when the list does not have the answer." +
+            "\nA KNOWLEDGE BASE follows at the end of these instructions: the full text of the website svt.ac.tz " +
+            "(every page, the timetable, fees) plus extra notes. Read all of it and answer the customer's actual " +
+            "question in your own words from what it says; reason over it (dates, courses, fees, schedule, contacts) " +
+            "and add a relevant link only when it helps. Answer ONLY from the knowledge base; never invent " +
+            "details such as agenda items, times, prices or names. If the knowledge base says only part of the " +
+            "answer, give that part honestly and say what is not published yet. If it does not have the answer, say " +
+            "plainly that you do not have that detail and that an Officer will follow up." +
             "\nWhenever your reply hands the matter to the Officer (you lack the information, a payment or " +
             "registration problem, tax advice, a complaint, or the customer asks for a person), end your reply " +
             "with the exact tag $OFFICER_TAG. The tag is removed before sending; never mention it." +

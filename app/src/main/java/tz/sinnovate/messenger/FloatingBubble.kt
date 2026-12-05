@@ -497,7 +497,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                 CourseData.refreshIfStale(prefs)
                 val system = AiClient.systemFor(prefs, chat.name, false) + if (courseOnly)
                     "\nTASK NOW: reply with one or two short sentences and the single most relevant course link " +
-                    "from the course list (the course the customer asks about or the advert they came from)." else ""
+                    "from the knowledge base (the course the customer asks about or the advert they came from)." else ""
                 val (_, raw) = AiClient.askWithFallback(prefs, system, hist)
                 val (text, officer) = AiClient.splitOfficer(raw)
                 main.post {

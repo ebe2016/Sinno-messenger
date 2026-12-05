@@ -162,18 +162,19 @@ class SettingsActivity : Activity() {
         c.addView(photosCard)
 
         // [P015] Course information (ver004): live list from svt.ac.tz + your own notes
-        val courses = UiKit.card(this, "Course information")
+        val courses = UiKit.card(this, "Knowledge for the AI")
         val cStatus = UiKit.label(this, CourseData.status(prefs), 0.9f, true)
         courses.addView(cStatus)
         courses.addView(UiKit.label(this,
-            "The AI gets every published course from svt.ac.tz (duration, schedule, mode, fee, link), " +
-            "refreshed every 3 hours. Add anything else the AI should know below (e.g. next intake dates).",
+            "The AI reads the full text of every page of svt.ac.tz (plus the live course and timetable records) " +
+            "and answers in its own words. Extra text blocks added to the knowledge file are included too. " +
+            "Refreshed every 30 minutes. Add anything else the AI should know below.",
             0.85f, false, UiKit.MUTED))
-        courses.addView(UiKit.button(this, "Refresh course list now", primary = false) {
+        courses.addView(UiKit.button(this, "Refresh knowledge now", primary = false) {
             cStatus.text = "Downloading…"
             io.execute {
-                val msg = try { "✔ " + CourseData.refresh(prefs) + " course(s) downloaded" }
-                          catch (e: Exception) { "✖ Could not reach svt.ac.tz: ${e.message}" }
+                val msg = try { "✔ " + CourseData.refresh(prefs) + " of 3 knowledge sources downloaded" }
+                          catch (e: Exception) { "✖ Could not download: ${e.message}" }
                 runOnUiThread { cStatus.text = msg + "\n" + CourseData.status(prefs) }
             }
         })
