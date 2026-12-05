@@ -515,7 +515,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun sendModePicker(): LinearLayout {
         val box = card()
         box.addView(section("Send mode", GREEN_DARK))
-        box.addView(text("Used when you tap "SINNO, reply to this chat".", size() - 2f, MUTED, false))
+        box.addView(text("Used when you tap SINNO, reply to this chat.", size() - 2f, MUTED, false))
         listOf(
             false to ("Manual" to "SINNO drafts the reply; you review it and tap Send yourself."),
             true to ("Automatic" to "SINNO sends the reply to the customer directly, with no extra tap.")
