@@ -6,7 +6,9 @@
  *               "Let AI answer now" (when its WhatsApp notification is still there), "Draft reply"
  *               (the AI writes a reply you can edit, then it opens in WhatsApp ready to send),
  *               "Open in WhatsApp" and "Mark handled". A "New customers only" switch filters the list.
- * Created: 2026-12-05 (ver003)
+ *               ver004: second tab "Officer to respond" (chats the AI handed over to the Officer);
+ *               tapping a name or number opens that chat in WhatsApp.
+ * Created: 2026-12-05 (ver003; ver004 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -25,11 +27,13 @@ class UnansweredActivity : Activity() {
     private lateinit var store: ChatStore
     private lateinit var prefs: Prefs
     private var newOnly = false
+    private var officerTab = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = ChatStore(this)
         prefs = Prefs(this)
+        officerTab = intent?.getBooleanExtra("officer", false) ?: false
     }
 
     override fun onResume() {
@@ -41,8 +45,20 @@ class UnansweredActivity : Activity() {
     private fun build() {
         val c = UiKit.screen(this, "Unanswered", onGear = null, onBack = { finish() })
         val all = store.waiting()
-        val list = if (newOnly) all.filter { it.isNew } else all
+        val officers = store.officerList()
 
+        // [P006] Tabs: Waiting | Officer to respond
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabs.addView(UiKit.button(this, "Waiting (${all.size})", primary = !officerTab) { officerTab = false; build() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), UiKit.dp(this@UnansweredActivity, 10)) })
+        tabs.addView(UiKit.button(this, "Officer to respond (${officers.size})", primary = officerTab) { officerTab = true; build() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, 0, UiKit.dp(this@UnansweredActivity, 10)) })
+        c.addView(tabs)
+        if (officerTab) { buildOfficer(c, officers); return }
+
+        val list = if (newOnly) all.filter { it.isNew } else all
         val top = UiKit.card(this)
         top.addView(UiKit.label(this, "${all.size} chat(s) waiting · ${all.count { it.isNew }} new customer(s)", 1f, true))
         top.addView(UiKit.switch(this, "New customers only", newOnly) { newOnly = it; build() })
@@ -67,6 +83,7 @@ class UnansweredActivity : Activity() {
             if (ch.group) "Group" else null
         ).joinToString(" · ")
         val card = UiKit.card(this, ch.name + if (tags.isNotEmpty()) "   [$tags]" else "")
+        tapToOpen(card, ch.number, ch.pkg)
         card.addView(UiKit.label(this,
             "Waiting ${ago(ch.lastInAt)} · ${ch.reason.ifBlank { "not answered" }}" +
                 (ch.number?.let { "\n+$it" } ?: ""),
@@ -130,8 +147,10 @@ class UnansweredActivity : Activity() {
                     val last = hist.last()
                     hist = hist.dropLast(1) + AiClient.Msg(last.role, last.text, imgs)
                 }
-                val (_, text) = AiClient.askWithFallback(prefs,
+                CourseData.refreshIfStale(prefs)
+                val (_, raw) = AiClient.askWithFallback(prefs,
                     AiClient.systemFor(prefs, ch.name, ch.group), hist)
+                val text = AiClient.splitOfficer(raw).first
                 runOnUiThread { wait.dismiss(); showDraft(ch, text) }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -160,6 +179,44 @@ class UnansweredActivity : Activity() {
             .setNeutralButton("New draft") { _, _ -> draft(ch) }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    // [P007] Officer tab: chats the AI handed over
+    private fun buildOfficer(c: LinearLayout, list: List<ChatStore.Officer>) {
+        if (list.isEmpty()) {
+            c.addView(UiKit.card(this).apply {
+                addView(UiKit.label(this@UnansweredActivity, "Nothing for the Officer right now.", 1f, false, UiKit.MUTED))
+            })
+            return
+        }
+        list.forEach { o ->
+            val card = UiKit.card(this, o.name)
+            tapToOpen(card, o.number, o.pkg)
+            card.addView(UiKit.label(this, "Handed over: ${ago(o.time)}" + (o.number?.let { " · +$it" } ?: ""),
+                0.85f, false, UiKit.RED))
+            card.addView(UiKit.label(this, "Customer: " + o.question.ifBlank { "(see chat)" }, 0.92f).apply {
+                setPadding(0, UiKit.dp(this@UnansweredActivity, 6), 0, 0)
+            })
+            card.addView(UiKit.label(this, "AI said: " + o.aiReply, 0.85f, false, UiKit.MUTED).apply {
+                setPadding(0, UiKit.dp(this@UnansweredActivity, 4), 0, 0)
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(UiKit.button(this, "Open in WhatsApp") { WaOpen.open(this, o.number, o.pkg, null) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), 0) })
+            row.addView(UiKit.button(this, "Done", primary = false) { store.officerDone(o.key); build() },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(row)
+            c.addView(card)
+        }
+    }
+
+    // [P008] Tapping the chat's name/number at the top of a card opens it in WhatsApp
+    private fun tapToOpen(card: LinearLayout, number: String?, pkg: String?) {
+        val title = card.getChildAt(0) ?: return
+        title.setOnClickListener { WaOpen.open(this, number, pkg, null) }
+        (title as? android.widget.TextView)?.paintFlags =
+            (title as android.widget.TextView).paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
     }
 
     // "5 min ago", "3 h ago", "2 days ago"

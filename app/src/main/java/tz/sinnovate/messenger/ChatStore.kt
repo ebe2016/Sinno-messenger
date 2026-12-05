@@ -7,7 +7,8 @@
  *               and keeps a record per chat of the customer's unanswered messages (with photos
  *               from imported chats), why the app did not reply, and whether the customer is new.
  *               A chat leaves the waiting list when you or the app reply, or you mark it handled.
- * Created: 2026-12-05 (waiting list added 2026-12-05, ver003)
+ *               ver004: the "Officer to respond" list – chats the AI handed over to the Officer.
+ * Created: 2026-12-05 (waiting list ver003; Officer list ver004 – both 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -198,5 +199,48 @@ class ChatStore(ctx: Context) {
     fun waitingCounts(): Pair<Int, Int> {
         val w = waiting()
         return Pair(w.size, w.count { it.isNew })
+    }
+
+    // ---------------- Officer to respond (ver004) ----------------
+
+    private val officerFile = File(app.filesDir, "officer.json")
+
+    // One chat the AI handed over to the Officer
+    data class Officer(val key: String, val name: String, val pkg: String, val number: String?,
+                       val question: String, val aiReply: String, val time: Long)
+
+    private fun loadOfficer(): JSONObject =
+        if (officerFile.exists()) runCatching { JSONObject(officerFile.readText()) }.getOrElse { JSONObject() }
+        else JSONObject()
+
+    // [P010] The AI told the customer the Officer will follow up: put the chat on the Officer list
+    @Synchronized
+    fun noteOfficer(chatKey: String, name: String, pkg: String, question: String, aiReply: String) {
+        val all = loadOfficer()
+        all.put(chatKey, JSONObject().put("key", chatKey).put("name", name).put("pkg", pkg)
+            .put("number", WaOpen.numberFromName(name) ?: "").put("question", question.take(600))
+            .put("aiReply", aiReply.take(600)).put("time", System.currentTimeMillis()))
+        officerFile.writeText(all.toString())
+    }
+
+    // [P011] The Officer has dealt with it (Done button, or you replied in WhatsApp)
+    @Synchronized
+    fun officerDone(chatKey: String) {
+        val all = loadOfficer()
+        if (all.remove(chatKey) != null) officerFile.writeText(all.toString())
+    }
+
+    // Newest first
+    @Synchronized
+    fun officerList(): List<Officer> {
+        val all = loadOfficer()
+        val out = mutableListOf<Officer>()
+        all.keys().forEach { k ->
+            val o = all.getJSONObject(k)
+            out.add(Officer(o.getString("key"), o.optString("name"), o.optString("pkg"),
+                o.optString("number").ifEmpty { null }, o.optString("question"),
+                o.optString("aiReply"), o.optLong("time")))
+        }
+        return out.sortedByDescending { it.time }
     }
 }

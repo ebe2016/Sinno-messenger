@@ -5,7 +5,8 @@
  *               (e.g. "+255 712 345 678" or "0712 345 678" -> 255712345678), opens that chat in
  *               WhatsApp or WhatsApp Business with an optional reply already typed, and, when no
  *               number is known (saved contacts), copies the reply and just opens WhatsApp.
- * Created: 2026-12-05 (ver003)
+ *               ver004: also usable from the floating icon; numbers in lists are tappable.
+ * Created: 2026-12-05 (ver003, ver004 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -28,6 +29,9 @@ object WaOpen {
         return if (d.length in 9..15) d else null
     }
 
+    // [P003] Open a chat from just its name (log lines): number when the name is one
+    fun openByName(ctx: Context, name: String) = open(ctx, numberFromName(name), null, null)
+
     private fun installed(ctx: Context, pkg: String): Boolean =
         try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
 
@@ -39,13 +43,15 @@ object WaOpen {
         else -> null
     }
 
-    // [P002] Open the chat; with a number the text is pre-typed, otherwise it is copied first
-    fun open(act: Activity, number: String?, pkg: String?, text: String?) {
+    // [P002] Open the chat; with a number the text is pre-typed, otherwise it is copied first.
+    // Works from a screen or from the floating icon (ver004).
+    fun open(act: Context, number: String?, pkg: String?, text: String?) {
         val target = pickPkg(act, pkg)
         if (number != null) {
             val url = "https://api.whatsapp.com/send?phone=$number" +
                 (if (!text.isNullOrBlank()) "&text=" + Uri.encode(text) else "")
             val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            if (act !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (target != null) i.setPackage(target)
             try {
                 act.startActivity(i); return
@@ -61,7 +67,7 @@ object WaOpen {
             Toast.makeText(act, "Reply copied – open the chat and paste it", Toast.LENGTH_LONG).show()
         }
         val launch = target?.let { act.packageManager.getLaunchIntentForPackage(it) }
-        if (launch != null) act.startActivity(launch)
+        if (launch != null) act.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         else Toast.makeText(act, "WhatsApp is not installed", Toast.LENGTH_LONG).show()
     }
 }

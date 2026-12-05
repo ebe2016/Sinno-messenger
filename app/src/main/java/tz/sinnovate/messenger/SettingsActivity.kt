@@ -8,6 +8,7 @@
  *               Nothing is stored until you tap Save. Also holds "Check for update", which
  *               installs new versions from the public GitHub releases repo.
  *               ver003: "Photos" card (live-photo switch and photo permission).
+ *               ver004: "Course information" (live svt.ac.tz list + notes) and "Floating icon" cards.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -34,6 +35,13 @@ class SettingsActivity : Activity() {
         prefs = Prefs(this)
         build()
         showInstallStatus(intent)
+    }
+
+    // Coming back from Android's permission screens: redraw so the ✔ / ✖ marks are current
+    private var firstResume = true
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) firstResume = false else build()
     }
 
     // Android's installer reports back here after an update is downloaded
@@ -153,6 +161,45 @@ class SettingsActivity : Activity() {
         })
         c.addView(photosCard)
 
+        // [P015] Course information (ver004): live list from svt.ac.tz + your own notes
+        val courses = UiKit.card(this, "Course information")
+        val cStatus = UiKit.label(this, CourseData.status(prefs), 0.9f, true)
+        courses.addView(cStatus)
+        courses.addView(UiKit.label(this,
+            "The AI gets every published course from svt.ac.tz (duration, schedule, mode, fee, link), " +
+            "refreshed every 3 hours. Add anything else the AI should know below (e.g. next intake dates).",
+            0.85f, false, UiKit.MUTED))
+        courses.addView(UiKit.button(this, "Refresh course list now", primary = false) {
+            cStatus.text = "Downloading…"
+            io.execute {
+                val msg = try { "✔ " + CourseData.refresh(prefs) + " course(s) downloaded" }
+                          catch (e: Exception) { "✖ Could not reach svt.ac.tz: ${e.message}" }
+                runOnUiThread { cStatus.text = msg + "\n" + CourseData.status(prefs) }
+            }
+        })
+        val notes = UiKit.input(this, "Extra course information (optional)", prefs.courseNotes, lines = 4)
+        courses.addView(notes)
+        c.addView(courses)
+
+        // [P016] Floating SINNO-MSG icon over WhatsApp (ver004)
+        val fl = UiKit.card(this, "Floating icon over WhatsApp")
+        val bubbleOn = UiKit.switch(this, "Show SINNO-MSG icon when WhatsApp is open", prefs.bubbleOn) {}
+        fl.addView(bubbleOn)
+        val over = FloatingBubble.canOverlay(this)
+        val usage = FloatingBubble.hasUsageAccess(this)
+        fl.addView(UiKit.label(this, (if (over) "✔" else "✖") + " Display over other apps",
+            0.9f, true, if (over) UiKit.GREEN else UiKit.RED))
+        if (!over) fl.addView(UiKit.button(this, "Allow display over other apps") {
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:$packageName")))
+        })
+        fl.addView(UiKit.label(this, (if (usage) "✔" else "✖") + " Usage access (to know when WhatsApp is open)",
+            0.9f, true, if (usage) UiKit.GREEN else UiKit.RED))
+        if (!usage) fl.addView(UiKit.button(this, "Allow usage access") {
+            startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        })
+        c.addView(fl)
+
         // [P007] Human-like timing and limits
         val timing = UiKit.card(this, "Timing and limits")
         val readMin = UiKit.input(this, "seconds", prefs.readMin.toString(), number = true)
@@ -204,6 +251,8 @@ class SettingsActivity : Activity() {
             prefs.onlyList = only.text.toString()
             prefs.coexistActive = coexist.isChecked
             prefs.livePhotos = livePhotos.isChecked
+            prefs.courseNotes = notes.text.toString()
+            prefs.bubbleOn = bubbleOn.isChecked
             val rMin = num(readMin, 20)
             val rMax = num(readMax, 90)
             prefs.readMin = minOf(rMin, rMax)

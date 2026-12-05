@@ -10,7 +10,9 @@
  *               ver003: records every chat still waiting for a reply (and why) for the Unanswered
  *               screen, lets that screen ask for an immediate AI reply, and can show the AI the
  *               photos WhatsApp auto-downloaded for photo messages.
- * Created: 2026-12-05 (ver003 changes 2026-12-05)
+ *               ver004: gives the AI the live svt.ac.tz course list, puts chats the AI hands over
+ *               on the "Officer to respond" list, and hosts the floating SINNO-MSG icon.
+ * Created: 2026-12-05 (ver003 and ver004 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -51,6 +53,7 @@ class WaListenerService : NotificationListenerService() {
     ) {
         var timer: Runnable? = null
         var cancelled = false
+        var officer = false
         var onDone: ((String) -> Unit)? = null
         val firstAt = System.currentTimeMillis()
     }
@@ -77,6 +80,8 @@ class WaListenerService : NotificationListenerService() {
     private val chatPkg = HashMap<String, String>()
     private val photoMsgs = mutableListOf<Pair<String, Long>>()   // (chat, time) of recent photo messages
     private var startedAt = System.currentTimeMillis()
+    private var bubble: FloatingBubble? = null
+    @Volatile private var lastChatKey: String? = null
 
     // [P001] Service start-up
     override fun onCreate() {
@@ -87,6 +92,7 @@ class WaListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        bubble?.stop(); bubble = null
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -98,12 +104,14 @@ class WaListenerService : NotificationListenerService() {
         instance = this
         startedAt = System.currentTimeMillis()
         store.log("-", "INFO", "Listener connected")
+        if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         connected = false
         store.log("-", "INFO", "Listener disconnected")
+        bubble?.stop(); bubble = null
     }
 
     // [P003] A notification appeared or was updated
@@ -156,6 +164,7 @@ class WaListenerService : NotificationListenerService() {
                     if (!ours) {
                         userTookOver(chatKey, chatName, "you replied yourself")
                         store.noteAnswered(chatKey)
+                        store.officerDone(chatKey)
                     }
                     incoming.clear()                       // anything before your reply is answered
                 } else {
@@ -215,6 +224,7 @@ class WaListenerService : NotificationListenerService() {
             if (ImageUtil.isPhotoText(t)) synchronized(photoMsgs) { photoMsgs.add(Pair(chatKey, time)) }
         }
         store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
+        lastChatKey = chatKey
         val why = skipReason(chatKey, chatName, isGroup)
         if (why != null) {
             store.log(chatName, "SKIP", why)
@@ -284,11 +294,14 @@ class WaListenerService : NotificationListenerService() {
         }
         working[p.chatKey] = p
         store.noteReason(p.chatKey, "AI is writing a reply")
-        val system = AiClient.systemFor(prefs, p.chatName, p.isGroup)
         io.execute {
             try {
+                CourseData.refreshIfStale(prefs)
+                val system = AiClient.systemFor(prefs, p.chatName, p.isGroup)
                 val hist = withLivePhotos(p, store.history(p.chatKey))
-                val (prov, text) = AiClient.askWithFallback(prefs, system, hist)
+                val (prov, raw) = AiClient.askWithFallback(prefs, system, hist)
+                val (text, officer) = AiClient.splitOfficer(raw)
+                p.officer = officer
                 main.post { if (p.force) send(p, prov, text) else typeThenSend(p, prov, text) }
             } catch (e: Exception) {
                 main.post {
@@ -361,7 +374,12 @@ class WaListenerService : NotificationListenerService() {
             val intent = Intent()
             RemoteInput.addResultsToIntent(inputs, intent, results)
             sentByUsAt[p.chatKey] = System.currentTimeMillis()
+            val question = store.chat(p.chatKey)?.pending?.joinToString("\n") { it.text } ?: ""
             action.actionIntent.send(this, 0, intent)
+            if (p.officer) {
+                store.noteOfficer(p.chatKey, p.chatName, p.pkg, question, text)
+                store.log(p.chatName, "INFO", "Added to Officer to respond")
+            }
             sentTimes.getOrPut(p.chatKey) { mutableListOf() }.add(System.currentTimeMillis())
             store.add(p.chatKey, "assistant", text, prefs.historySize)
             store.log(p.chatName, "OUT", "[${AiClient.label(provider)}] $text")
@@ -426,6 +444,19 @@ class WaListenerService : NotificationListenerService() {
         p.onDone = onDone
         think(p)
         return true
+    }
+
+    // [P019] For the floating icon: the chat that last received a message (key, name)
+    fun lastChat(): Pair<String, String>? = lastChatKey?.let { Pair(it, chatNames[it] ?: it.substringAfter("|")) }
+
+    fun pkgOf(chatKey: String): String = chatPkg[chatKey] ?: WAB
+
+    // [P020] Pause the AI for one chat (floating icon button)
+    fun pauseChat(chatKey: String, minutes: Int) {
+        waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
+        working.remove(chatKey)?.let { it.cancelled = true }
+        pausedUntil[chatKey] = System.currentTimeMillis() + minutes * 60_000L
+        store.log(chatNames[chatKey] ?: chatKey, "INFO", "Paused $minutes min from the floating icon")
     }
 
     // Random whole number between a and b (in any order)

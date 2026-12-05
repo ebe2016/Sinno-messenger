@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNO MESSENGER — ver003
+# SINNO MESSENGER — ver004
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -57,6 +57,17 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 - **Photos:** the AI sees photos from imported chats (with media) and, for live messages, the photo
   WhatsApp auto-downloads (⚙ → Photos; needs photo access and WhatsApp photo auto-download).
 
+## ver004
+- **Live course data:** the AI gets every published course from svt.ac.tz (duration, schedule,
+  mode, fee, link), refreshed every 3 hours, plus your own notes (⚙ → Course information).
+- **Officer to respond:** when the AI hands a chat to the Officer it is listed in its own tab
+  (Unanswered → *Officer to respond*, and on the home screen). Tap **Done** when handled.
+- **Tap to open:** names/numbers in the activity log and lists open that chat in WhatsApp.
+- **Floating SINNO-MSG icon:** appears while WhatsApp is open (⚙ → Floating icon; needs
+  *Display over other apps* and *Usage access*). Panel: auto-reply on/off, AI choice, Officer and
+  Waiting lists, Draft reply / Pause AI for the latest chat, recent activity; drag handle, text
+  size with Save size, full screen, minimize.
+
 ## Files
 | File | What it does |
 |---|---|
@@ -70,6 +81,8 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `ImportActivity.kt` / `ChatImport.kt` | Receives and reads WhatsApp "Export chat" files |
 | `ImageUtil.kt` | Shrinks photos for the AI and finds WhatsApp's auto-downloaded photos |
 | `WaOpen.kt` | Opens a customer's chat in WhatsApp with a reply typed |
+| `CourseData.kt` | Downloads the live course list from svt.ac.tz for the AI |
+| `FloatingBubble.kt` | Floating SINNO-MSG icon and panel over WhatsApp |
 | `Updater.kt` | Finds, downloads and installs new versions from the public releases repo |
 | `UiKit.kt` | Shared look, title bar, text-size control |
 

@@ -6,6 +6,7 @@
  *               status, a quick picker for the AI (ChatGPT / Claude / Gemini), a summary of
  *               the rules, and the activity log. The gear icon opens Settings.
  *               ver003: "Customers waiting" card with the Unanswered list and chat import.
+ *               ver004: "Officer to respond" button; tap a log line to open that chat in WhatsApp.
  * Created: 2026-12-05 (ver003 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
@@ -108,6 +109,10 @@ class MainActivity : Activity() {
         wait.addView(UiKit.button(this, "Unanswered ($waitN)") {
             startActivity(Intent(this, UnansweredActivity::class.java))
         })
+        val offN = store.officerList().size
+        wait.addView(UiKit.button(this, "Officer to respond ($offN)", primary = offN > 0) {
+            startActivity(Intent(this, UnansweredActivity::class.java).putExtra("officer", true))
+        })
         wait.addView(UiKit.button(this, "Import a WhatsApp chat", primary = false) {
             startActivity(Intent(this, ImportActivity::class.java))
         })
@@ -148,6 +153,9 @@ class MainActivity : Activity() {
                 "${fmt.format(Date(e.optLong("time")))}  $kind  ${e.optString("chat")}\n${e.optString("text")}",
                 0.85f, false, color).apply {
                 setPadding(0, UiKit.dp(this@MainActivity, 8), 0, 0)
+                // Tap a log line to open that chat in WhatsApp (ver004)
+                val chat = e.optString("chat")
+                if (chat.isNotBlank() && chat != "-") setOnClickListener { WaOpen.openByName(this@MainActivity, chat) }
             })
         }
         c.addView(log)

@@ -7,9 +7,11 @@
                 and replies to WhatsApp notifications. Also allows self-updates from GitHub.
                 ver003: photo permission (AI sees customer photos), WhatsApp package visibility,
                 the Unanswered screen and the Import screen that receives "Export chat" shares.
+                ver004: display-over-apps and usage-access permissions for the floating icon.
   Created: 2026-12-05 (ver003 changes 2026-12-05)
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -20,6 +22,12 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+
+    <!-- ver004: floating SINNO-MSG icon over WhatsApp, shown only while WhatsApp is on screen -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- ver003: lets the app open chats in WhatsApp / WhatsApp Business -->
     <queries>

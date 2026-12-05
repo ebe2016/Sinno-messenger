@@ -5,7 +5,8 @@
  *               format, calls its HTTPS API, returns the reply text, and falls back to the other
  *               providers (with keys) when the chosen one fails. Also builds the instruction text
  *               sent with every chat. Must be called off the main thread.
- * Created: 2026-12-05 (photos added 2026-12-05, ver003)
+ *               ver004: adds the live svt.ac.tz course list and the hidden Officer hand-over tag.
+ * Created: 2026-12-05 (photos added 2026-12-05, ver003; courses/Officer 2026-12-05, ver004)
  */
 package tz.sinnovate.messenger
 
@@ -29,14 +30,33 @@ object AiClient {
         else -> "Google Gemini"
     }
 
-    // [P001] Instructions sent with every chat: your text from Settings plus who we are talking to
+    // Hidden tag the AI adds when the Officer must follow up (removed before sending)
+    const val OFFICER_TAG = "[[OFFICER]]"
+
+    // [P001] Instructions sent with every chat: your text from Settings, who we are talking to,
+    // the live svt.ac.tz course list (ver004) and the Officer hand-over tag (ver004)
     fun systemFor(prefs: Prefs, chatName: String, isGroup: Boolean): String =
         prefs.systemPrompt + "\n" + (if (isGroup)
             "This is a WhatsApp group named \"$chatName\"; each message starts with the sender's name."
         else
             "You are chatting with \"$chatName\".") +
             "\nIf a photo is attached, look at it and use what it shows (for example the course on an advert)." +
-            "\nIf a message says it is a photo, voice note or file but nothing is attached, you cannot see it."
+            "\nIf a message says it is a photo, voice note or file but nothing is attached, you cannot see it." +
+            "\nThis WhatsApp Business number may already have sent the customer an automatic greeting and a " +
+            "website link. Do not repeat a greeting or a general website link; answer the customer's actual question." +
+            "\nWhen the course list below has the answer (duration, schedule, mode, fee, link), give it directly " +
+            "and add that course's own link. Only hand over to the Officer when the list does not have the answer." +
+            "\nWhenever your reply hands the matter to the Officer (you lack the information, a payment or " +
+            "registration problem, tax advice, a complaint, or the customer asks for a person), end your reply " +
+            "with the exact tag $OFFICER_TAG. The tag is removed before sending; never mention it." +
+            CourseData.forAi(prefs)
+
+    // [P009] Split the hidden Officer tag from a reply: Pair(clean text, needs Officer)
+    fun splitOfficer(reply: String): Pair<String, Boolean> {
+        val needs = reply.contains(OFFICER_TAG) || reply.contains("[[OFFICER")
+        val clean = reply.replace(Regex("\\[\\[OFFICER\\]?\\]?"), "").trim()
+        return Pair(clean, needs)
+    }
 
     // [P002] Ask the chosen provider first, then the others that have an API key
     fun askWithFallback(prefs: Prefs, system: String, msgs: List<Msg>): Pair<String, String> {

@@ -130,6 +130,37 @@ class Prefs(ctx: Context) {
         get() = bool("live_photos", true)
         set(v) = put("live_photos", v)
 
+    // ver004: live course list from svt.ac.tz (saved copy) and your own course notes
+    var coursesText: String
+        get() = str("courses_text", "")
+        set(v) = put("courses_text", v)
+    var coursesAt: Long
+        get() = sp.getLong("courses_at", 0L)
+        set(v) = sp.edit().putLong("courses_at", v).apply()
+    var coursesCount: Int
+        get() = int("courses_count", 0)
+        set(v) = put("courses_count", v)
+    var courseNotes: String
+        get() = str("course_notes", "")
+        set(v) = put("course_notes", v)
+
+    // ver004: floating SINNO-MSG icon over WhatsApp
+    var bubbleOn: Boolean
+        get() = bool("bubble_on", true)
+        set(v) = put("bubble_on", v)
+    var bubbleX: Int
+        get() = int("bubble_x", -1)
+        set(v) = put("bubble_x", v)
+    var bubbleY: Int
+        get() = int("bubble_y", 300)
+        set(v) = put("bubble_y", v)
+    var panelTextSize: Float
+        get() = sp.getFloat("panel_text", 14f)
+        set(v) = sp.edit().putFloat("panel_text", v).apply()
+    var savePanelSize: Boolean
+        get() = bool("save_panel_text", true)
+        set(v) = put("save_panel_text", v)
+
     // On-screen text size and whether it is kept after the app closes or updates
     var textSize: Float
         get() = sp.getFloat("text_size", 16f)
