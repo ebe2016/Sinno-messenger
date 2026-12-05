@@ -123,7 +123,8 @@ class GroupCheck(
         for (p in todo) {
             if (stop) { rows.add(Row(p.name, "stopped", "stopped by you")); break }
             if (!screenOn()) { rows.add(Row(p.name, "failed", "screen is off")); break }
-            SleepSchedule.skipNote(prefs)?.let { rows.add(Row(p.name, "stopped", it)); break }
+            val sleepStop = SleepSchedule.skipNote(prefs)
+            if (sleepStop != null) { rows.add(Row(p.name, "stopped", sleepStop)); break }
             i++
             progress("$i/${todo.size} – ${p.name} – working…  (Skipping ${skipped.size} already joined)")
             val row = try { processOne(p, group, a11y) } catch (e: Exception) {
