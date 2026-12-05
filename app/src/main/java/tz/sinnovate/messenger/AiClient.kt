@@ -1,10 +1,11 @@
 /*
  * File: AiClient.kt
  * Purpose: Talks to the AI provider the user chose (OpenAI ChatGPT, Anthropic Claude or Google Gemini).
- * What it does: Turns a chat history into each provider's request format, calls its HTTPS API,
- *               returns the reply text, and falls back to the other providers (with keys)
- *               when the chosen one fails. Must be called off the main thread.
- * Created: 2026-12-05
+ * What it does: Turns a chat history (text and, from ver003, photos) into each provider's request
+ *               format, calls its HTTPS API, returns the reply text, and falls back to the other
+ *               providers (with keys) when the chosen one fails. Also builds the instruction text
+ *               sent with every chat. Must be called off the main thread.
+ * Created: 2026-12-05 (photos added 2026-12-05, ver003)
  */
 package tz.sinnovate.messenger
 
@@ -16,8 +17,9 @@ import java.net.URL
 
 object AiClient {
 
-    // One chat line: role is "user" (the other person) or "assistant" (our earlier replies)
-    data class Msg(val role: String, val text: String)
+    // One chat line: role is "user" (the other person) or "assistant" (our earlier replies).
+    // images = JPEG photos as base64 text (only attached to the newest customer messages).
+    data class Msg(val role: String, val text: String, val images: List<String> = emptyList())
 
     val PROVIDERS = listOf("openai", "claude", "gemini")
 
@@ -27,7 +29,16 @@ object AiClient {
         else -> "Google Gemini"
     }
 
-    // Ask the chosen provider first, then the others that have an API key
+    // [P001] Instructions sent with every chat: your text from Settings plus who we are talking to
+    fun systemFor(prefs: Prefs, chatName: String, isGroup: Boolean): String =
+        prefs.systemPrompt + "\n" + (if (isGroup)
+            "This is a WhatsApp group named \"$chatName\"; each message starts with the sender's name."
+        else
+            "You are chatting with \"$chatName\".") +
+            "\nIf a photo is attached, look at it and use what it shows (for example the course on an advert)." +
+            "\nIf a message says it is a photo, voice note or file but nothing is attached, you cannot see it."
+
+    // [P002] Ask the chosen provider first, then the others that have an API key
     fun askWithFallback(prefs: Prefs, system: String, msgs: List<Msg>): Pair<String, String> {
         val order = mutableListOf(prefs.provider)
         if (prefs.fallback) {
@@ -49,7 +60,7 @@ object AiClient {
     fun ask(prefs: Prefs, provider: String, system: String, msgs: List<Msg>): String =
         askDirect(provider, prefs.apiKey(provider), prefs.model(provider), system, msgs)
 
-    // Ask one provider with a given key and model (also used by the Test buttons)
+    // [P003] Ask one provider with a given key and model (also used by the Test buttons)
     fun askDirect(provider: String, key: String, model: String, system: String, msgs: List<Msg>): String {
         if (key.isBlank()) throw IOException("No API key for ${label(provider)}")
         val raw = when (provider) {
@@ -64,13 +75,14 @@ object AiClient {
     private fun clean(t: String): String =
         t.replace("**", "").replace("__", "").replace("#", "").trim().trim('"').trim()
 
-    // Merge back-to-back lines of the same role and make the list start with "user"
+    // [P004] Merge back-to-back lines of the same role (text and photos) and start with "user"
     // (Claude and Gemini require alternating turns)
     private fun merged(msgs: List<Msg>): List<Msg> {
         val out = mutableListOf<Msg>()
         for (m in msgs) {
             if (out.isNotEmpty() && out.last().role == m.role) {
-                out[out.size - 1] = Msg(m.role, out.last().text + "\n" + m.text)
+                val prev = out.last()
+                out[out.size - 1] = Msg(m.role, prev.text + "\n" + m.text, prev.images + m.images)
             } else {
                 out.add(m)
             }
@@ -79,10 +91,21 @@ object AiClient {
         return out
     }
 
-    // OpenAI Chat Completions API
+    // [P005] OpenAI Chat Completions API (photos as data URLs)
     private fun openai(key: String, model: String, system: String, msgs: List<Msg>): String {
         val arr = JSONArray().put(JSONObject().put("role", "system").put("content", system))
-        merged(msgs).forEach { arr.put(JSONObject().put("role", it.role).put("content", it.text)) }
+        merged(msgs).forEach { m ->
+            if (m.images.isEmpty()) {
+                arr.put(JSONObject().put("role", m.role).put("content", m.text))
+            } else {
+                val parts = JSONArray().put(JSONObject().put("type", "text").put("text", m.text))
+                m.images.forEach {
+                    parts.put(JSONObject().put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$it")))
+                }
+                arr.put(JSONObject().put("role", m.role).put("content", parts))
+            }
+        }
         val body = JSONObject().put("model", model).put("messages", arr)
         val r = post(
             "https://api.openai.com/v1/chat/completions",
@@ -91,10 +114,22 @@ object AiClient {
         return r.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content", "")
     }
 
-    // Anthropic Messages API
+    // [P006] Anthropic Messages API (photos as base64 image blocks)
     private fun claude(key: String, model: String, system: String, msgs: List<Msg>): String {
         val arr = JSONArray()
-        merged(msgs).forEach { arr.put(JSONObject().put("role", it.role).put("content", it.text)) }
+        merged(msgs).forEach { m ->
+            if (m.images.isEmpty()) {
+                arr.put(JSONObject().put("role", m.role).put("content", m.text))
+            } else {
+                val parts = JSONArray()
+                m.images.forEach {
+                    parts.put(JSONObject().put("type", "image").put("source",
+                        JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", it)))
+                }
+                parts.put(JSONObject().put("type", "text").put("text", m.text.ifBlank { "(photo)" }))
+                arr.put(JSONObject().put("role", m.role).put("content", parts))
+            }
+        }
         val body = JSONObject().put("model", model).put("max_tokens", 400)
             .put("system", system).put("messages", arr)
         val r = post(
@@ -110,15 +145,18 @@ object AiClient {
         return sb.toString()
     }
 
-    // Google Gemini generateContent API
+    // [P007] Google Gemini generateContent API (photos as inline data)
     private fun gemini(key: String, model: String, system: String, msgs: List<Msg>): String {
         val contents = JSONArray()
-        merged(msgs).forEach {
-            val role = if (it.role == "assistant") "model" else "user"
-            contents.put(
-                JSONObject().put("role", role)
-                    .put("parts", JSONArray().put(JSONObject().put("text", it.text)))
-            )
+        merged(msgs).forEach { m ->
+            val role = if (m.role == "assistant") "model" else "user"
+            val parts = JSONArray()
+            m.images.forEach {
+                parts.put(JSONObject().put("inline_data",
+                    JSONObject().put("mime_type", "image/jpeg").put("data", it)))
+            }
+            parts.put(JSONObject().put("text", m.text.ifBlank { "(photo)" }))
+            contents.put(JSONObject().put("role", role).put("parts", parts))
         }
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
@@ -134,13 +172,13 @@ object AiClient {
         return sb.toString()
     }
 
-    // Plain HTTPS POST with JSON in and JSON out; throws with the server's message on errors
+    // [P008] Plain HTTPS POST with JSON in and JSON out; throws with the server's message on errors
     private fun post(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 20000
-            c.readTimeout = 60000
+            c.readTimeout = 90000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }

@@ -1,0 +1,175 @@
+/*
+ * File: UnansweredActivity.kt
+ * Purpose: Shows every chat whose customer is still waiting for a reply.
+ * What it does: Lists waiting chats (newest first) with NEW / Imported / Group tags, how long they
+ *               have waited, why the app did not reply, and the waiting messages. For each chat:
+ *               "Let AI answer now" (when its WhatsApp notification is still there), "Draft reply"
+ *               (the AI writes a reply you can edit, then it opens in WhatsApp ready to send),
+ *               "Open in WhatsApp" and "Mark handled". A "New customers only" switch filters the list.
+ * Created: 2026-12-05 (ver003)
+ */
+package tz.sinnovate.messenger
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.widget.LinearLayout
+import android.widget.Toast
+import java.io.File
+import java.util.concurrent.Executors
+
+class UnansweredActivity : Activity() {
+
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var store: ChatStore
+    private lateinit var prefs: Prefs
+    private var newOnly = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = ChatStore(this)
+        prefs = Prefs(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        build()
+    }
+
+    // [P001] Build the list
+    private fun build() {
+        val c = UiKit.screen(this, "Unanswered", onGear = null, onBack = { finish() })
+        val all = store.waiting()
+        val list = if (newOnly) all.filter { it.isNew } else all
+
+        val top = UiKit.card(this)
+        top.addView(UiKit.label(this, "${all.size} chat(s) waiting · ${all.count { it.isNew }} new customer(s)", 1f, true))
+        top.addView(UiKit.switch(this, "New customers only", newOnly) { newOnly = it; build() })
+        top.addView(UiKit.button(this, "Import a WhatsApp chat", primary = false) {
+            startActivity(Intent(this, ImportActivity::class.java))
+        })
+        c.addView(top)
+
+        if (list.isEmpty()) {
+            c.addView(UiKit.card(this).apply {
+                addView(UiKit.label(this@UnansweredActivity, "Nobody is waiting. 🎉", 1f, false, UiKit.MUTED))
+            })
+        }
+        list.forEach { c.addView(chatCard(it)) }
+    }
+
+    // [P002] One waiting chat
+    private fun chatCard(ch: ChatStore.Chat): LinearLayout {
+        val tags = listOfNotNull(
+            if (ch.isNew) "NEW" else null,
+            if (ch.imported) "Imported" else null,
+            if (ch.group) "Group" else null
+        ).joinToString(" · ")
+        val card = UiKit.card(this, ch.name + if (tags.isNotEmpty()) "   [$tags]" else "")
+        card.addView(UiKit.label(this,
+            "Waiting ${ago(ch.lastInAt)} · ${ch.reason.ifBlank { "not answered" }}" +
+                (ch.number?.let { "\n+$it" } ?: ""),
+            0.85f, false, if (ch.isNew) UiKit.RED else UiKit.MUTED))
+        ch.pending.takeLast(4).forEach {
+            card.addView(UiKit.label(this, "• " + it.text.take(300) + if (it.img != null) "  (photo ready)" else "", 0.92f).apply {
+                setPadding(0, UiKit.dp(this@UnansweredActivity, 4), 0, 0)
+            })
+        }
+        if (ch.pending.size > 4) card.addView(UiKit.label(this, "…and ${ch.pending.size - 4} earlier", 0.8f, false, UiKit.MUTED))
+
+        val svc = WaListenerService.instance
+        if (svc != null && svc.isLive(ch.key)) {
+            card.addView(UiKit.button(this, "Let AI answer now") { answerNow(svc, ch) })
+        }
+        card.addView(UiKit.button(this, "Draft reply", primary = svc?.isLive(ch.key) != true) { draft(ch) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(UiKit.button(this, "Open in WhatsApp", primary = false) {
+            WaOpen.open(this, ch.number, ch.pkg, null)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), 0) })
+        row.addView(UiKit.button(this, "Mark handled", primary = false) {
+            store.noteAnswered(ch.key); build()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(row)
+        return card
+    }
+
+    // [P003] Live chat: the app replies through the notification straight away
+    private fun answerNow(svc: WaListenerService, ch: ChatStore.Chat) {
+        if (prefs.apiKey(prefs.provider).isBlank()) {
+            Toast.makeText(this, "Add an API key in Settings ⚙ first", Toast.LENGTH_LONG).show(); return
+        }
+        Toast.makeText(this, "Writing a reply…", Toast.LENGTH_SHORT).show()
+        val ok = svc.answerNow(ch.key) { msg ->
+            Toast.makeText(this, msg.take(200), Toast.LENGTH_LONG).show()
+            build()
+        }
+        if (!ok) {
+            Toast.makeText(this, "The notification is gone – use Draft reply", Toast.LENGTH_LONG).show()
+            build()
+        }
+    }
+
+    // [P004] AI drafts a reply (with imported photos); you edit it, then open WhatsApp to send
+    private fun draft(ch: ChatStore.Chat) {
+        if (prefs.apiKey(prefs.provider).isBlank()) {
+            Toast.makeText(this, "Add an API key in Settings ⚙ first", Toast.LENGTH_LONG).show(); return
+        }
+        val wait = AlertDialog.Builder(this).setMessage("Writing a draft…").setCancelable(false).show()
+        io.execute {
+            try {
+                var hist = store.history(ch.key)
+                if (hist.isEmpty() || hist.last().role != "user") {
+                    hist = hist + ch.pending.map { AiClient.Msg("user", it.text) }
+                }
+                val imgs = ch.pending.mapNotNull { it.img }.mapNotNull { p ->
+                    File(p).takeIf { it.exists() }?.readText()
+                }
+                if (imgs.isNotEmpty() && hist.isNotEmpty()) {
+                    val last = hist.last()
+                    hist = hist.dropLast(1) + AiClient.Msg(last.role, last.text, imgs)
+                }
+                val (_, text) = AiClient.askWithFallback(prefs,
+                    AiClient.systemFor(prefs, ch.name, ch.group), hist)
+                runOnUiThread { wait.dismiss(); showDraft(ch, text) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    wait.dismiss()
+                    Toast.makeText(this, "AI failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    // [P005] Editable draft → opens the chat in WhatsApp with the text typed, marks it handled
+    private fun showDraft(ch: ChatStore.Chat, text: String) {
+        val box = UiKit.input(this, "Reply", text, lines = 5)
+        val pad = UiKit.dp(this, 20)
+        val wrap = LinearLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(box) }
+        AlertDialog.Builder(this)
+            .setTitle("Reply to ${ch.name}")
+            .setView(wrap)
+            .setPositiveButton("Open in WhatsApp") { _, _ ->
+                val t = box.text.toString()
+                store.add(ch.key, "assistant", t, prefs.historySize)
+                store.noteAnswered(ch.key)
+                store.log(ch.name, "OUT", "[draft, sent from WhatsApp] $t")
+                WaOpen.open(this, ch.number, ch.pkg, t)
+            }
+            .setNeutralButton("New draft") { _, _ -> draft(ch) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // "5 min ago", "3 h ago", "2 days ago"
+    private fun ago(t: Long): String {
+        val m = (System.currentTimeMillis() - t) / 60_000
+        return when {
+            m < 1 -> "just now"
+            m < 60 -> "$m min"
+            m < 1440 -> "${m / 60} h"
+            else -> "${m / 1440} day(s)"
+        }
+    }
+}

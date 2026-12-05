@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNO MESSENGER — ver002
+# SINNO MESSENGER — ver003
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -46,6 +46,17 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 - **Text only.** Photos and voice notes arrive as "📷 Photo" or "🎤 Voice message" and are answered as such.
   Messages are missed while that chat is open on screen. The phone must stay on and online.
 
+## Customers waiting (ver003)
+- **Unanswered** (home screen) lists every chat still waiting for a reply, newest first, with a
+  **NEW** tag for customers the app has never seen answered, how long they waited and why the app did
+  not reply. Buttons: **Let AI answer now** (while the WhatsApp notification is still there),
+  **Draft reply** (AI writes a reply you can edit, then WhatsApp opens with it typed),
+  **Open in WhatsApp**, **Mark handled**.
+- **Import a WhatsApp chat:** in WhatsApp open the chat → ⋮ → More → **Export chat** → *Include media*
+  → share to **SINNO MESSENGER**. The customer's messages after your last reply go on the Unanswered list.
+- **Photos:** the AI sees photos from imported chats (with media) and, for live messages, the photo
+  WhatsApp auto-downloads (⚙ → Photos; needs photo access and WhatsApp photo auto-download).
+
 ## Files
 | File | What it does |
 |---|---|
@@ -55,6 +66,10 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `ChatStore.kt` | Short chat history for the AI and the activity log |
 | `MainActivity.kt` | Home screen: permissions, on/off, AI picker, log |
 | `SettingsActivity.kt` | ⚙ Settings screen, including Check for update |
+| `UnansweredActivity.kt` | Unanswered list and its buttons |
+| `ImportActivity.kt` / `ChatImport.kt` | Receives and reads WhatsApp "Export chat" files |
+| `ImageUtil.kt` | Shrinks photos for the AI and finds WhatsApp's auto-downloaded photos |
+| `WaOpen.kt` | Opens a customer's chat in WhatsApp with a reply typed |
 | `Updater.kt` | Finds, downloads and installs new versions from the public releases repo |
 | `UiKit.kt` | Shared look, title bar, text-size control |
 

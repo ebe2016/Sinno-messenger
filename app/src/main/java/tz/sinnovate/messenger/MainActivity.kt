@@ -5,7 +5,8 @@
  *               allow background running), the auto-reply on/off switch, the backup-mode
  *               status, a quick picker for the AI (ChatGPT / Claude / Gemini), a summary of
  *               the rules, and the activity log. The gear icon opens Settings.
- * Created: 2026-12-05
+ *               ver003: "Customers waiting" card with the Unanswered list and chat import.
+ * Created: 2026-12-05 (ver003 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -97,6 +98,20 @@ class MainActivity : Activity() {
         })
         ctl.addView(providerSpinner())
         c.addView(ctl)
+
+        // [P007] Customers waiting for a reply (ver003)
+        val (waitN, newN) = store.waitingCounts()
+        val wait = UiKit.card(this, "Customers waiting")
+        wait.addView(UiKit.label(this,
+            if (waitN == 0) "Nobody is waiting for a reply." else "$waitN chat(s) not answered · $newN new customer(s)",
+            0.95f, waitN > 0, if (newN > 0) UiKit.RED else UiKit.INK))
+        wait.addView(UiKit.button(this, "Unanswered ($waitN)") {
+            startActivity(Intent(this, UnansweredActivity::class.java))
+        })
+        wait.addView(UiKit.button(this, "Import a WhatsApp chat", primary = false) {
+            startActivity(Intent(this, ImportActivity::class.java))
+        })
+        c.addView(wait)
 
         // [P004] Rules summary
         val sum = UiKit.card(this, "Current rules")

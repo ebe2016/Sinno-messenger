@@ -1,10 +1,13 @@
 /*
  * File: ChatStore.kt
- * Purpose: Keeps the short chat history the AI needs and the activity log shown on the main screen.
- * What it does: Saves the last few messages of each chat (for context), and appends every
- *               incoming message, reply, skip and error to a small log file that is trimmed
- *               automatically.
- * Created: 2026-12-05
+ * Purpose: Keeps the short chat history the AI needs, the activity log, and (ver003) the list of
+ *          chats still waiting for a reply.
+ * What it does: Saves the last few messages of each chat (for context); appends every incoming
+ *               message, reply, skip and error to a small log file that is trimmed automatically;
+ *               and keeps a record per chat of the customer's unanswered messages (with photos
+ *               from imported chats), why the app did not reply, and whether the customer is new.
+ *               A chat leaves the waiting list when you or the app reply, or you mark it handled.
+ * Created: 2026-12-05 (waiting list added 2026-12-05, ver003)
  */
 package tz.sinnovate.messenger
 
@@ -15,12 +18,26 @@ import java.io.File
 
 class ChatStore(ctx: Context) {
 
-    private val sp = ctx.applicationContext.getSharedPreferences("sinno_messenger_chats", Context.MODE_PRIVATE)
-    private val logFile = File(ctx.applicationContext.filesDir, "log.jsonl")
+    private val app = ctx.applicationContext
+    private val sp = app.getSharedPreferences("sinno_messenger_chats", Context.MODE_PRIVATE)
+    private val logFile = File(app.filesDir, "log.jsonl")
+    private val chatsFile = File(app.filesDir, "chats.json")
+
+    // One waiting customer message (img = saved photo file, imported chats only)
+    data class WaitMsg(val text: String, val time: Long, val img: String?)
+
+    // One chat record
+    data class Chat(
+        val key: String, val name: String, val pkg: String, val number: String?,
+        val group: Boolean, val firstSeen: Long, val lastInAt: Long, val answeredEver: Boolean,
+        val reason: String, val imported: Boolean, val pending: List<WaitMsg>
+    ) {
+        val isNew: Boolean get() = !answeredEver
+    }
 
     private fun key(chatKey: String) = "h_" + chatKey.hashCode()
 
-    // Recent messages of one chat, oldest first
+    // [P001] Recent messages of one chat, oldest first
     @Synchronized
     fun history(chatKey: String): List<AiClient.Msg> {
         val arr = JSONArray(sp.getString(key(chatKey), "[]") ?: "[]")
@@ -32,7 +49,7 @@ class ChatStore(ctx: Context) {
         return out
     }
 
-    // Add one message to a chat's history, keeping only the newest `keep` lines
+    // [P002] Add one message to a chat's history, keeping only the newest `keep` lines
     @Synchronized
     fun add(chatKey: String, role: String, text: String, keep: Int) {
         val arr = JSONArray(sp.getString(key(chatKey), "[]") ?: "[]")
@@ -43,7 +60,15 @@ class ChatStore(ctx: Context) {
         sp.edit().putString(key(chatKey), trimmed.toString()).apply()
     }
 
-    // Append a log line. kind: IN, OUT, SKIP, ERR, INFO
+    // Replace a chat's whole history (used when a chat is imported)
+    @Synchronized
+    fun setHistory(chatKey: String, msgs: List<AiClient.Msg>) {
+        val arr = JSONArray()
+        msgs.forEach { arr.put(JSONObject().put("r", it.role).put("t", it.text)) }
+        sp.edit().putString(key(chatKey), arr.toString()).apply()
+    }
+
+    // [P003] Append a log line. kind: IN, OUT, SKIP, ERR, INFO
     @Synchronized
     fun log(chat: String, kind: String, text: String) {
         val line = JSONObject().put("time", System.currentTimeMillis())
@@ -64,5 +89,114 @@ class ChatStore(ctx: Context) {
     @Synchronized
     fun clearLog() {
         if (logFile.exists()) logFile.writeText("")
+    }
+
+    // ---------------- Waiting list (ver003) ----------------
+
+    // [P004] Read / write all chat records
+    private fun loadAll(): JSONObject =
+        if (chatsFile.exists()) runCatching { JSONObject(chatsFile.readText()) }.getOrElse { JSONObject() }
+        else JSONObject()
+
+    private fun saveAll(all: JSONObject) = chatsFile.writeText(all.toString())
+
+    private fun toChat(o: JSONObject): Chat {
+        val p = o.optJSONArray("pending") ?: JSONArray()
+        val list = (0 until p.length()).map {
+            val m = p.getJSONObject(it)
+            WaitMsg(m.optString("text"), m.optLong("time"), m.optString("img").ifEmpty { null })
+        }
+        return Chat(o.getString("key"), o.optString("name"), o.optString("pkg"),
+            o.optString("number").ifEmpty { null }, o.optBoolean("group"), o.optLong("firstSeen"),
+            o.optLong("lastInAt"), o.optBoolean("answeredEver"), o.optString("reason"),
+            o.optBoolean("imported"), list)
+    }
+
+    private fun record(all: JSONObject, chatKey: String, name: String, pkg: String, group: Boolean): JSONObject {
+        val o = all.optJSONObject(chatKey) ?: JSONObject()
+            .put("key", chatKey).put("firstSeen", System.currentTimeMillis())
+            .put("answeredEver", false).put("pending", JSONArray())
+        o.put("name", name).put("pkg", pkg).put("group", group)
+        WaOpen.numberFromName(name)?.let { o.put("number", it) }
+        all.put(chatKey, o)
+        return o
+    }
+
+    // [P005] New customer messages arrived (live): add them to the chat's waiting list
+    @Synchronized
+    fun noteIncoming(chatKey: String, name: String, pkg: String, group: Boolean, msgs: List<Pair<String, Long>>) {
+        val all = loadAll()
+        val o = record(all, chatKey, name, pkg, group)
+        val p = o.getJSONArray("pending")
+        msgs.forEach { (t, time) -> p.put(JSONObject().put("text", t).put("time", time)) }
+        while (p.length() > 30) p.remove(0)
+        o.put("lastInAt", System.currentTimeMillis()).put("reason", "waiting for the reading time")
+        saveAll(all)
+    }
+
+    // [P006] Why the app did not (yet) reply to this chat
+    @Synchronized
+    fun noteReason(chatKey: String, reason: String) {
+        val all = loadAll()
+        val o = all.optJSONObject(chatKey) ?: return
+        if ((o.optJSONArray("pending")?.length() ?: 0) == 0) return
+        o.put("reason", reason)
+        saveAll(all)
+    }
+
+    // [P007] You or the app replied (or you marked it handled): the chat is no longer waiting
+    @Synchronized
+    fun noteAnswered(chatKey: String) {
+        val all = loadAll()
+        val o = all.optJSONObject(chatKey) ?: return
+        deleteImages(o)
+        o.put("pending", JSONArray()).put("answeredEver", true).put("reason", "")
+        saveAll(all)
+    }
+
+    // [P008] Save a chat brought in from WhatsApp "Export chat"
+    @Synchronized
+    fun saveImported(chatKey: String, name: String, pkg: String, number: String?,
+                     answeredEver: Boolean, pending: List<WaitMsg>, lastInAt: Long) {
+        val all = loadAll()
+        all.optJSONObject(chatKey)?.let { deleteImages(it) }
+        val p = JSONArray()
+        pending.forEach { m ->
+            p.put(JSONObject().put("text", m.text).put("time", m.time).put("img", m.img ?: ""))
+        }
+        all.put(chatKey, JSONObject().put("key", chatKey).put("name", name).put("pkg", pkg)
+            .put("number", number ?: "").put("group", false).put("firstSeen", System.currentTimeMillis())
+            .put("lastInAt", lastInAt).put("answeredEver", answeredEver)
+            .put("reason", "imported – needs a reply").put("imported", true).put("pending", p))
+        saveAll(all)
+    }
+
+    private fun deleteImages(o: JSONObject) {
+        val p = o.optJSONArray("pending") ?: return
+        for (i in 0 until p.length()) {
+            val f = p.getJSONObject(i).optString("img")
+            if (f.isNotEmpty()) File(f).delete()
+        }
+    }
+
+    // [P009] Chats waiting for a reply, newest first
+    @Synchronized
+    fun waiting(): List<Chat> {
+        val all = loadAll()
+        val out = mutableListOf<Chat>()
+        all.keys().forEach { k ->
+            val c = toChat(all.getJSONObject(k))
+            if (c.pending.isNotEmpty()) out.add(c)
+        }
+        return out.sortedByDescending { it.lastInAt }
+    }
+
+    @Synchronized
+    fun chat(chatKey: String): Chat? = loadAll().optJSONObject(chatKey)?.let { toChat(it) }
+
+    // Pair(total waiting, of which new customers)
+    fun waitingCounts(): Pair<Int, Int> {
+        val w = waiting()
+        return Pair(w.size, w.count { it.isNew })
     }
 }

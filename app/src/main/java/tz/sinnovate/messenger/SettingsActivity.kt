@@ -7,6 +7,7 @@
  *               timing, quiet hours, pause and hourly limits, and ignore / reply-only lists.
  *               Nothing is stored until you tap Save. Also holds "Check for update", which
  *               installs new versions from the public GitHub releases repo.
+ *               ver003: "Photos" card (live-photo switch and photo permission).
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -39,6 +40,14 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         showInstallStatus(intent)
+    }
+
+    // Photo permission answered: tell the user (the screen updates next time it opens)
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7) Toast.makeText(this,
+            if (ImageUtil.canReadPhotos(this)) "Photo access allowed" else
+                "Photo access not allowed (choose \"Allow all\" if Android asks)", Toast.LENGTH_LONG).show()
     }
 
     private fun showInstallStatus(i: Intent?) {
@@ -126,6 +135,24 @@ class SettingsActivity : Activity() {
         backup.addView(coexist)
         c.addView(backup)
 
+        // [P014] Photos (ver003): let the AI look at photos customers send
+        val photosCard = UiKit.card(this, "Photos")
+        photosCard.addView(UiKit.label(this,
+            "Imported chats: the AI sees the photos when you export with \"Include media\".\n" +
+            "Live messages: the app takes the photo WhatsApp auto-downloads, so turn on photo " +
+            "auto-download in WhatsApp (Settings → Storage and data). If two chats send photos at the " +
+            "same moment, the photo is skipped to avoid mixing them up.", 0.85f, false, UiKit.MUTED))
+        val livePhotos = UiKit.switch(this, "Let the AI see photos in live messages", prefs.livePhotos) {}
+        photosCard.addView(livePhotos)
+        val canRead = ImageUtil.canReadPhotos(this)
+        photosCard.addView(UiKit.label(this,
+            if (canRead) "✔ Photo access allowed" else "✖ Photo access not allowed yet",
+            0.9f, true, if (canRead) UiKit.GREEN else UiKit.RED))
+        if (!canRead) photosCard.addView(UiKit.button(this, "Allow photo access") {
+            requestPermissions(arrayOf(ImageUtil.photoPermission()), 7)
+        })
+        c.addView(photosCard)
+
         // [P007] Human-like timing and limits
         val timing = UiKit.card(this, "Timing and limits")
         val readMin = UiKit.input(this, "seconds", prefs.readMin.toString(), number = true)
@@ -176,6 +203,7 @@ class SettingsActivity : Activity() {
             prefs.ignoreList = ignore.text.toString()
             prefs.onlyList = only.text.toString()
             prefs.coexistActive = coexist.isChecked
+            prefs.livePhotos = livePhotos.isChecked
             val rMin = num(readMin, 20)
             val rMax = num(readMax, 90)
             prefs.readMin = minOf(rMin, rMax)

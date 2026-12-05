@@ -7,7 +7,10 @@
  *               AI, waits a typing time based on reply length, then sends the reply using the
  *               notification's own Reply button. It stops for a chat when you reply or open it
  *               yourself.
- * Created: 2026-12-05
+ *               ver003: records every chat still waiting for a reply (and why) for the Unanswered
+ *               screen, lets that screen ask for an immediate AI reply, and can show the AI the
+ *               photos WhatsApp auto-downloaded for photo messages.
+ * Created: 2026-12-05 (ver003 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -35,12 +38,20 @@ class WaListenerService : NotificationListenerService() {
         // Lets the main screen show whether the listener is running
         @Volatile
         var connected = false
+
+        // The running service, so the Unanswered screen can ask for an immediate reply
+        @Volatile
+        var instance: WaListenerService? = null
     }
 
     // One chat waiting for (or being given) a reply
-    private class Pending(val chatKey: String, var chatName: String, val isGroup: Boolean) {
+    private class Pending(
+        val chatKey: String, var chatName: String, val isGroup: Boolean, val pkg: String,
+        val force: Boolean = false
+    ) {
         var timer: Runnable? = null
         var cancelled = false
+        var onDone: ((String) -> Unit)? = null
         val firstAt = System.currentTimeMillis()
     }
 
@@ -62,6 +73,9 @@ class WaListenerService : NotificationListenerService() {
     private val sentTimes = HashMap<String, MutableList<Long>>()
     private val sbnToChat = HashMap<String, String>()
     private val chatNames = HashMap<String, String>()
+    private val chatGroup = HashMap<String, Boolean>()
+    private val chatPkg = HashMap<String, String>()
+    private val photoMsgs = mutableListOf<Pair<String, Long>>()   // (chat, time) of recent photo messages
     private var startedAt = System.currentTimeMillis()
 
     // [P001] Service start-up
@@ -69,12 +83,19 @@ class WaListenerService : NotificationListenerService() {
         super.onCreate()
         prefs = Prefs(this)
         store = ChatStore(this)
+        instance = this
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     // [P002] Listener connected: ignore anything older than this moment
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
+        instance = this
         startedAt = System.currentTimeMillis()
         store.log("-", "INFO", "Listener connected")
     }
@@ -117,10 +138,12 @@ class WaListenerService : NotificationListenerService() {
 
         sbnToChat[sbn.key] = chatKey
         chatNames[chatKey] = chatName
+        chatGroup[chatKey] = isGroup
+        chatPkg[chatKey] = pkg
         latestAction[chatKey] = action
 
         val msgs = readMessages(ex)
-        val incoming = mutableListOf<String>()
+        val incoming = mutableListOf<Pair<String, Long>>()
         if (msgs.isNotEmpty()) {
             // [P005] Messaging-style notification: take only messages newer than last time
             val since = lastSeen[chatKey] ?: (startedAt - 60_000)
@@ -130,10 +153,14 @@ class WaListenerService : NotificationListenerService() {
                 if (m.time > newest) newest = m.time
                 if (m.self) {
                     val ours = System.currentTimeMillis() - (sentByUsAt[chatKey] ?: 0L) < 30_000
-                    if (!ours) userTookOver(chatKey, chatName, "you replied yourself")
+                    if (!ours) {
+                        userTookOver(chatKey, chatName, "you replied yourself")
+                        store.noteAnswered(chatKey)
+                    }
                     incoming.clear()                       // anything before your reply is answered
                 } else {
-                    incoming.add(if (isGroup && m.sender != null) "${m.sender}: ${m.text}" else m.text)
+                    val t = if (isGroup && m.sender != null) "${m.sender}: ${m.text}" else m.text
+                    incoming.add(Pair(t, m.time))
                 }
             }
             lastSeen[chatKey] = newest
@@ -143,9 +170,9 @@ class WaListenerService : NotificationListenerService() {
             val t = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: return
             if (lastText[chatKey] == t) return
             lastText[chatKey] = t
-            incoming.add(t)
+            incoming.add(Pair(t, sbn.postTime))
         }
-        if (incoming.isNotEmpty()) onIncoming(chatKey, chatName, isGroup, incoming)
+        if (incoming.isNotEmpty()) onIncoming(chatKey, chatName, isGroup, pkg, incoming)
     }
 
     // [P007] Find the notification's Reply button (the action that takes typed text)
@@ -178,18 +205,23 @@ class WaListenerService : NotificationListenerService() {
         return out.sortedBy { it.time }
     }
 
-    // [P009] New messages arrived for a chat: log them, check rules, (re)start the reading timer
-    private fun onIncoming(chatKey: String, chatName: String, isGroup: Boolean, texts: List<String>) {
-        texts.forEach {
-            store.log(chatName, "IN", it)
-            store.add(chatKey, "user", it, prefs.historySize)
+    // [P009] New messages arrived for a chat: log them, record them as waiting, check rules,
+    // (re)start the reading timer
+    private fun onIncoming(chatKey: String, chatName: String, isGroup: Boolean, pkg: String,
+                           items: List<Pair<String, Long>>) {
+        items.forEach { (t, time) ->
+            store.log(chatName, "IN", t)
+            store.add(chatKey, "user", t, prefs.historySize)
+            if (ImageUtil.isPhotoText(t)) synchronized(photoMsgs) { photoMsgs.add(Pair(chatKey, time)) }
         }
+        store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
         val why = skipReason(chatKey, chatName, isGroup)
         if (why != null) {
             store.log(chatName, "SKIP", why)
+            store.noteReason(chatKey, why)
             return
         }
-        val p = waiting[chatKey] ?: Pending(chatKey, chatName, isGroup).also { waiting[chatKey] = it }
+        val p = waiting[chatKey] ?: Pending(chatKey, chatName, isGroup, pkg).also { waiting[chatKey] = it }
         p.chatName = chatName
         p.timer?.let { main.removeCallbacks(it) }
 
@@ -242,31 +274,60 @@ class WaListenerService : NotificationListenerService() {
     private fun think(p: Pending) {
         if (waiting[p.chatKey] === p) waiting.remove(p.chatKey)
         if (p.cancelled) return
-        val why = skipReason(p.chatKey, p.chatName, p.isGroup)
-        if (why != null) {
-            store.log(p.chatName, "SKIP", why)
-            return
+        if (!p.force) {
+            val why = skipReason(p.chatKey, p.chatName, p.isGroup)
+            if (why != null) {
+                store.log(p.chatName, "SKIP", why)
+                store.noteReason(p.chatKey, why)
+                return
+            }
         }
         working[p.chatKey] = p
-        val hist = store.history(p.chatKey)
-        val system = prefs.systemPrompt + "\n" + if (p.isGroup)
-            "This is a WhatsApp group named \"${p.chatName}\"; each message starts with the sender's name."
-        else
-            "You are chatting with \"${p.chatName}\"."
+        store.noteReason(p.chatKey, "AI is writing a reply")
+        val system = AiClient.systemFor(prefs, p.chatName, p.isGroup)
         io.execute {
             try {
+                val hist = withLivePhotos(p, store.history(p.chatKey))
                 val (prov, text) = AiClient.askWithFallback(prefs, system, hist)
-                main.post { typeThenSend(p, prov, text) }
+                main.post { if (p.force) send(p, prov, text) else typeThenSend(p, prov, text) }
             } catch (e: Exception) {
                 main.post {
                     if (working[p.chatKey] === p) working.remove(p.chatKey)
                     store.log(p.chatName, "ERR", "AI failed: ${e.message}")
+                    store.noteReason(p.chatKey, "AI failed: ${e.message}")
+                    p.onDone?.invoke("AI failed: ${e.message}")
                 }
             }
         }
     }
 
-    // [P012] Wait a typing time that fits the reply length, then send
+    // [P012] Photo messages waiting in this chat? Attach the matching auto-downloaded photos
+    // to the newest customer message (runs on the background thread)
+    private fun withLivePhotos(p: Pending, hist: List<AiClient.Msg>): List<AiClient.Msg> {
+        if (!prefs.livePhotos || hist.isEmpty() || hist.last().role != "user") return hist
+        val photos = store.chat(p.chatKey)?.pending?.filter { ImageUtil.isPhotoText(it.text) } ?: return hist
+        if (photos.isEmpty()) return hist
+        val since = photos.minOf { it.time } - 30_000
+        val clash = synchronized(photoMsgs) {
+            photoMsgs.removeAll { it.second < System.currentTimeMillis() - 3_600_000 }
+            photoMsgs.any { it.first != p.chatKey && it.second >= since - 60_000 }
+        }
+        if (clash) {
+            store.log(p.chatName, "INFO", "Photo not shown to AI: another chat sent a photo at the same time")
+            return hist
+        }
+        val uris = ImageUtil.recentWhatsAppPhotos(this, p.pkg, since, minOf(3, photos.size))
+        val imgs = uris.mapNotNull { ImageUtil.uriToBase64(this, it) }
+        if (imgs.isEmpty()) {
+            store.log(p.chatName, "INFO", "Photo not found (turn on photo auto-download in WhatsApp)")
+            return hist
+        }
+        store.log(p.chatName, "INFO", "Showing ${imgs.size} photo(s) to the AI")
+        val last = hist.last()
+        return hist.dropLast(1) + AiClient.Msg(last.role, last.text, imgs)
+    }
+
+    // [P013] Wait a typing time that fits the reply length, then send
     private fun typeThenSend(p: Pending, provider: String, text: String) {
         if (p.cancelled) return
         val cps = rnd(prefs.cpsMin, prefs.cpsMax).coerceAtLeast(1)
@@ -274,19 +335,24 @@ class WaListenerService : NotificationListenerService() {
         main.postDelayed({ send(p, provider, text) }, typing)
     }
 
-    // [P013] Put the reply into the notification's Reply box and send it
+    // [P014] Put the reply into the notification's Reply box and send it
     private fun send(p: Pending, provider: String, text: String) {
         if (working[p.chatKey] === p) working.remove(p.chatKey)
         if (p.cancelled) return
-        val why = skipReason(p.chatKey, p.chatName, p.isGroup)
-        if (why != null) {
-            store.log(p.chatName, "SKIP", why)
-            return
+        if (!p.force) {
+            val why = skipReason(p.chatKey, p.chatName, p.isGroup)
+            if (why != null) {
+                store.log(p.chatName, "SKIP", why)
+                store.noteReason(p.chatKey, why)
+                return
+            }
         }
         val action = latestAction[p.chatKey]
         val inputs = action?.remoteInputs
         if (action == null || inputs.isNullOrEmpty()) {
             store.log(p.chatName, "ERR", "Reply button no longer available")
+            store.noteReason(p.chatKey, "notification gone – reply from WhatsApp")
+            p.onDone?.invoke("Notification is gone – use Draft reply instead")
             return
         }
         try {
@@ -299,14 +365,20 @@ class WaListenerService : NotificationListenerService() {
             sentTimes.getOrPut(p.chatKey) { mutableListOf() }.add(System.currentTimeMillis())
             store.add(p.chatKey, "assistant", text, prefs.historySize)
             store.log(p.chatName, "OUT", "[${AiClient.label(provider)}] $text")
+            store.noteAnswered(p.chatKey)
+            p.onDone?.invoke("Sent: $text")
         } catch (e: PendingIntent.CanceledException) {
             store.log(p.chatName, "ERR", "Reply button expired (notification was cleared)")
+            store.noteReason(p.chatKey, "notification gone – reply from WhatsApp")
+            p.onDone?.invoke("Notification is gone – use Draft reply instead")
         } catch (e: Exception) {
             store.log(p.chatName, "ERR", "Send failed: ${e.message}")
+            store.noteReason(p.chatKey, "send failed: ${e.message}")
+            p.onDone?.invoke("Send failed: ${e.message}")
         }
     }
 
-    // [P014] You took over a chat: cancel any pending reply and pause the chat
+    // [P015] You took over a chat: cancel any pending reply and pause the chat
     private fun userTookOver(chatKey: String, chatName: String, reason: String) {
         var hadPending = false
         waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) }; hadPending = true }
@@ -316,7 +388,7 @@ class WaListenerService : NotificationListenerService() {
         store.log(chatName, "INFO", "Paused $mins min: $reason" + if (hadPending) " (pending reply cancelled)" else "")
     }
 
-    // [P015] A notification was cleared: opening it or reading the chat elsewhere means a person took over
+    // [P016] A notification was cleared: opening it or reading the chat elsewhere means a person took over
     override fun onNotificationRemoved(
         sbn: StatusBarNotification?,
         rankingMap: NotificationListenerService.RankingMap?,
@@ -328,12 +400,32 @@ class WaListenerService : NotificationListenerService() {
         if (ours) return
         val name = chatNames[chatKey] ?: chatKey.substringAfter("|")
         when (reason) {
-            NotificationListenerService.REASON_CLICK -> userTookOver(chatKey, name, "you opened the chat")
+            NotificationListenerService.REASON_CLICK -> {
+                userTookOver(chatKey, name, "you opened the chat")
+                store.noteReason(chatKey, "you opened the chat but have not replied")
+            }
             NotificationListenerService.REASON_APP_CANCEL,
             NotificationListenerService.REASON_APP_CANCEL_ALL ->
-                if (waiting.containsKey(chatKey) || working.containsKey(chatKey))
+                if (waiting.containsKey(chatKey) || working.containsKey(chatKey)) {
                     userTookOver(chatKey, name, "chat was read elsewhere")
+                    store.noteReason(chatKey, "chat was read but not replied")
+                }
         }
+    }
+
+    // [P017] Is the chat's WhatsApp notification still showing (so the app can reply by itself)?
+    fun isLive(chatKey: String): Boolean = sbnToChat.containsValue(chatKey) && latestAction.containsKey(chatKey)
+
+    // [P018] Unanswered screen: reply now, ignoring timing and rules. False if not possible.
+    fun answerNow(chatKey: String, onDone: (String) -> Unit): Boolean {
+        if (!isLive(chatKey)) return false
+        waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
+        working.remove(chatKey)?.let { it.cancelled = true }
+        val p = Pending(chatKey, chatNames[chatKey] ?: chatKey.substringAfter("|"),
+            chatGroup[chatKey] ?: false, chatPkg[chatKey] ?: WAB, force = true)
+        p.onDone = onDone
+        think(p)
+        return true
     }
 
     // Random whole number between a and b (in any order)

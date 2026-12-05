@@ -5,7 +5,9 @@
   What it does: Requests internet (to reach the AI) and the battery-optimisation prompt,
                 registers the two screens and the notification listener service that reads
                 and replies to WhatsApp notifications. Also allows self-updates from GitHub.
-  Created: 2026-12-05
+                ver003: photo permission (AI sees customer photos), WhatsApp package visibility,
+                the Unanswered screen and the Import screen that receives "Export chat" shares.
+  Created: 2026-12-05 (ver003 changes 2026-12-05)
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -13,6 +15,17 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Lets the app install its own updates (you still allow it once in Android settings) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- ver003: read photos WhatsApp auto-downloads so the AI can see them -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- ver003: lets the app open chats in WhatsApp / WhatsApp Business -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -34,6 +47,32 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+
+        <activity
+            android:name=".UnansweredActivity"
+            android:exported="false" />
+
+        <!-- Receives WhatsApp "Export chat" when shared to SINNO MESSENGER -->
+        <activity
+            android:name=".ImportActivity"
+            android:exported="true"
+            android:label="SINNO MESSENGER – import chat">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".WaListenerService"

@@ -125,6 +125,11 @@ class Prefs(ctx: Context) {
         get() = str("only", "")
         set(v) = put("only", v)
 
+    // ver003: show the AI the photos WhatsApp auto-downloads for live photo messages
+    var livePhotos: Boolean
+        get() = bool("live_photos", true)
+        set(v) = put("live_photos", v)
+
     // On-screen text size and whether it is kept after the app closes or updates
     var textSize: Float
         get() = sp.getFloat("text_size", 16f)
