@@ -109,4 +109,119 @@ class WaAccessibilityService : AccessibilityService() {
         }
         return null
     }
+
+    // ---------------- Group check (ver009) ----------------
+
+    fun clickContactName(): Boolean {
+        val root = waRoot() ?: return false
+        val pkg = root.packageName.toString()
+        val name = byId(root, pkg, "conversation_contact_name").firstOrNull() ?: return false
+        return name.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    // Visible text and descriptions on the WhatsApp window, lowercased
+    fun screenWords(): String {
+        val root = waRoot() ?: return ""
+        val sb = StringBuilder()
+        collectText(root, sb)
+        return sb.toString().lowercase()
+    }
+
+    private fun collectText(n: AccessibilityNodeInfo, sb: StringBuilder) {
+        n.text?.let { sb.append(' ').append(it) }
+        n.contentDescription?.let { sb.append(' ').append(it) }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { collectText(it, sb) }
+    }
+
+    // First node whose text or description contains any of the phrases (case-insensitive)
+    fun findPhrase(phrases: List<String>, clickableOnly: Boolean = false): AccessibilityNodeInfo? {
+        val root = waRoot() ?: return null
+        return findPhraseIn(root, phrases.map { it.lowercase() }, clickableOnly)
+    }
+
+    private fun findPhraseIn(n: AccessibilityNodeInfo, phrases: List<String>, clickableOnly: Boolean): AccessibilityNodeInfo? {
+        val blob = listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).joinToString(" ").lowercase()
+        if (blob.isNotBlank() && phrases.any { blob.contains(it) } && (!clickableOnly || n.isClickable || n.isEnabled)) {
+            var click = n
+            if (!click.isClickable) {
+                // climb to a clickable parent
+                // AccessibilityNodeInfo has no parent getter on all APIs; search from root instead
+                return n
+            }
+            return click
+        }
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            findPhraseIn(c, phrases, clickableOnly)?.let { return it }
+        }
+        return null
+    }
+
+    fun clickPhrase(phrases: List<String>): Boolean {
+        val n = findPhrase(phrases) ?: return false
+        return clickNode(n)
+    }
+
+    fun clickNode(n: AccessibilityNodeInfo): Boolean {
+        if (n.isClickable) return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        var p: AccessibilityNodeInfo? = n
+        // Walk up via refresh of parent is not reliable; try ACTION_CLICK anyway then search clickable ancestor from root by bounds
+        if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        val r = Rect()
+        n.getBoundsInScreen(r)
+        val root = waRoot() ?: return false
+        return clickAt(root, r)
+    }
+
+    private fun clickAt(n: AccessibilityNodeInfo, r: Rect): Boolean {
+        if (n.isClickable) {
+            val b = Rect(); n.getBoundsInScreen(b)
+            if (b.contains(r.centerX(), r.centerY()) || r.contains(b.centerX(), b.centerY())) {
+                if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+        }
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            if (clickAt(c, r)) return true
+        }
+        return false
+    }
+
+    // Scroll the main list forward; true if a scroll happened
+    fun scrollForward(): Boolean {
+        val root = waRoot() ?: return false
+        return scrollIn(root)
+    }
+
+    private fun scrollIn(n: AccessibilityNodeInfo): Boolean {
+        if (n.isScrollable && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            if (scrollIn(c)) return true
+        }
+        return false
+    }
+
+    // Look at the row that contains the group name: enabled? already-a-member wording nearby?
+    fun groupRowState(group: String): String? {
+        val root = waRoot() ?: return null
+        return rowState(root, group.lowercase())
+    }
+
+    private fun rowState(n: AccessibilityNodeInfo, group: String): String? {
+        val blob = listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).joinToString(" ").lowercase()
+        if (blob.contains(group)) {
+            val already = listOf("already in group", "already a member", "already a participant",
+                "tayari yuko", "yupo kwenye kikundi", "already added")
+            if (already.any { blob.contains(it) } || !n.isEnabled) return "already"
+            return if (n.isClickable || n.isEnabled) "ok" else "already"
+        }
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            rowState(c, group)?.let { return it }
+        }
+        return null
+    }
 }

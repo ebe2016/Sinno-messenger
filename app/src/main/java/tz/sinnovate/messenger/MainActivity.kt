@@ -83,13 +83,13 @@ class MainActivity : Activity() {
 
         // [P003] Control card: on/off, backup mode, AI choice
         val ctl = UiKit.card(this, "Auto-reply")
-        ctl.addView(UiKit.switch(this, "Auto-reply ON", prefs.enabled) { on ->
+        ctl.addView(UiKit.withGear(this, UiKit.switch(this, "Auto-reply ON", prefs.enabled) { on ->
             prefs.enabled = on
             if (on && prefs.apiKey(prefs.provider).isBlank()) {
                 Toast.makeText(this, "Add an API key for ${AiClient.label(prefs.provider)} in Settings ⚙",
                     Toast.LENGTH_LONG).show()
             }
-        })
+        }, "Auto-reply options") { SettingsActivity.open(this, "chats") })
         ctl.addView(UiKit.label(this,
             if (prefs.coexistActive) "Mode: Cloud API bot active – app is silent (backup)"
             else "Mode: app replies (Cloud API bot not active)",
@@ -97,7 +97,7 @@ class MainActivity : Activity() {
         ctl.addView(UiKit.label(this, "AI used for replies", 0.9f, true).apply {
             setPadding(0, UiKit.dp(this@MainActivity, 10), 0, 0)
         })
-        ctl.addView(providerSpinner())
+        ctl.addView(UiKit.withGear(this, providerSpinner(), "AI provider and model") { SettingsActivity.open(this, "ai") })
         c.addView(ctl)
 
         // [P007] Customers waiting for a reply (ver003)
@@ -106,20 +106,24 @@ class MainActivity : Activity() {
         wait.addView(UiKit.label(this,
             if (waitN == 0) "Nobody is waiting for a reply." else "$waitN chat(s) not answered · $newN new customer(s)",
             0.95f, waitN > 0, if (newN > 0) UiKit.RED else UiKit.INK))
-        wait.addView(UiKit.button(this, "Unanswered ($waitN)") {
+        wait.addView(UiKit.withGear(this, UiKit.button(this, "Unanswered ($waitN)") {
             startActivity(Intent(this, UnansweredActivity::class.java))
-        })
+        }, "Waiting list") { startActivity(Intent(this, UnansweredActivity::class.java)) })
         val offN = store.officerList().size
         wait.addView(UiKit.button(this, "Officer to respond ($offN)", primary = offN > 0) {
             startActivity(Intent(this, UnansweredActivity::class.java).putExtra("officer", true))
         })
-        wait.addView(UiKit.button(this, "Import a WhatsApp chat", primary = false) {
+        wait.addView(UiKit.withGear(this, UiKit.button(this, "Import a WhatsApp chat", primary = false) {
             startActivity(Intent(this, ImportActivity::class.java))
-        })
+        }, "How to import") { startActivity(Intent(this, ImportActivity::class.java)) })
         c.addView(wait)
 
         // [P004] Rules summary
         val sum = UiKit.card(this, "Current rules")
+        sum.tag = "rules"
+        // gear: jump to timing in Settings
+        sum.addView(UiKit.withGear(this, UiKit.label(this, "Change these in Settings ⚙", 0.85f, false, UiKit.MUTED),
+            "Timing and limits") { SettingsActivity.open(this, "timing") })
         sum.addView(UiKit.label(this,
             "• Groups: " + (if (prefs.groups) "ON" else "off (one-to-one only)") + "\n" +
             "• Reading wait: ${prefs.readMin}–${prefs.readMax} s, typing ${prefs.cpsMin}–${prefs.cpsMax} chars/s\n" +

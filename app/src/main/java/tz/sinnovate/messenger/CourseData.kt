@@ -36,11 +36,11 @@ object CourseData {
     private const val DB_URL = "https://pxukoerbpfjoxogzyvlr.supabase.co/rest/v1/"
     private const val PUBLIC_KEY =
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4dWtvZXJicGZqb3hvZ3p5dmxyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAzMDA5ODQsImV4cCI6MjEwNTg3Njk4NH0.LE0-LddAg0LS1GqF4tLqdkLQGfGVK_yYMAUPtQzc2Ng"
-    private const val MAX_AGE_MS = 30 * 60 * 1000L
+    private fun maxAgeMs(prefs: Prefs) = prefs.knowRefreshMinutes * 60 * 1000L
 
     // [P001] Refresh if the saved knowledge is missing or older than 30 minutes (call off the main thread)
     fun refreshIfStale(prefs: Prefs) {
-        if (System.currentTimeMillis() - prefs.knowAt < MAX_AGE_MS && prefs.knowSite.isNotBlank()) return
+        if (System.currentTimeMillis() - prefs.knowAt < maxAgeMs(prefs) && prefs.knowSite.isNotBlank()) return
         try { refresh(prefs) } catch (_: Exception) { /* keep the last copy */ }
     }
 

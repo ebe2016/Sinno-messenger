@@ -43,7 +43,17 @@ class UnansweredActivity : Activity() {
 
     // [P001] Build the list
     private fun build() {
-        val c = UiKit.screen(this, "Unanswered", onGear = null, onBack = { finish() })
+        val c = UiKit.screen(this, "Unanswered", onGear = { SettingsActivity.open(this) }, onBack = { finish() })
+        store.lastGroupReport()?.let { rep ->
+            val rc = UiKit.card(this, "Last group check")
+            rc.addView(UiKit.label(this, rep.take(1200) + if (rep.length > 1200) "…" else "", 0.85f))
+            rc.addView(UiKit.button(this, "Share report", primary = false) {
+                val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Group check report").putExtra(Intent.EXTRA_TEXT, rep)
+                startActivity(Intent.createChooser(i, "Share report"))
+            })
+            c.addView(rc)
+        }
         val all = store.waiting()
         val officers = store.officerList()
 
@@ -62,7 +72,9 @@ class UnansweredActivity : Activity() {
         val top = UiKit.card(this)
         top.addView(UiKit.label(this, "${all.size} chat(s) waiting · ${all.count { it.isNew }} new customer(s)", 1f, true))
         top.addView(UiKit.switch(this, "New customers only", newOnly) { newOnly = it; build() })
-        top.addView(UiKit.button(this, "Import a WhatsApp chat", primary = false) {
+        top.addView(UiKit.withGear(this, UiKit.button(this, "Import a WhatsApp chat", primary = false) {
+            startActivity(Intent(this, ImportActivity::class.java))
+        }, "How to import") {
             startActivity(Intent(this, ImportActivity::class.java))
         })
         c.addView(top)
@@ -80,10 +92,14 @@ class UnansweredActivity : Activity() {
         val tags = listOfNotNull(
             if (ch.isNew) "NEW" else null,
             if (ch.imported) "Imported" else null,
-            if (ch.group) "Group" else null
+            if (ch.group) "Group" else null,
+            if (store.isJoined(prefs.groupCheckName, ch.number, ch.name)) "Joined" else null
         ).joinToString(" · ")
         val card = UiKit.card(this, ch.name + if (tags.isNotEmpty()) "   [$tags]" else "")
         tapToOpen(card, ch.number, ch.pkg)
+        if (store.isJoined(prefs.groupCheckName, ch.number, ch.name)) {
+            card.addView(UiKit.label(this, "✓ Joined " + prefs.groupCheckName, 0.9f, true, UiKit.GREEN))
+        }
         card.addView(UiKit.label(this,
             "Waiting ${ago(ch.lastInAt)} · ${ch.reason.ifBlank { "not answered" }}" +
                 (ch.number?.let { "\n+$it" } ?: ""),
@@ -192,6 +208,9 @@ class UnansweredActivity : Activity() {
         list.forEach { o ->
             val card = UiKit.card(this, o.name)
             tapToOpen(card, o.number, o.pkg)
+            if (store.isJoined(prefs.groupCheckName, o.number, o.name)) {
+                card.addView(UiKit.label(this, "✓ Joined " + prefs.groupCheckName, 0.9f, true, UiKit.GREEN))
+            }
             card.addView(UiKit.label(this, "Handed over: ${ago(o.time)}" + (o.number?.let { " · +$it" } ?: ""),
                 0.85f, false, UiKit.RED))
             card.addView(UiKit.label(this, "Customer: " + o.question.ifBlank { "(see chat)" }, 0.92f).apply {

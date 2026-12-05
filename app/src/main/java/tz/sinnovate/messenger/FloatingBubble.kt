@@ -18,7 +18,9 @@
  *               as autoSendScreen; default Automatic, which is the previous behaviour.
  *               ver008: "Check for updates" in the panel gear uses Updater; if a newer
  *               release exists, Settings opens so the existing install dialog can run.
- * Created: 2026-12-05 (ver004; ver005/ver007/ver008 changes 2026-12-05)
+ *               ver009: compact gears on configurable controls; pause length; reply button
+ *               disabled until a chat is open; Check WhatsApp group quick action.
+ * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
 
@@ -32,6 +34,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.text.InputType
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -47,6 +50,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -104,6 +108,12 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var draftBusy = false
     private var updateBusy = false
     private var updateStatus: String? = null
+    private var lastOpenChatName: String? = "__unset__"
+    private var pauseGearOpen = false
+    private var groupGearOpen = false
+    private var groupCheck: GroupCheck? = null
+    private var groupProgress: String? = null
+    private var groupReport: String? = null
 
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
@@ -139,6 +149,16 @@ class FloatingBubble(private val svc: WaListenerService) {
         if (!onWa) { hideAll(); return }
         if (bubbleView == null && panelView == null) showBubble()
         refreshBadge()
+        refreshOpenChat()
+    }
+
+    // Enable/disable "SINNO, reply to this chat" as the user enters or leaves a chat
+    private fun refreshOpenChat() {
+        if (panelView == null || gearOpen) return
+        val name = WaAccessibilityService.instance?.readOpenChat()?.name
+        if (name == lastOpenChatName) return
+        lastOpenChatName = name
+        renderBody()
     }
 
     @Suppress("DEPRECATION")
@@ -406,18 +426,27 @@ class FloatingBubble(private val svc: WaListenerService) {
 
         val off = store.officerList()
         val wait = store.waiting()
-        val tabs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        val tabRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val tabs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("quick" to "⚡ Quick actions", "officer" to "Officer (${off.size})", "waiting" to "Waiting (${wait.size})")
             .forEach { (id, label) ->
                 tabs.addView(chip(label, prefs.panelTab == id) { prefs.panelTab = id; renderBody() },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
             }
-        b.addView(tabs)
+        tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tabRow.addView(tinyGear("Tab options") { SettingsActivity.open(svc, "chats"); toast("Which chats and groups: Settings") })
+        b.addView(tabRow)
         when (prefs.panelTab) {
             "officer" -> {
                 if (off.isEmpty()) b.addView(text("Nothing for the Officer.", size(), MUTED, false))
                 off.forEach { o ->
-                    b.addView(rowWithDone("🧑‍💼 " + o.name, o.question.ifBlank { o.aiReply },
+                    val joined = store.isJoined(prefs.groupCheckName, o.number, o.name)
+                    b.addView(rowWithDone("🧑‍💼 " + o.name + if (joined) "  ✓ Joined" else "",
+                        o.question.ifBlank { o.aiReply },
                         onOpen = { WaOpen.open(svc, o.number, o.pkg, null) },
                         onDone = { store.officerDone(o.key); renderBody() }))
                 }
@@ -425,7 +454,8 @@ class FloatingBubble(private val svc: WaListenerService) {
             "waiting" -> {
                 if (wait.isEmpty()) b.addView(text("Nobody is waiting.", size(), MUTED, false))
                 wait.forEach { ch ->
-                    b.addView(rowWithDone((if (ch.isNew) "🆕 " else "💬 ") + ch.name,
+                    val joined = store.isJoined(prefs.groupCheckName, ch.number, ch.name)
+                    b.addView(rowWithDone((if (ch.isNew) "🆕 " else "💬 ") + ch.name + if (joined) "  ✓ Joined" else "",
                         (ch.pending.lastOrNull()?.text ?: "") + " · " + ch.reason,
                         onOpen = { WaOpen.open(svc, ch.number, ch.pkg, null) },
                         onDone = { store.noteAnswered(ch.key); renderBody() }))
@@ -459,6 +489,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         b.addView(head)
 
         if (prefs.quickAction("reply")) {
+            val chatOpen = open != null
             val replyRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -467,32 +498,36 @@ class FloatingBubble(private val svc: WaListenerService) {
                 ).apply { setMargins(0, dp(6), 0, 0) }
             }
             val reply = pill(if (quickBusy) "Writing…" else "🤖  SINNO, reply to this chat", true) {
-                screenReply(courseOnly = false)
+                if (open != null) screenReply(courseOnly = false)
             }
+            reply.isEnabled = chatOpen && !quickBusy
+            reply.isClickable = chatOpen && !quickBusy
+            reply.alpha = if (chatOpen) 1f else 0.4f
             reply.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { setMargins(0, 0, dp(6), 0) }
+                .apply { setMargins(0, 0, dp(4), 0) }
             replyRow.addView(reply)
-            replyRow.addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.ic_gear)
-                setColorFilter(if (sendModeOpen) Color.WHITE else GREEN_DARK)
-                contentDescription = "Send mode"
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                background = GradientDrawable().apply {
-                    setColor(if (sendModeOpen) GREEN else Color.WHITE)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), GREEN)
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-                setOnClickListener { sendModeOpen = !sendModeOpen; renderBody() }
-            })
+            replyRow.addView(tinyGear("Send mode") { sendModeOpen = !sendModeOpen; renderBody() })
             b.addView(replyRow)
+            if (!chatOpen) b.addView(text("Open a chat to use this", size() - 2f, MUTED, false)
+                .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
             if (sendModeOpen) b.addView(sendModePicker())
         }
-        if (prefs.quickAction("course")) b.addView(pill("🔗  Send course link", false) { screenReply(courseOnly = true) })
-        if (prefs.quickAction("pause")) b.addView(pill("⏸  Pause AI for this chat (60 min)", false) {
-            val name = openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
-            svc.pauseByName(name, 60); quickStatus = "AI paused 60 min for $name"; renderBody()
-        })
+        if (prefs.quickAction("course")) b.addView(withTinyGear(
+            pill("🔗  Send course link", false) { if (open != null) screenReply(courseOnly = true) }.also {
+                val on = open != null
+                it.isEnabled = on; it.isClickable = on; it.alpha = if (on) 1f else 0.4f
+            }, "Send mode") { sendModeOpen = !sendModeOpen; renderBody() })
+        if (prefs.quickAction("pause")) {
+            val mins = PauseLen.minutesNow(prefs)
+            b.addView(withTinyGear(
+                pill("⏸  " + PauseLen.buttonLabel(prefs), false) {
+                    val name = openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
+                    svc.pauseByName(name, mins)
+                    quickStatus = "AI paused ${PauseLen.label(prefs.pauseChatMinutes)} for $name"
+                    renderBody()
+                }, "Pause length") { pauseGearOpen = !pauseGearOpen; renderBody() })
+            if (pauseGearOpen) b.addView(pausePicker())
+        }
         if (prefs.quickAction("officer")) b.addView(pill("🧑‍💼  Send to Officer list", false) {
             val chat = WaAccessibilityService.instance?.readOpenChat()
             val name = chat?.name ?: openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
@@ -501,16 +536,29 @@ class FloatingBubble(private val svc: WaListenerService) {
             store.noteOfficer(store.keyForName(name, pkg), name, pkg, q, "Marked by you from the floating icon")
             quickStatus = "$name added to Officer to respond"; renderBody()
         })
+        // Check WhatsApp group
+        b.addView(withTinyGear(
+            pill(if (groupCheck?.running == true) "👥  Checking group…" else "👥  Check WhatsApp group", false) {
+                startGroupCheck()
+            }, "Group check options") { groupGearOpen = !groupGearOpen; setPanelFocusable(groupGearOpen); renderBody() })
+        if (groupGearOpen) b.addView(groupPicker())
+        groupProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
+        if (groupCheck?.running == true) b.addView(pill("■  Stop", false) { groupCheck?.requestStop(); groupProgress = "Stopping…" ; renderBody() })
+        groupReport?.let { rep ->
+            b.addView(text(rep, size() - 2f, INK, false).apply { setPadding(0, dp(8), 0, 0) })
+            b.addView(pill("Share report", false) { shareText("Group check report", rep) })
+        }
         if (prefs.quickAction("toggle")) {
-            val t = card()
-            t.addView(Switch(ctx).apply {
+            val box = card()
+            val sw = Switch(ctx).apply {
                 text = "Auto-reply"
                 isChecked = prefs.enabled
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
                 typeface = Typeface.DEFAULT_BOLD
                 setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
-            })
-            b.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            box.addView(withTinyGear(sw, "Auto-reply options") { SettingsActivity.open(svc, "chats") })
+            b.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(0, dp(8), 0, 0) })
         }
     }
@@ -753,8 +801,9 @@ class FloatingBubble(private val svc: WaListenerService) {
             val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             btns.addView(pill(if (draftBusy) "Writing…" else "✍ Draft reply", true) { draft(last.first, last.second) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) })
-            btns.addView(pill("⏸ Pause AI 60 min", false) {
-                svc.pauseChat(last.first, 60); toast("AI paused 60 min for ${last.second}")
+            btns.addView(pill("⏸ " + PauseLen.buttonLabel(prefs), false) {
+                val m = PauseLen.minutesNow(prefs)
+                svc.pauseChat(last.first, m); toast("AI paused ${PauseLen.label(prefs.pauseChatMinutes)} for ${last.second}")
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             lc.addView(btns)
             draftText?.let { d ->
@@ -882,6 +931,216 @@ class FloatingBubble(private val svc: WaListenerService) {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, dp(6), 0, 0) }
         setOnClickListener { onClick() }
+    }
+
+
+    // ver009: compact unobtrusive gear (same icon, size and tint everywhere)
+    private fun tinyGear(desc: String, onClick: () -> Unit) = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_gear)
+        setColorFilter(GREEN_DARK)
+        contentDescription = desc
+        alpha = 0.85f
+        setPadding(dp(7), dp(7), dp(7), dp(7))
+        layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        setOnClickListener { onClick() }
+    }
+
+    private fun withTinyGear(control: View, desc: String, onGear: () -> Unit): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(6), 0, 0) }
+            addView(control, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, dp(4), 0) })
+            addView(tinyGear(desc, onGear))
+        }
+
+    private fun setPanelFocusable(on: Boolean) {
+        val lp = panelParams ?: return
+        val v = panelView ?: return
+        lp.flags = if (on) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                   else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        safeUpdate(v, lp)
+    }
+
+    private fun shareText(title: String, body: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, body)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        svc.startActivity(Intent.createChooser(i, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // Pause length: 15m, 30m, 1h, 2h, 4h, until tomorrow, or a custom number
+    private fun pausePicker(): LinearLayout {
+        val box = card()
+        box.addView(section("Pause length", GREEN_DARK))
+        box.addView(text("Used when you tap Pause AI. Current: " + PauseLen.label(prefs.pauseChatMinutes), size() - 2f, MUTED, false))
+        val picks = listOf(15 to "15 min", 30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h", -1 to "Until tomorrow")
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        picks.forEach { (v, label) ->
+            row.addView(chip(label, prefs.pauseChatMinutes == v) {
+                prefs.pauseChatMinutes = v; pauseGearOpen = false; toast("Pause length: " + PauseLen.label(v)); renderBody()
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(6), dp(2), 0) })
+        }
+        // chips in a wrap – six in one row is tight; use two rows
+        box.removeView(row)
+        listOf(picks.take(3), picks.drop(3)).forEach { line ->
+            val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            line.forEach { (v, label) ->
+                r.addView(chip(label, prefs.pauseChatMinutes == v) {
+                    prefs.pauseChatMinutes = v; pauseGearOpen = false; toast("Pause length: " + PauseLen.label(v)); renderBody()
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(6), dp(2), 0) })
+            }
+            box.addView(r)
+        }
+        val custom = EditText(ctx).apply {
+            hint = "Custom: 90 or 2h"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        box.addView(custom)
+        box.addView(pill("Save custom length", false) {
+            val raw = custom.text.toString().trim().lowercase()
+            val parsed = when {
+                raw.endsWith("h") -> raw.dropLast(1).trim().toIntOrNull()?.times(60)
+                raw.endsWith("m") -> raw.dropLast(1).trim().toIntOrNull()
+                else -> raw.toIntOrNull()
+            }
+            if (parsed == null || parsed < 1) { toast("Enter minutes, or hours like 2h"); return@pill }
+            prefs.pauseChatMinutes = parsed
+            pauseGearOpen = false
+            toast("Pause length: " + PauseLen.label(parsed))
+            setPanelFocusable(false)
+            renderBody()
+        })
+        return box
+    }
+
+    private fun startGroupCheck() {
+        if (groupCheck?.running == true) return
+        if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
+        if (prefs.groupCheckName.isBlank()) {
+            groupGearOpen = true
+            setPanelFocusable(true)
+            toast("Set the group name first")
+            renderBody()
+            return
+        }
+        if (prefs.groupInviteOnFail && !prefs.groupCheckOnly && prefs.groupInviteLink.isBlank()) {
+            groupGearOpen = true
+            setPanelFocusable(true)
+            toast("Set the invite link (or turn off send-invite-on-fail)")
+            renderBody()
+            return
+        }
+        groupReport = null
+        groupProgress = "Starting…"
+        val run = GroupCheck(svc, prefs, store,
+            onProgress = { groupProgress = it; renderBody() },
+            onDone = { groupProgress = "Finished"; groupReport = it; groupCheck = null; setPanelFocusable(false); renderBody() }
+        )
+        groupCheck = run
+        renderBody()
+        run.start()
+    }
+
+    private fun groupPicker(): LinearLayout {
+        val box = card()
+        box.addView(section("Check WhatsApp group", GREEN_DARK))
+        box.addView(text("Opens each person's chat, tries Add to group, and falls back to the invite link if adding is blocked. Adding many people quickly can lead WhatsApp to restrict the account; the delay is there to lower that risk.", size() - 2f, MUTED, false))
+        val name = EditText(ctx).apply {
+            hint = "Target group name (required)"
+            setText(prefs.groupCheckName)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+        }
+        box.addView(name)
+        val link = EditText(ctx).apply {
+            hint = "Group invite link"
+            setText(prefs.groupInviteLink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        box.addView(link)
+        val tpl = EditText(ctx).apply {
+            hint = "Invite message ({name} {link})"
+            setText(prefs.groupInviteTemplate)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+        }
+        box.addView(tpl)
+        val dmin = EditText(ctx).apply {
+            hint = "Delay min (s)"
+            setText(prefs.groupDelayMin.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+        }
+        val dmax = EditText(ctx).apply {
+            hint = "Delay max (s)"
+            setText(prefs.groupDelayMax.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+        }
+        val delays = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        delays.addView(dmin, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) })
+        delays.addView(dmax, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(text("Delay between contacts (seconds, randomised)", size() - 2f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
+        box.addView(delays)
+        box.addView(Switch(ctx).apply {
+            text = "Check only, don't add"
+            isChecked = prefs.groupCheckOnly
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            setOnCheckedChangeListener { _, on -> prefs.groupCheckOnly = on }
+        })
+        box.addView(Switch(ctx).apply {
+            text = "Send invite link if adding fails"
+            isChecked = prefs.groupInviteOnFail
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            setOnCheckedChangeListener { _, on -> prefs.groupInviteOnFail = on }
+        })
+        box.addView(pill("Save group options", true) {
+            prefs.groupCheckName = name.text.toString()
+            prefs.groupInviteLink = link.text.toString()
+            prefs.groupInviteTemplate = tpl.text.toString()
+            prefs.groupDelayMin = dmin.text.toString().toIntOrNull() ?: 8
+            prefs.groupDelayMax = dmax.text.toString().toIntOrNull() ?: 12
+            groupGearOpen = false
+            setPanelFocusable(false)
+            toast(if (prefs.groupCheckName.isBlank()) "Saved – still need a group name" else "Saved")
+            renderBody()
+        })
+        val g = prefs.groupCheckName
+        if (g.isNotBlank()) {
+            box.addView(text("${store.joinedCount(g)} marked as joined in \"$g\"", size() - 2f, MUTED, false))
+            box.addView(pill("Reset joined list", false) { confirmResetJoined(g) })
+            box.addView(pill("Reset invited list", false) {
+                store.clearInvited(g)
+                toast("Invited list cleared for $g")
+                renderBody()
+            })
+        }
+        store.lastGroupReport()?.let { box.addView(pill("Show last report", false) { groupReport = it; groupGearOpen = false; renderBody() }) }
+        return box
+    }
+
+    private fun confirmResetJoined(group: String) {
+        val box = card()
+        // shown as a toast + two-step: first tap asks, second confirmed via a flag is messy.
+        // Use a simple in-panel confirm by setting groupProgress and a one-shot. Simpler: AlertDialog if we can.
+        val dlg = android.app.AlertDialog.Builder(ctx)
+            .setTitle("Reset joined list?")
+            .setMessage("Clear every Joined mark for \"$group\"? The next run will open all of these contacts again.")
+            .setPositiveButton("Reset") { _, _ ->
+                store.clearJoined(group)
+                toast("Joined list cleared for $group")
+                renderBody()
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dlg.show()
     }
 
     private fun toast(s: String) = Toast.makeText(svc, s, Toast.LENGTH_SHORT).show()

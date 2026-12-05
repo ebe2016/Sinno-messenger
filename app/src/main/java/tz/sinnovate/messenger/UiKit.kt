@@ -24,6 +24,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -73,10 +74,11 @@ object UiKit {
         root.addView(bar, full())
         root.addView(textSizeBar(act), full())
 
-        val scroll = ScrollView(act)
+        val scroll = ScrollView(act).apply { tag = "sinno_scroll" }
         val content = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(act, 16), dp(act, 12), dp(act, 16), dp(act, 24))
+            tag = "sinno_content"
         }
         scroll.addView(content, full())
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -127,6 +129,18 @@ object UiKit {
                 if (on) prefs.textSize = textSize(act)
             }
         })
+        row.addView(gear(act, "Text size options") {
+            android.app.AlertDialog.Builder(act)
+                .setTitle("Text size")
+                .setItems(arrayOf("Reset to 16", "Save this size")) { _, which ->
+                    when (which) {
+                        0 -> { sessionTextSize = 16f; if (prefs.saveTextSize) prefs.textSize = 16f; act.recreate() }
+                        1 -> { prefs.saveTextSize = true; prefs.textSize = textSize(act) }
+                    }
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        })
         return row
     }
 
@@ -138,6 +152,40 @@ object UiKit {
             minimumWidth = dp(ctx, 40)
             setOnClickListener { onClick() }
         }
+
+
+    // ver009: compact unobtrusive gear used beside controls that have options
+    fun gear(ctx: Context, desc: String = "Options", onClick: () -> Unit): ImageView {
+        val d = dp(ctx, 36)
+        val p = dp(ctx, 7)
+        return ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_gear)
+            setColorFilter(GREEN_DARK)
+            contentDescription = desc
+            setPadding(p, p, p, p)
+            alpha = 0.85f
+            layoutParams = LinearLayout.LayoutParams(d, d)
+            setOnClickListener { onClick() }
+        }
+    }
+
+    // Puts a gear to the right of an existing control
+    fun withGear(ctx: Context, child: View, desc: String = "Options", onGear: () -> Unit): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = full()
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, dp(ctx, 4), 0) }
+            addView(child, lp)
+            addView(gear(ctx, desc, onGear))
+        }
+
+    fun scrollToSection(act: Activity, tag: String) {
+        val scroll = act.window.decorView.findViewWithTag<ScrollView>("sinno_scroll") ?: return
+        val target = act.window.decorView.findViewWithTag<View>(tag) ?: return
+        scroll.post { scroll.smoothScrollTo(0, target.top) }
+    }
 
     // [P003] Basic pieces
     fun label(ctx: Context, s: String, scale: Float = 1f, bold: Boolean = false, color: Int = INK): TextView =

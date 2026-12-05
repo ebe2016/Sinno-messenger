@@ -252,4 +252,92 @@ class ChatStore(ctx: Context) {
         }
         return out.sortedByDescending { it.time }
     }
+
+    // ---------------- Everyone who has written (ver009) ----------------
+
+    // Non-group chats, newest first (people who have sent a message)
+    @Synchronized
+    fun allPeople(): List<Chat> {
+        val all = loadAll()
+        val out = mutableListOf<Chat>()
+        all.keys().forEach { k ->
+            val c = toChat(all.getJSONObject(k))
+            if (!c.group) out.add(c)
+        }
+        return out.sortedByDescending { it.lastInAt }
+    }
+
+    // ---------------- Group membership / invites (ver009) ----------------
+
+    private val joinedFile = File(app.filesDir, "group_joined.json")
+    private val invitedFile = File(app.filesDir, "group_invited.json")
+    private val reportFile = File(app.filesDir, "group_check_report.txt")
+
+    private fun loadMap(f: File): JSONObject =
+        if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrElse { JSONObject() } else JSONObject()
+
+    private fun groupObj(all: JSONObject, group: String): JSONObject {
+        val g = all.optJSONObject(group) ?: JSONObject()
+        all.put(group, g)
+        return g
+    }
+
+    fun contactId(number: String?, name: String): String =
+        (number?.filter { it.isDigit() }?.ifEmpty { null } ?: name.trim()).lowercase()
+
+    @Synchronized
+    fun isJoined(group: String, number: String?, name: String): Boolean {
+        if (group.isBlank()) return false
+        val id = contactId(number ?: WaOpen.numberFromName(name), name)
+        return loadMap(joinedFile).optJSONObject(group)?.has(id) == true
+    }
+
+    @Synchronized
+    fun markJoined(group: String, number: String?, name: String, how: String) {
+        if (group.isBlank()) return
+        val all = loadMap(joinedFile)
+        val g = groupObj(all, group)
+        val id = contactId(number ?: WaOpen.numberFromName(name), name)
+        g.put(id, JSONObject().put("name", name).put("number", number ?: "")
+            .put("how", how).put("at", System.currentTimeMillis()))
+        joinedFile.writeText(all.toString())
+    }
+
+    @Synchronized
+    fun joinedCount(group: String): Int =
+        if (group.isBlank()) 0 else loadMap(joinedFile).optJSONObject(group)?.length() ?: 0
+
+    @Synchronized
+    fun clearJoined(group: String) {
+        val all = loadMap(joinedFile)
+        all.remove(group)
+        joinedFile.writeText(all.toString())
+    }
+
+    @Synchronized
+    fun isInvited(group: String, number: String?, name: String): Boolean {
+        if (group.isBlank()) return false
+        val id = contactId(number ?: WaOpen.numberFromName(name), name)
+        return loadMap(invitedFile).optJSONObject(group)?.has(id) == true
+    }
+
+    @Synchronized
+    fun markInvited(group: String, number: String?, name: String) {
+        if (group.isBlank()) return
+        val all = loadMap(invitedFile)
+        val g = groupObj(all, group)
+        val id = contactId(number ?: WaOpen.numberFromName(name), name)
+        g.put(id, JSONObject().put("name", name).put("at", System.currentTimeMillis()))
+        invitedFile.writeText(all.toString())
+    }
+
+    @Synchronized
+    fun clearInvited(group: String) {
+        val all = loadMap(invitedFile)
+        all.remove(group)
+        invitedFile.writeText(all.toString())
+    }
+
+    fun saveGroupReport(text: String) = reportFile.writeText(text)
+    fun lastGroupReport(): String? = if (reportFile.exists()) reportFile.readText() else null
 }

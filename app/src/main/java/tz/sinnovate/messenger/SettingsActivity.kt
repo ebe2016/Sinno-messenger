@@ -33,6 +33,8 @@ class SettingsActivity : Activity() {
     companion object {
         const val EXTRA_CHECK_UPDATE = "check_update"
 
+        const val EXTRA_SECTION = "section"
+
         // Open Settings and run the existing update check (used by the floating panel gear)
         fun launchCheck(ctx: Context) {
             ctx.startActivity(
@@ -41,12 +43,22 @@ class SettingsActivity : Activity() {
                     .putExtra(EXTRA_CHECK_UPDATE, true)
             )
         }
+
+        // Open Settings, optionally scrolled to a section tag (updates, ai, persona, chats,
+        // photos, knowledge, floating, timing, quiet)
+        fun open(ctx: Context, section: String? = null) {
+            val i = Intent(ctx, SettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (!section.isNullOrBlank()) i.putExtra(EXTRA_SECTION, section)
+            ctx.startActivity(i)
+        }
     }
 
     private lateinit var prefs: Prefs
     private val io = Executors.newSingleThreadExecutor()
     private var updateStatusView: TextView? = null
     private var pendingCheck = false
+    private var pendingSection: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +66,7 @@ class SettingsActivity : Activity() {
         build()
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
+        pendingSection = intent?.getStringExtra(EXTRA_SECTION)
     }
 
     // Coming back from Android's permission screens: redraw so the ✔ / ✖ marks are current
@@ -66,6 +79,11 @@ class SettingsActivity : Activity() {
             intent?.removeExtra(EXTRA_CHECK_UPDATE)
             updateStatusView?.let { checkForUpdate(it) }
         }
+        pendingSection?.let { sec ->
+            pendingSection = null
+            intent?.removeExtra(EXTRA_SECTION)
+            UiKit.scrollToSection(this, sec)
+        }
     }
 
     // Android's installer reports back here after an update is downloaded
@@ -74,6 +92,7 @@ class SettingsActivity : Activity() {
         setIntent(intent)
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
+        intent?.getStringExtra(EXTRA_SECTION)?.let { pendingSection = it }
     }
 
     // Photo permission answered: tell the user (the screen updates next time it opens)
@@ -96,6 +115,7 @@ class SettingsActivity : Activity() {
 
         // [P011] App updates from the public releases repo
         val upd = UiKit.card(this, "App updates")
+        upd.tag = "updates"
         upd.addView(UiKit.label(this, "Installed: SINNO MESSENGER " + Updater.installedVersion(this), 0.9f))
         val status = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
         updateStatusView = status
@@ -105,6 +125,7 @@ class SettingsActivity : Activity() {
 
         // [P002] AI choice
         val ai = UiKit.card(this, "AI")
+        ai.tag = "ai"
         ai.addView(UiKit.label(this, "Main AI", 0.9f, true))
         val provider = Spinner(this).apply {
             adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -137,6 +158,7 @@ class SettingsActivity : Activity() {
 
         // [P004] Persona prompt
         val persona = UiKit.card(this, "How the AI should reply")
+        persona.tag = "persona"
         val prompt = UiKit.input(this, "Instructions for the AI", prefs.systemPrompt, lines = 6)
         persona.addView(prompt)
         persona.addView(UiKit.button(this, "Reset to default text", primary = false) {
@@ -146,6 +168,7 @@ class SettingsActivity : Activity() {
 
         // [P005] Which chats
         val chats = UiKit.card(this, "Which chats")
+        chats.tag = "chats"
         val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) {}
         val wa = UiKit.switch(this, "Watch WhatsApp", prefs.watchWhatsApp) {}
         val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) {}
@@ -162,6 +185,7 @@ class SettingsActivity : Activity() {
 
         // [P006] Backup mode for the Cloud API bot on the same number
         val backup = UiKit.card(this, "Backup mode (Cloud API bot)")
+        backup.tag = "backup"
         backup.addView(UiKit.label(this,
             "Turn this ON while coexistence is active and the Cloud API bot is answering this " +
             "number. The app then stays silent and only logs. Turn it OFF to let the app reply.",
@@ -172,6 +196,7 @@ class SettingsActivity : Activity() {
 
         // [P014] Photos (ver003): let the AI look at photos customers send
         val photosCard = UiKit.card(this, "Photos")
+        photosCard.tag = "photos"
         photosCard.addView(UiKit.label(this,
             "Imported chats: the AI sees the photos when you export with \"Include media\".\n" +
             "Live messages: the app takes the photo WhatsApp auto-downloads, so turn on photo " +
@@ -190,20 +215,36 @@ class SettingsActivity : Activity() {
 
         // [P015] Course information (ver004): live list from svt.ac.tz + your own notes
         val courses = UiKit.card(this, "Knowledge for the AI")
+        courses.tag = "knowledge"
         val cStatus = UiKit.label(this, CourseData.status(prefs), 0.9f, true)
         courses.addView(cStatus)
         courses.addView(UiKit.label(this,
             "The AI reads the full text of every page of svt.ac.tz (plus the live course and timetable records) " +
             "and answers in its own words. Extra text blocks added to the knowledge file are included too. " +
-            "Refreshed every 30 minutes. Add anything else the AI should know below.",
+            "Refreshed on the interval you set (default 30 minutes). Add anything else the AI should know below.",
             0.85f, false, UiKit.MUTED))
-        courses.addView(UiKit.button(this, "Refresh knowledge now", primary = false) {
+        val refreshBtn = UiKit.button(this, "Refresh knowledge now", primary = false) {
             cStatus.text = "Downloading…"
             io.execute {
                 val msg = try { "✔ " + CourseData.refresh(prefs) + " of 3 knowledge sources downloaded" }
                           catch (e: Exception) { "✖ Could not download: ${e.message}" }
                 runOnUiThread { cStatus.text = msg + "\n" + CourseData.status(prefs) }
             }
+        }
+        courses.addView(UiKit.withGear(this, refreshBtn, "Knowledge refresh interval") {
+            val choices = listOf(15, 30, 60, 180)
+            val labels = choices.map { m ->
+                val name = when (m) { 15 -> "Every 15 minutes"; 30 -> "Every 30 minutes"; 60 -> "Every hour"; else -> "Every 3 hours" }
+                if (prefs.knowRefreshMinutes == m) "$name (selected)" else name
+            }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Auto-refresh knowledge")
+                .setItems(labels) { _, which ->
+                    prefs.knowRefreshMinutes = choices[which]
+                    Toast.makeText(this, "Knowledge will refresh ${labels[which].substringAfter("Every ").substringBefore(" (")}", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Close", null)
+                .show()
         })
         val notes = UiKit.input(this, "Extra course information (optional)", prefs.courseNotes, lines = 4)
         courses.addView(notes)
@@ -211,6 +252,7 @@ class SettingsActivity : Activity() {
 
         // [P016] Floating SINNO-MSG icon over WhatsApp (ver004)
         val fl = UiKit.card(this, "Floating icon over WhatsApp")
+        fl.tag = "floating"
         val bubbleOn = UiKit.switch(this, "Show SINNO-MSG icon when WhatsApp is open", prefs.bubbleOn) {}
         fl.addView(bubbleOn)
         val over = FloatingBubble.canOverlay(this)
@@ -230,6 +272,7 @@ class SettingsActivity : Activity() {
 
         // [P007] Human-like timing and limits
         val timing = UiKit.card(this, "Timing and limits")
+        timing.tag = "timing"
         val readMin = UiKit.input(this, "seconds", prefs.readMin.toString(), number = true)
         val readMax = UiKit.input(this, "seconds", prefs.readMax.toString(), number = true)
         val cpsMin = UiKit.input(this, "chars/second", prefs.cpsMin.toString(), number = true)
@@ -253,6 +296,7 @@ class SettingsActivity : Activity() {
 
         // [P008] Quiet hours
         val quiet = UiKit.card(this, "Quiet hours")
+        quiet.tag = "quiet"
         val quietOn: Switch = UiKit.switch(this, "No replies during quiet hours", prefs.quietOn) {}
         val qs = UiKit.input(this, "0–23", prefs.quietStart.toString(), number = true)
         val qe = UiKit.input(this, "0–23", prefs.quietEnd.toString(), number = true)

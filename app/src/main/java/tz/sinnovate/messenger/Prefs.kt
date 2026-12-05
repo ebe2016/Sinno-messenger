@@ -110,6 +110,39 @@ class Prefs(ctx: Context) {
         get() = int("pause_min", 60)
         set(v) = put("pause_min", v.coerceIn(0, 10080))
 
+    // ver009: length of "Pause AI for this chat". -1 = until tomorrow; default 60 minutes
+    var pauseChatMinutes: Int
+        get() = int("pause_chat_min", 60)
+        set(v) = put("pause_chat_min", if (v < 0) -1 else v.coerceIn(1, 10080))
+
+    // ver009: how often to refresh the website knowledge (minutes)
+    var knowRefreshMinutes: Int
+        get() = int("know_refresh_min", 30)
+        set(v) = put("know_refresh_min", v.coerceIn(5, 24 * 60))
+
+    // ver009: Check WhatsApp group
+    var groupCheckName: String
+        get() = str("group_check_name", "")
+        set(v) = put("group_check_name", v.trim())
+    var groupDelayMin: Int
+        get() = int("group_delay_min", 8)
+        set(v) = put("group_delay_min", v.coerceIn(2, 120))
+    var groupDelayMax: Int
+        get() = int("group_delay_max", 12)
+        set(v) = put("group_delay_max", v.coerceIn(2, 180))
+    var groupCheckOnly: Boolean
+        get() = bool("group_check_only", false)
+        set(v) = put("group_check_only", v)
+    var groupInviteLink: String
+        get() = str("group_invite_link", "")
+        set(v) = put("group_invite_link", v.trim())
+    var groupInviteTemplate: String
+        get() = str("group_invite_tpl", DEFAULT_INVITE)
+        set(v) = put("group_invite_tpl", v.ifBlank { DEFAULT_INVITE })
+    var groupInviteOnFail: Boolean
+        get() = bool("group_invite_on_fail", true)
+        set(v) = put("group_invite_on_fail", v)
+
     // Most replies the app may send to one chat in one hour
     var maxPerHour: Int
         get() = int("max_per_hour", 6)
@@ -217,6 +250,9 @@ class Prefs(ctx: Context) {
 
     companion object {
         // Default persona; editable in Settings
+        const val DEFAULT_INVITE =
+            "Hello {name}, please join our SINNOVATE INSTITUTE WhatsApp group: {link}"
+
         const val DEFAULT_PROMPT =
             "You are replying to WhatsApp messages on behalf of Ismail (Sinnovate Institute, Tanzania). " +
             "Write like a real person typing on a phone: short, warm and natural, no bullet points, " +
@@ -225,5 +261,27 @@ class Prefs(ctx: Context) {
             "Ismail's decision or you are not sure, say he will get back to them shortly, in that same " +
             "language. Do not give specific tax figures, tax law or tax advice; say Ismail will follow " +
             "up on that personally."
+    }
+}
+
+// Label and actual duration for "Pause AI for this chat" (ver009)
+object PauseLen {
+    fun label(mins: Int): String = when {
+        mins < 0 -> "until tomorrow"
+        mins >= 60 && mins % 60 == 0 -> "${mins / 60}h"
+        mins > 60 -> "${mins / 60}h ${mins % 60}m"
+        else -> "${mins}m"
+    }
+
+    fun buttonLabel(prefs: Prefs): String = "Pause AI " + label(prefs.pauseChatMinutes)
+
+    // Minutes to apply right now (-1 becomes minutes until midnight tonight, Tanzania time)
+    fun minutesNow(prefs: Prefs): Int {
+        val v = prefs.pauseChatMinutes
+        if (v >= 0) return v.coerceAtLeast(1)
+        val zone = java.time.ZoneId.of("Africa/Dar_es_Salaam")
+        val now = java.time.ZonedDateTime.now(zone)
+        val end = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+        return java.time.Duration.between(now, end).toMinutes().toInt().coerceAtLeast(1)
     }
 }
