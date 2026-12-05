@@ -1,0 +1,107 @@
+/*
+ * File: GroupFlow.kt
+ * Purpose: Pure text rules for the "Check WhatsApp group" flow (no Android calls, easy to test).
+ * What it does: Normalises group names so "SINNOVATE INSTITUTE 🎓" matches "SINNOVATE INSTITUTE"
+ *               but never "SINNOVATE INSTITUTE GROUP 2"; reads the lines of WhatsApp's contact
+ *               info screen to decide "already joined" (a SINNOVATE group listed under Groups in
+ *               common) versus "not joined" (No groups in common, or none with SINNOVATE); knows
+ *               the English and Swahili row labels; and holds the default group choices.
+ * Created: 2026-12-06 (ver012)
+ */
+package tz.sinnovate.messenger
+
+object GroupFlow {
+
+    const val GROUP_2 = "SINNOVATE INSTITUTE GROUP 2"   // default
+    const val GROUP_1 = "SINNOVATE INSTITUTE"
+    const val DEFAULT_GROUP = GROUP_2
+    const val KEYWORD = "sinnovate"
+
+    // Letters and digits only, lowercase, single spaces (emoji and punctuation dropped)
+    fun norm(s: String): String {
+        val sb = StringBuilder()
+        var space = true
+        for (ch in s.lowercase()) {
+            if (Character.isLetterOrDigit(ch)) { sb.append(ch); space = false }
+            else if (!space) { sb.append(' '); space = true }
+        }
+        return sb.toString().trim()
+    }
+
+    // A saved name that matches a preset (ignoring case/emoji) becomes the preset; blank = default
+    fun canonicalGroup(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return DEFAULT_GROUP
+        return when (norm(t)) {
+            norm(GROUP_2) -> GROUP_2
+            norm(GROUP_1) -> GROUP_1
+            else -> t
+        }
+    }
+
+    // Never allowed as a pick, whatever the user typed
+    fun isStatusRow(s: String): Boolean {
+        val n = norm(s)
+        return n == "my status" || n == "status yangu" || n.startsWith("my status ")
+    }
+
+    val addToGroupsLabels = listOf("add to groups", "add to group", "ongeza kwenye vikundi", "ongeza kwenye kikundi")
+    private val noGroupsStarts = listOf("no groups in common", "hakuna vikundi", "hakuna kikundi")
+    private val terminators = listOf(
+        "create group with", "unda kikundi", "add to group", "ongeza kwenye",
+        "clear chat", "futa gumzo", "block", "zuia", "report", "ripoti"
+    )
+    private val groupsHeading = Regex("^(\\d+ )?groups? in common( \\d+)?$")
+
+    data class Scan(
+        val joined: Boolean,
+        val noGroups: Boolean,
+        val sawGroupsHeading: Boolean,
+        val sawAdd: Boolean,
+        val sawEnd: Boolean
+    ) {
+        val groupsKnown get() = noGroups || sawGroupsHeading
+        val done get() = joined || sawAdd || sawEnd
+    }
+
+    private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
+    private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }
+
+    // lines = visible texts of the contact info screen in reading order (collected while scrolling)
+    fun analyze(lines: List<String>): Scan {
+        var inSection = false
+        var joined = false
+        var noGroups = false
+        var heading = false
+        var add = false
+        var end = false
+        for (raw in lines) {
+            val n = norm(raw)
+            if (n.isEmpty()) continue
+            if (noGroupsStarts.any { n.startsWith(it) }) { noGroups = true; inSection = false; continue }
+            if (groupsHeading.matches(n) || (n.startsWith("vikundi") && (n.contains("pamoja") || n.contains("mnavyo")))) {
+                heading = true; inSection = true; continue
+            }
+            if (isAddRow(n)) { add = true; inSection = false; continue }
+            if (isTerminator(n)) {
+                if (n.startsWith("clear chat") || n.startsWith("futa gumzo") || n.startsWith("block") ||
+                    n.startsWith("zuia") || n.startsWith("report") || n.startsWith("ripoti")) end = true
+                inSection = false
+                continue
+            }
+            if (inSection && n.contains(KEYWORD)) joined = true
+        }
+        return Scan(joined, noGroups, heading, add, end)
+    }
+
+    private val selectedCount = Regex("(\\d+) (of|kati ya) (\\d+)")
+
+    // "0 of 10 selected" -> 0 ; null when this is not the Add to groups picker
+    fun selectedOf(lines: List<String>): Int? {
+        for (raw in lines) {
+            val m = selectedCount.find(norm(raw)) ?: continue
+            return m.groupValues[1].toIntOrNull()
+        }
+        return null
+    }
+}

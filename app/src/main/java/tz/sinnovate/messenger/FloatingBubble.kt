@@ -1043,13 +1043,6 @@ class FloatingBubble(private val svc: WaListenerService) {
             return
         }
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
-        if (prefs.groupCheckName.isBlank()) {
-            groupGearOpen = true
-            setPanelFocusable(true)
-            toast("Set the group name first")
-            renderBody()
-            return
-        }
         if (prefs.groupInviteOnFail && !prefs.groupCheckOnly && prefs.groupInviteLink.isBlank()) {
             groupGearOpen = true
             setPanelFocusable(true)
@@ -1071,13 +1064,29 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun groupPicker(): LinearLayout {
         val box = card()
         box.addView(section("Check WhatsApp group", GREEN_DARK))
-        box.addView(text("Opens each person's chat, tries Add to group, and falls back to the invite link if adding is blocked. Adding many people quickly can lead WhatsApp to restrict the account; the delay is there to lower that risk.", size() - 2f, MUTED, false))
-        val name = EditText(ctx).apply {
-            hint = "Target group name (required)"
-            setText(prefs.groupCheckName)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+        box.addView(text("Opens each person's chat and contact info; if a SINNOVATE group is already under Groups in common they are marked Joined, otherwise Add to groups is used with the default group below, falling back to the invite link if adding is blocked. Adding many people quickly can lead WhatsApp to restrict the account; the delay is there to lower that risk.", size() - 2f, MUTED, false))
+        // Default group: preset 2 (default), preset 1, or a custom typed name
+        box.addView(text("Default group", size() - 1f, INK, true).apply { setPadding(0, dp(6), 0, 0) })
+        val cur = prefs.groupCheckName
+        val isG2 = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_2)
+        val isG1 = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_1)
+        val rb2 = android.widget.RadioButton(ctx).apply { text = GroupFlow.GROUP_2 + "  (default)"; id = View.generateViewId(); isChecked = isG2; setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f) }
+        val rb1 = android.widget.RadioButton(ctx).apply { text = GroupFlow.GROUP_1; id = View.generateViewId(); isChecked = isG1; setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f) }
+        val rbC = android.widget.RadioButton(ctx).apply { text = "Custom name"; id = View.generateViewId(); isChecked = !isG1 && !isG2; setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f) }
+        val radios = android.widget.RadioGroup(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(rb2); addView(rb1); addView(rbC)
         }
+        box.addView(radios)
+        val name = EditText(ctx).apply {
+            hint = "Custom group name (exact, as shown in WhatsApp)"
+            setText(if (!isG1 && !isG2) cur else "")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            isEnabled = rbC.isChecked
+        }
+        radios.setOnCheckedChangeListener { _, _ -> name.isEnabled = rbC.isChecked }
         box.addView(name)
+        box.addView(text("The name must match the group's row in WhatsApp's Add to groups list exactly. My status is never selected.", size() - 2f, MUTED, false))
         val link = EditText(ctx).apply {
             hint = "Group invite link"
             setText(prefs.groupInviteLink)
@@ -1123,14 +1132,23 @@ class FloatingBubble(private val svc: WaListenerService) {
             setOnCheckedChangeListener { _, on -> prefs.groupInviteOnFail = on }
         })
         box.addView(pill("Save group options", true) {
-            prefs.groupCheckName = name.text.toString()
+            val chosen = when {
+                rb2.isChecked -> GroupFlow.GROUP_2
+                rb1.isChecked -> GroupFlow.GROUP_1
+                else -> name.text.toString().trim()
+            }
+            if (chosen.isBlank() || GroupFlow.isStatusRow(chosen)) {
+                toast("Type a valid group name (not My status)")
+                return@pill
+            }
+            prefs.groupCheckName = chosen
             prefs.groupInviteLink = link.text.toString()
             prefs.groupInviteTemplate = tpl.text.toString()
             prefs.groupDelayMin = dmin.text.toString().toIntOrNull() ?: 8
             prefs.groupDelayMax = dmax.text.toString().toIntOrNull() ?: 12
             groupGearOpen = false
             setPanelFocusable(false)
-            toast(if (prefs.groupCheckName.isBlank()) "Saved – still need a group name" else "Saved")
+            toast("Saved – default group: ${prefs.groupCheckName}")
             renderBody()
         })
         val g = prefs.groupCheckName

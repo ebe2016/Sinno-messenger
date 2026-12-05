@@ -2,15 +2,19 @@
  * File: GroupCheck.kt
  * Purpose: Walks through people who have written in, and adds them to a WhatsApp group
  *          (or checks whether they are already in it).
- * What it does: Opens each 1-to-1 chat, looks for WhatsApp's "Add to group" (or the Swahili
- *               wording), picks the target group, and records added / already in / invite sent /
- *               failed. If adding is blocked (privacy, invite-only, or any other failure) and
+ * What it does: ver012 flow for WhatsApp Business: open the 1-to-1 chat, tap the header
+ *               name/number, scroll the contact info. If "Groups in common" lists a SINNOVATE
+ *               group the person is already joined (marked and skipped). Otherwise tap
+ *               "Add to groups", pick the default group by its exact row name (never My status;
+ *               search if not visible), tap the tick and any Add/OK dialog. Records added /
+ *               already in / invite sent / failed with the step that failed. Check-only mode
+ *               stops after the joined detection. If adding is blocked (privacy, invite-only) and
  *               the setting is on, it sends the group invite link once (WhatsApp's own Send
  *               invite button when it is there, otherwise a typed message). Joined people are
  *               remembered per group and skipped next time; invite-sent people are retried on
  *               the next run but not invited again. Never runs while the screen is off.
  *               Delays between contacts so WhatsApp is less likely to restrict the account.
- * Created: 2026-12-05 (ver009)
+ * Created: 2026-12-05 (ver009); contact-info flow rewritten in ver012
  */
 package tz.sinnovate.messenger
 
@@ -131,6 +135,7 @@ class GroupCheck(
                 Row(p.name, "failed", e.message ?: "error")
             }
             rows.add(row)
+            if (row.outcome == "stopped") break
             val extra = (if (row.detail.isNotBlank()) " (${row.detail})" else "") +
                 "  (Skipping ${skipped.size} already joined)"
             progress("$i/${todo.size} – ${p.name} – ${row.outcome}$extra")
@@ -148,94 +153,143 @@ class GroupCheck(
         finish(report)
     }
 
+    private fun fail(p: ChatStore.Chat, step: String, why: String = "timed out") =
+        Row(p.name, "failed", "failed: $step – $why")
+
     private fun processOne(p: ChatStore.Chat, group: String, a11y: WaAccessibilityService): Row {
         val number = p.number ?: WaOpen.numberFromName(p.name)
-        if (number == null) return Row(p.name, "failed", "no phone number – cannot open the chat")
+        if (number == null) return fail(p, "open chat", "no phone number")
 
-        // Open the 1-to-1 chat (no pre-typed text)
+        // Step 0: open the 1-to-1 chat (no pre-typed text)
         main.post { WaOpen.open(ctx, number, p.pkg, null) }
-        if (!waitFor(12_000) { a11y.readOpenChat() != null }) {
-            return Row(p.name, "failed", "chat did not open in time")
-        }
+        if (!waitFor(12_000) { a11y.readOpenChat() != null }) return fail(p, "open chat")
         sleep(800)
 
-        if (!a11y.clickContactName()) {
-            return Row(p.name, "failed", "could not open contact info")
+        // Step 1: tap the header name/number next to the avatar
+        if (!a11y.clickChatHeader()) return fail(p, "tap chat header", "header not found")
+        val infoMarkers = listOf("notifications", "media visibility", "media, links", "chat lock", "security",
+            "encryption", "groups in common", "add to groups", "arifa", "message")
+        val onInfo = waitFor(8_000) {
+            val w = a11y.screenWords()
+            a11y.readOpenChat() == null && infoMarkers.any { w.contains(it) }
         }
-        if (!waitFor(8_000) { a11y.findPhrase(addLabels) != null || a11y.screenWords().isNotBlank() }) {
+        if (!onInfo) { backToChat(a11y); return fail(p, "open contact info") }
+        sleep(500)
+
+        // Step 2: scroll down the contact info until the groups section / Add to groups / end
+        val scan = scanContactInfo(a11y)
+        if (scan.joined) {
+            store.markJoined(group, number, p.name, "already")
             backToChat(a11y)
-            return Row(p.name, "failed", "contact info did not open")
+            return Row(p.name, "already in group", "SINNOVATE group listed under Groups in common")
+        }
+        if (prefs.groupCheckOnly) {
+            backToChat(a11y)
+            return if (scan.groupsKnown) Row(p.name, "not in group", "check only – nothing tapped")
+            else fail(p, "find Groups in common", "section not found")
+        }
+        SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
+        if (!scan.sawAdd) {
+            // maybe the row is just below the last scroll position
+            val ok = scrollUntil(a11y, 6) { a11y.hasExactText(GroupFlow.addToGroupsLabels) }
+            if (!ok) { backToChat(a11y); return fail(p, "find Add to groups", "row not found at the end of the list") }
         }
 
-        // Scroll to "Add to group"
-        var foundAdd = a11y.findPhrase(addLabels) != null
-        repeat(8) {
-            if (foundAdd || stop) return@repeat
-            a11y.scrollForward(); sleep(400)
-            foundAdd = a11y.findPhrase(addLabels) != null
+        // Step 3: tap Add to groups
+        if (!a11y.clickExactText(GroupFlow.addToGroupsLabels)) {
+            backToChat(a11y); return fail(p, "tap Add to groups")
         }
-        if (!foundAdd) {
-            backToChat(a11y)
-            return Row(p.name, "failed", "Add to group was not found")
+        val onPicker = waitFor(8_000) { GroupFlow.selectedOf(a11y.visibleTexts()) != null }
+        if (!onPicker) { backToChat(a11y); return fail(p, "open Add to groups list") }
+        sleep(600)
+
+        // Step 4: pick the default group (exact row text; search if not visible; never My status)
+        if (GroupFlow.isStatusRow(group)) { backToChat(a11y); return fail(p, "select group", "status row is never allowed") }
+        var visible = a11y.hasRowExact(group)
+        if (!visible) {
+            if (a11y.clickSearchIcon()) {
+                sleep(700)
+                if (a11y.setSearchText(group)) {
+                    visible = waitFor(4_000) { a11y.hasRowExact(group) }
+                }
+            }
         }
-        if (!a11y.clickPhrase(addLabels)) {
-            backToChat(a11y)
-            return Row(p.name, "failed", "could not tap Add to group")
+        if (!visible) visible = scrollUntil(a11y, 12) { a11y.hasRowExact(group) }
+        if (!visible) { backToChat(a11y); return fail(p, "find group \"$group\"", "not in the list") }
+
+        var selected = false
+        repeat(2) { attempt ->
+            if (selected || stop) return@repeat
+            if (!a11y.clickRowExact(group)) return@repeat
+            selected = waitFor(3_000) { GroupFlow.selectedOf(a11y.visibleTexts()) == 1 }
         }
+        if (!selected) { backToChat(a11y); return fail(p, "select group \"$group\"") }
+        SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
+
+        // Step 5: tick button, then any Add / OK dialog
+        sleep(400)
+        if (!a11y.clickConfirmFab()) { backToChat(a11y); return fail(p, "tap confirm tick") }
         sleep(1000)
+        a11y.clickExactText(listOf("add", "ongeza", "ok", "sawa", "confirm"))
 
-        // Find the target group, scrolling if needed
-        var state = a11y.groupRowState(group)
-        repeat(10) {
-            if (state != null || stop) return@repeat
-            a11y.scrollForward(); sleep(400)
-            state = a11y.groupRowState(group)
+        // Step 6: wait for the result
+        var blocked = false
+        val closed = waitFor(9_000) {
+            val w = a11y.screenWords()
+            if (cantAdd.any { w.contains(it) } || inviteBtn.any { w.contains(it) }) { blocked = true; true }
+            else GroupFlow.selectedOf(a11y.visibleTexts()) == null
         }
-        if (state == "already" || alreadyOnScreen(a11y)) {
+        if (blocked) return maybeInvite(p, number, group, a11y, "privacy or invite-only")
+        if (!closed) {
+            return maybeInvite(p, number, group, a11y, "failed: confirm add – screen did not close")
+        }
+        val words = a11y.screenWords()
+        if (alreadyWords.any { words.contains(it) }) {
             store.markJoined(group, number, p.name, "already")
             backToChat(a11y)
             return Row(p.name, "already in group", "")
         }
-        if (state == null && a11y.findPhrase(listOf(group)) == null) {
-            backToChat(a11y)
-            return Row(p.name, "failed", "group \"$group\" was not in the list")
-        }
+        store.markJoined(group, number, p.name, "added")
+        backToChat(a11y)
+        return Row(p.name, "added", "")
+    }
 
-        if (prefs.groupCheckOnly) {
-            backToChat(a11y)
-            return Row(p.name, "failed", "not in group (check only – not added)")
+    // Scroll the contact info collecting every visible line, until the answer is known or the end
+    private fun scanContactInfo(a11y: WaAccessibilityService): GroupFlow.Scan {
+        val seen = LinkedHashSet<String>()
+        var res = GroupFlow.analyze(emptyList())
+        var still = 0
+        for (i in 0..16) {
+            if (stop) break
+            val before = seen.size
+            seen.addAll(a11y.visibleTexts())
+            res = GroupFlow.analyze(seen.toList())
+            if (res.done) break
+            val moved = a11y.scrollForward()
+            sleep(500)
+            if (!moved) {
+                seen.addAll(a11y.visibleTexts())
+                res = GroupFlow.analyze(seen.toList())
+                break
+            }
+            if (seen.size == before) { still++; if (still >= 2) break } else still = 0
         }
+        return res
+    }
 
-        // Try to add
-        if (!a11y.clickPhrase(listOf(group))) {
-            backToChat(a11y)
-            return maybeInvite(p, number, group, a11y, "could not tap the group")
+    // Scroll forward until pred is true; stops at the end of the list (no movement) or maxSteps
+    private fun scrollUntil(a11y: WaAccessibilityService, maxSteps: Int, pred: () -> Boolean): Boolean {
+        if (pred()) return true
+        var still = 0
+        repeat(maxSteps) {
+            if (stop) return pred()
+            val before = a11y.visibleTexts()
+            val moved = a11y.scrollForward()
+            sleep(500)
+            if (pred()) return true
+            if (!moved || a11y.visibleTexts() == before) { still++; if (still >= 2) return pred() } else still = 0
         }
-        sleep(1200)
-        // Confirm dialog if any
-        a11y.clickPhrase(confirmAdd)
-        sleep(1200)
-
-        val words = a11y.screenWords()
-        when {
-            alreadyWords.any { words.contains(it) } -> {
-                store.markJoined(group, number, p.name, "already")
-                backToChat(a11y)
-                return Row(p.name, "already in group", "")
-            }
-            cantAdd.any { words.contains(it) } || inviteBtn.any { words.contains(it) } -> {
-                return maybeInvite(p, number, group, a11y, "privacy or invite-only")
-            }
-            words.contains("add") && words.contains("fail") -> {
-                return maybeInvite(p, number, group, a11y, "WhatsApp would not add them")
-            }
-            else -> {
-                // Assume success if no error wording appeared
-                store.markJoined(group, number, p.name, "added")
-                backToChat(a11y)
-                return Row(p.name, "added", "")
-            }
-        }
+        return pred()
     }
 
     private fun alreadyOnScreen(a11y: WaAccessibilityService): Boolean {
@@ -333,9 +387,10 @@ class GroupCheck(
             append("Processed ${rows.size} contact(s).\n")
             append(sect("Added", "added"))
             append(sect("Already in group", "already in group"))
+            append(sect("Not in group (check only)", "not in group"))
             append(sect("Invite sent", "invite sent"))
             append(sect("Failed", "failed"))
-            val other = rows.filter { it.outcome !in listOf("added", "already in group", "invite sent", "failed") }
+            val other = rows.filter { it.outcome !in listOf("added", "already in group", "invite sent", "failed", "not in group") }
             if (other.isNotEmpty()) {
                 append("\nOther (${other.size})\n")
                 other.forEach { append("  • ${it.name} – ${it.outcome}" + if (it.detail.isBlank()) "\n" else " – ${it.detail}\n") }

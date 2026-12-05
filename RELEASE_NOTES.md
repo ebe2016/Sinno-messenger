@@ -1,1 +1,1 @@
-Sleep schedule now starts at 00:30 by default (was 00:00) and still ends at 05:00.
+Check WhatsApp group reworked for WhatsApp Business: header tap, contact info scroll, Joined detection via Groups in common, Add to groups with exact group pick (default SINNOVATE INSTITUTE GROUP 2, change in the gear), step-by-step failure reasons.

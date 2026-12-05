@@ -224,4 +224,152 @@ class WaAccessibilityService : AccessibilityService() {
         }
         return null
     }
+
+    // ---------------- Group check, ver012 ----------------
+
+    private class TextNode(val text: String, val top: Int, val left: Int)
+
+    // Visible texts of the WhatsApp window in reading order (top to bottom, then left to right)
+    fun visibleTexts(): List<String> {
+        val root = waRoot() ?: return emptyList()
+        val out = mutableListOf<TextNode>()
+        collectNodes(root, out)
+        return out.sortedWith(compareBy({ it.top }, { it.left })).map { it.text }.distinct()
+    }
+
+    private fun collectNodes(n: AccessibilityNodeInfo, out: MutableList<TextNode>) {
+        val t = (n.text ?: n.contentDescription)?.toString()?.trim()
+        if (!t.isNullOrEmpty() && n.isVisibleToUser) {
+            val r = Rect(); n.getBoundsInScreen(r)
+            if (r.width() > 0 && r.height() > 0) out.add(TextNode(t, r.top, r.left))
+        }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { collectNodes(it, out) }
+    }
+
+    // Click the node, or the nearest clickable ancestor, or whatever is clickable at its position
+    private fun clickWithParents(n: AccessibilityNodeInfo): Boolean {
+        var p: AccessibilityNodeInfo? = n
+        var hops = 0
+        while (p != null && hops < 7) {
+            if (p.isClickable && p.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            p = p.parent
+            hops++
+        }
+        return clickNode(n)
+    }
+
+    private fun findNorm(n: AccessibilityNodeInfo, want: String): AccessibilityNodeInfo? {
+        val t = n.text?.toString() ?: n.contentDescription?.toString()
+        if (t != null && n.isVisibleToUser && GroupFlow.norm(t) == want) return n
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            findNorm(c, want)?.let { return it }
+        }
+        return null
+    }
+
+    // A row whose whole text equals the name (emoji/punctuation ignored); never My status
+    fun hasRowExact(name: String): Boolean {
+        val root = waRoot() ?: return false
+        return findNorm(root, GroupFlow.norm(name)) != null
+    }
+
+    fun clickRowExact(name: String): Boolean {
+        if (GroupFlow.isStatusRow(name)) return false
+        val root = waRoot() ?: return false
+        val n = findNorm(root, GroupFlow.norm(name)) ?: return false
+        return clickWithParents(n)
+    }
+
+    // Click a button/row whose whole text (or description) equals one of the labels
+    fun clickExactText(labels: List<String>): Boolean {
+        val root = waRoot() ?: return false
+        for (l in labels) {
+            val n = findNorm(root, GroupFlow.norm(l)) ?: continue
+            return clickWithParents(n)
+        }
+        return false
+    }
+
+    fun hasExactText(labels: List<String>): Boolean {
+        val root = waRoot() ?: return false
+        return labels.any { findNorm(root, GroupFlow.norm(it)) != null }
+    }
+
+    // Header of an open chat: the name/number next to the avatar
+    fun clickChatHeader(): Boolean {
+        if (clickContactName()) return true
+        val root = waRoot() ?: return false
+        val h = resources.displayMetrics.heightPixels
+        val w = resources.displayMetrics.widthPixels
+        val best = mutableListOf<AccessibilityNodeInfo>()
+        fun walk(n: AccessibilityNodeInfo) {
+            val r = Rect(); n.getBoundsInScreen(r)
+            val t = n.text?.toString()
+            if (!t.isNullOrBlank() && r.top < h * 0.2 && r.centerX() < w * 0.7 && n.isVisibleToUser) best.add(n)
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it) }
+        }
+        walk(root)
+        val n = best.firstOrNull() ?: return false
+        return clickWithParents(n)
+    }
+
+    // The round tick/send/done button of WhatsApp's picker screens
+    fun clickConfirmFab(): Boolean {
+        val root = waRoot() ?: return false
+        val labels = listOf("done", "add", "confirm", "send", "ok", "next",
+            "imekamilika", "ongeza", "thibitisha", "tuma", "sawa", "endelea")
+        val byDesc = mutableListOf<AccessibilityNodeInfo>()
+        val fabs = mutableListOf<AccessibilityNodeInfo>()
+        val h = resources.displayMetrics.heightPixels
+        val w = resources.displayMetrics.widthPixels
+        fun walk(n: AccessibilityNodeInfo) {
+            val d = n.contentDescription?.toString()
+            val r = Rect(); n.getBoundsInScreen(r)
+            if (d != null && n.isVisibleToUser && labels.contains(GroupFlow.norm(d)) && r.top > h * 0.4) byDesc.add(n)
+            val cls = n.className?.toString() ?: ""
+            if (n.isVisibleToUser && (cls.contains("FloatingActionButton") || (n.isClickable && cls.contains("ImageButton"))) &&
+                r.centerX() > w * 0.55 && r.centerY() > h * 0.55) fabs.add(n)
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it) }
+        }
+        walk(root)
+        val n = byDesc.firstOrNull() ?: fabs.firstOrNull() ?: return false
+        return clickWithParents(n)
+    }
+
+    // Search icon at the top of a picker screen, and typing into the search box
+    fun clickSearchIcon(): Boolean {
+        val root = waRoot() ?: return false
+        for (l in listOf("search", "tafuta")) {
+            val n = findNorm(root, l) ?: continue
+            return clickWithParents(n)
+        }
+        return false
+    }
+
+    fun setSearchText(text: String): Boolean {
+        val root = waRoot() ?: return false
+        fun find(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (n.isEditable && n.isVisibleToUser) return n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { c -> find(c)?.let { return it } }
+            return null
+        }
+        val box = find(root) ?: return false
+        box.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    // Scroll back to the top of the list (a few swipes)
+    fun scrollBackward(): Boolean {
+        val root = waRoot() ?: return false
+        fun walk(n: AccessibilityNodeInfo): Boolean {
+            if (n.isScrollable && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true
+            for (i in 0 until n.childCount) n.getChild(i)?.let { if (walk(it)) return true }
+            return false
+        }
+        return walk(root)
+    }
 }

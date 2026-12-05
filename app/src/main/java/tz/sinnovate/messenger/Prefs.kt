@@ -151,9 +151,11 @@ class Prefs(ctx: Context) {
         set(v) = put("know_refresh_min", v.coerceIn(5, 24 * 60))
 
     // ver009: Check WhatsApp group
+    // ver012: "Default group". Earlier free text is kept: a preset name (any case/emoji) becomes
+    // that preset, anything else stays as a custom name, blank means the default group 2.
     var groupCheckName: String
-        get() = str("group_check_name", "")
-        set(v) = put("group_check_name", v.trim())
+        get() = GroupFlow.canonicalGroup(str("group_check_name", ""))
+        set(v) = put("group_check_name", GroupFlow.canonicalGroup(v))
     var groupDelayMin: Int
         get() = int("group_delay_min", 8)
         set(v) = put("group_delay_min", v.coerceIn(2, 120))
