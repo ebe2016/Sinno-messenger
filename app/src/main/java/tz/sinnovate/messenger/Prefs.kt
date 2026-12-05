@@ -196,7 +196,9 @@ class Prefs(ctx: Context) {
         get() = str("panel_tab", "quick")
         set(v) = put("panel_tab", v)
 
-    // ver005: press WhatsApp's Send button after SINNO writes into the open chat
+    // ver005/ver007: send mode for "SINNO, reply to this chat".
+    // true  = Automatic (tap WhatsApp's Send after writing) — default, same as before ver007
+    // false = Manual (write the draft only; you tap Send)
     var autoSendScreen: Boolean
         get() = bool("auto_send_screen", true)
         set(v) = put("auto_send_screen", v)

@@ -13,7 +13,10 @@
  *               "Press Send automatically"); the main area has tabs Quick actions · Officer ·
  *               Waiting; "SINNO, reply to this chat" works on the chat open in WhatsApp through
  *               Accessibility; half-screen layout, and the panel can be squeezed (resized).
- * Created: 2026-12-05 (ver004; ver005 changes 2026-12-05)
+ *               ver007: a small gear beside "SINNO, reply to this chat" chooses send mode
+ *               (Manual: write only; Automatic: also tap WhatsApp's Send). Saved in Prefs
+ *               as autoSendScreen; default Automatic, which is the previous behaviour.
+ * Created: 2026-12-05 (ver004; ver005 changes 2026-12-05; send-mode gear 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -91,6 +94,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var panelParams: WindowManager.LayoutParams? = null
     private var body: LinearLayout? = null
     private var gearOpen = false
+    private var sendModeOpen = false
     private var quickBusy = false
     private var quickStatus: String? = null
     private var sessionSize: Float? = null
@@ -441,15 +445,45 @@ class FloatingBubble(private val svc: WaListenerService) {
         } else {
             head.addView(text(if (open != null) "Open chat: ${open.name}" else "Open a chat in WhatsApp",
                 size() + 1f, if (open != null) GREEN_DARK else MUTED, true))
-            head.addView(text(if (prefs.autoSendScreen) "SINNO writes and sends the reply" else "SINNO writes the reply; you tap Send",
+            head.addView(text(if (prefs.autoSendScreen)
+                "Send mode: Automatic  -  SINNO writes and sends the reply"
+            else
+                "Send mode: Manual  -  SINNO writes the reply; you tap Send",
                 size() - 2f, MUTED, false))
         }
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         b.addView(head)
 
-        if (prefs.quickAction("reply")) b.addView(pill(if (quickBusy) "Writing…" else "🤖  SINNO, reply to this chat", true) {
-            screenReply(courseOnly = false)
-        })
+        if (prefs.quickAction("reply")) {
+            val replyRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(6), 0, 0) }
+            }
+            val reply = pill(if (quickBusy) "Writing…" else "🤖  SINNO, reply to this chat", true) {
+                screenReply(courseOnly = false)
+            }
+            reply.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, dp(6), 0) }
+            replyRow.addView(reply)
+            replyRow.addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_gear)
+                setColorFilter(if (sendModeOpen) Color.WHITE else GREEN_DARK)
+                contentDescription = "Send mode"
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(if (sendModeOpen) GREEN else Color.WHITE)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), GREEN)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                setOnClickListener { sendModeOpen = !sendModeOpen; renderBody() }
+            })
+            b.addView(replyRow)
+            if (sendModeOpen) b.addView(sendModePicker())
+        }
         if (prefs.quickAction("course")) b.addView(pill("🔗  Send course link", false) { screenReply(courseOnly = true) })
         if (prefs.quickAction("pause")) b.addView(pill("⏸  Pause AI for this chat (60 min)", false) {
             val name = openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
@@ -475,6 +509,41 @@ class FloatingBubble(private val svc: WaListenerService) {
             b.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(0, dp(8), 0, 0) })
         }
+    }
+
+    // [P011b] Small menu beside the reply button: Manual (write only) or Automatic (also tap Send)
+    private fun sendModePicker(): LinearLayout {
+        val box = card()
+        box.addView(section("Send mode", GREEN_DARK))
+        box.addView(text("Used when you tap "SINNO, reply to this chat".", size() - 2f, MUTED, false))
+        listOf(
+            false to ("Manual" to "SINNO drafts the reply; you review it and tap Send yourself."),
+            true to ("Automatic" to "SINNO sends the reply to the customer directly, with no extra tap.")
+        ).forEach { (auto, labels) ->
+            val on = prefs.autoSendScreen == auto
+            box.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(if (on) GREEN_LIGHT else Color.WHITE)
+                    cornerRadius = dp(10).toFloat()
+                    if (on) setStroke(dp(1), GREEN)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(6), 0, 0) }
+                addView(text((if (on) "●  " else "○  ") + labels.first + (if (on) "  (selected)" else ""),
+                    size(), if (on) GREEN_DARK else INK, true))
+                addView(text(labels.second, size() - 2f, MUTED, false))
+                setOnClickListener {
+                    prefs.autoSendScreen = auto
+                    sendModeOpen = false
+                    toast(if (auto) "Send mode: Automatic" else "Send mode: Manual")
+                    renderBody()
+                }
+            })
+        }
+        return box
     }
 
     private fun openChatName(): String? =
@@ -528,10 +597,10 @@ class FloatingBubble(private val svc: WaListenerService) {
         val qs = card()
         qs.addView(section("Quick actions settings", GREEN_DARK))
         qs.addView(Switch(ctx).apply {
-            text = "Press Send automatically"
+            text = "Automatic send (tap WhatsApp's Send after writing)"
             isChecked = prefs.autoSendScreen
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
-            setOnCheckedChangeListener { _, on -> prefs.autoSendScreen = on }
+            setOnCheckedChangeListener { _, on -> prefs.autoSendScreen = on; if (body != null && !gearOpen) renderBody() }
         })
         qs.addView(text("Show these quick actions:", size() - 1f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
         listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link", "pause" to "Pause AI for this chat",
