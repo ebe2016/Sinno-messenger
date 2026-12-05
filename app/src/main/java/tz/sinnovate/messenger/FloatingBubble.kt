@@ -568,7 +568,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         io.execute {
             try {
                 CourseData.refreshIfStale(prefs)
-                val system = AiClient.systemFor(prefs, chat.name, false) + if (courseOnly)
+                val system = AiClient.systemFor(prefs, chat.name, false, hist) + if (courseOnly)
                     "\nTASK NOW: reply with one or two short sentences and the single most relevant course link " +
                     "from the knowledge base (the course the customer asks about or the advert they came from)." else ""
                 val (_, raw) = AiClient.askWithFallback(prefs, system, hist)
@@ -802,7 +802,8 @@ class FloatingBubble(private val svc: WaListenerService) {
         io.execute {
             val result = try {
                 CourseData.refreshIfStale(prefs)
-                val (_, raw) = AiClient.askWithFallback(prefs, AiClient.systemFor(prefs, name, false), store.history(chatKey))
+                val hist = store.history(chatKey)
+                val (_, raw) = AiClient.askWithFallback(prefs, AiClient.systemFor(prefs, name, false, hist), hist)
                 AiClient.splitOfficer(raw).first
             } catch (e: Exception) {
                 "AI failed: ${e.message}"

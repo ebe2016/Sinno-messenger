@@ -112,6 +112,11 @@ object CourseData {
         prefs.context.assets.open("knowledge/svt-site.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
     } catch (_: Exception) { "" }
 
+    // All knowledge text (bundled site text if a live copy is not on the phone yet)
+    fun allText(prefs: Prefs): String =
+        listOf(prefs.knowSite.ifBlank { bundled(prefs) }, prefs.knowLive, prefs.knowExtra, prefs.courseNotes)
+            .filter { it.isNotBlank() }.joinToString("\n")
+
     // [P004] Everything the AI knows, as one block of text appended to its instructions
     fun forAi(prefs: Prefs): String {
         val sb = StringBuilder()

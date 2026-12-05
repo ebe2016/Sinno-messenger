@@ -301,8 +301,8 @@ class WaListenerService : NotificationListenerService() {
         io.execute {
             try {
                 CourseData.refreshIfStale(prefs)
-                val system = AiClient.systemFor(prefs, p.chatName, p.isGroup)
                 val hist = withLivePhotos(p, store.history(p.chatKey))
+                val system = AiClient.systemFor(prefs, p.chatName, p.isGroup, hist)
                 val (prov, raw) = AiClient.askWithFallback(prefs, system, hist)
                 val (text, officer) = AiClient.splitOfficer(raw)
                 p.officer = officer

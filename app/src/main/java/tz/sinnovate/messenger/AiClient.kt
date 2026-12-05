@@ -5,7 +5,7 @@
  *               format, calls its HTTPS API, returns the reply text, and falls back to the other
  *               providers (with keys) when the chosen one fails. Also builds the instruction text
  *               sent with every chat. Must be called off the main thread.
- *               ver004: adds the hidden Officer hand-over tag. ver006: the AI gets the full text of svt.ac.tz as its knowledge base. ver008: a firm language rule at the end of the system prompt (latest customer message only).
+ *               ver004: adds the hidden Officer hand-over tag. ver006: the AI gets the full text of svt.ac.tz as its knowledge base. ver008: a firm language rule at the end of the system prompt (latest customer message only); date-to-timetable matching.
  * Created: 2026-12-05 (photos added 2026-12-05, ver003; courses/Officer 2026-12-05, ver004)
  */
 package tz.sinnovate.messenger
@@ -35,8 +35,9 @@ object AiClient {
 
     // [P001] Instructions sent with every chat: your text from Settings, who we are talking to,
     // the full svt.ac.tz knowledge base (ver006) and the Officer hand-over tag (ver004)
-    fun systemFor(prefs: Prefs, chatName: String, isGroup: Boolean): String =
-        prefs.systemPrompt + "\n" + (if (isGroup)
+    fun systemFor(prefs: Prefs, chatName: String, isGroup: Boolean, msgs: List<Msg> = emptyList()): String {
+        val latest = msgs.lastOrNull { it.role == "user" }?.text ?: ""
+        return prefs.systemPrompt + "\n" + (if (isGroup)
             "This is a WhatsApp group named \"$chatName\"; each message starts with the sender's name."
         else
             "You are chatting with \"$chatName\".") +
@@ -55,6 +56,12 @@ object AiClient {
             "registration problem, tax advice, a complaint, or the customer asks for a person), end your reply " +
             "with the exact tag $OFFICER_TAG. The tag is removed before sending; never mention it." +
             CourseData.forAi(prefs) +
+            DateMatch.forPrompt(latest, prefs) +
+            "\n\nDATE RULE: If the customer's message names a date (for example December 14th, 14 Dec, 14/12, or Desemba 14), " +
+            "match it to the timetable or session entries. If a block titled PROGRAMS MATCHING THE DATE IN THE CUSTOMER'S MESSAGE " +
+            "is present, trust it. If exactly one program falls on that date, answer directly with that program's details from " +
+            "the knowledge base; do not ask which course they mean. Ask a clarifying question only if several programs share " +
+            "that date, or if none match (then say so honestly and mention any closely related session)." +
             "\n\nLANGUAGE RULE (this overrides everything above, including the knowledge base and any officer notes): " +
             "Detect the language only from the customer's latest message — not from the website text, the knowledge " +
             "base, officer notes, earlier messages, or these instructions (which are in English). " +
@@ -63,6 +70,7 @@ object AiClient {
             "If it mixes languages, use the language that makes up more of that latest message. " +
             "Do not switch language mid-reply. Officer follow-up lines (for example 'An officer will reply to you shortly.') " +
             "must be in that same language. Never reply in Swahili when the latest customer message is in English."
+    }
 
     // [P009] Split the hidden Officer tag from a reply: Pair(clean text, needs Officer)
     fun splitOfficer(reply: String): Pair<String, Boolean> {
