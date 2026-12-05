@@ -16,7 +16,9 @@
  *               ver007: a small gear beside "SINNO, reply to this chat" chooses send mode
  *               (Manual: write only; Automatic: also tap WhatsApp's Send). Saved in Prefs
  *               as autoSendScreen; default Automatic, which is the previous behaviour.
- * Created: 2026-12-05 (ver004; ver005 changes 2026-12-05; send-mode gear 2026-12-05)
+ *               ver008: "Check for updates" in the panel gear uses Updater; if a newer
+ *               release exists, Settings opens so the existing install dialog can run.
+ * Created: 2026-12-05 (ver004; ver005/ver007/ver008 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
 
@@ -100,6 +102,8 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var sessionSize: Float? = null
     private var draftText: String? = null
     private var draftBusy = false
+    private var updateBusy = false
+    private var updateStatus: String? = null
 
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
@@ -594,6 +598,15 @@ class FloatingBubble(private val svc: WaListenerService) {
     // [P013] Gear: everything that used to be on the panel, plus quick-action settings
     private fun renderGear(b: LinearLayout) {
         b.addView(pill("‹  Back to tabs", false) { gearOpen = false; rebuildPanel() })
+        val upd = card()
+        upd.addView(section("App updates", GREEN_DARK))
+        upd.addView(text("Installed: SINNO MESSENGER " + Updater.installedVersion(svc), size() - 1f, INK, false))
+        updateStatus?.let { msg ->
+            upd.addView(text(msg, size() - 1f, if (msg.startsWith("Could not")) RED else MUTED, false)
+                .apply { setPadding(0, dp(4), 0, 0) })
+        }
+        upd.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
+        b.addView(upd)
         val qs = card()
         qs.addView(section("Quick actions settings", GREEN_DARK))
         qs.addView(Switch(ctx).apply {
@@ -620,6 +633,41 @@ class FloatingBubble(private val svc: WaListenerService) {
         })
         b.addView(qs)
         renderOld(b)
+    }
+
+    // [P013b] Same check as Settings: Updater.fetchLatest(). If nothing is newer, say so here.
+    // If a newer APK exists, open Settings so its existing Update / permission dialogs can run
+    // (AlertDialog and the installer confirm need an Activity, not this overlay).
+    private fun checkForUpdates() {
+        if (updateBusy) return
+        updateBusy = true
+        updateStatus = "Checking…"
+        renderBody()
+        io.execute {
+            try {
+                val rel = Updater.fetchLatest()
+                val mine = Updater.installedVersion(svc)
+                main.post {
+                    updateBusy = false
+                    if (Updater.versionNumber(rel.version) <= Updater.versionNumber(mine)) {
+                        updateStatus = "You're on the latest version ($mine)"
+                        toast(updateStatus!!)
+                    } else {
+                        updateStatus = "New version available: ${rel.version}"
+                        toast(updateStatus!!)
+                        SettingsActivity.launchCheck(svc)
+                    }
+                    renderBody()
+                }
+            } catch (e: Exception) {
+                main.post {
+                    updateBusy = false
+                    updateStatus = "Could not check: ${e.message}"
+                    toast(updateStatus!!)
+                    renderBody()
+                }
+            }
+        }
     }
 
     private fun rowWithDone(title: String, sub: String, onOpen: () -> Unit, onDone: () -> Unit) =

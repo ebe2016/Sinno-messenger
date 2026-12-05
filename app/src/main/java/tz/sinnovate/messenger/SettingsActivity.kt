@@ -9,12 +9,15 @@
  *               installs new versions from the public GitHub releases repo.
  *               ver003: "Photos" card (live-photo switch and photo permission).
  *               ver004: "Course information" (live svt.ac.tz list + notes) and "Floating icon" cards.
+ *               ver008: can be opened with EXTRA_CHECK_UPDATE so the floating panel's
+ *               "Check for updates" reuses this screen's Update / permission dialogs.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.TextView
@@ -27,14 +30,30 @@ import java.util.concurrent.Executors
 
 class SettingsActivity : Activity() {
 
+    companion object {
+        const val EXTRA_CHECK_UPDATE = "check_update"
+
+        // Open Settings and run the existing update check (used by the floating panel gear)
+        fun launchCheck(ctx: Context) {
+            ctx.startActivity(
+                Intent(ctx, SettingsActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_CHECK_UPDATE, true)
+            )
+        }
+    }
+
     private lateinit var prefs: Prefs
     private val io = Executors.newSingleThreadExecutor()
+    private var updateStatusView: TextView? = null
+    private var pendingCheck = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         build()
         showInstallStatus(intent)
+        if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
     }
 
     // Coming back from Android's permission screens: redraw so the ✔ / ✖ marks are current
@@ -42,12 +61,19 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (firstResume) firstResume = false else build()
+        if (pendingCheck) {
+            pendingCheck = false
+            intent?.removeExtra(EXTRA_CHECK_UPDATE)
+            updateStatusView?.let { checkForUpdate(it) }
+        }
     }
 
     // Android's installer reports back here after an update is downloaded
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        setIntent(intent)
         showInstallStatus(intent)
+        if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
     }
 
     // Photo permission answered: tell the user (the screen updates next time it opens)
@@ -72,6 +98,7 @@ class SettingsActivity : Activity() {
         val upd = UiKit.card(this, "App updates")
         upd.addView(UiKit.label(this, "Installed: SINNO MESSENGER " + Updater.installedVersion(this), 0.9f))
         val status = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
+        updateStatusView = status
         upd.addView(status)
         upd.addView(UiKit.button(this, "Check for update") { checkForUpdate(status) })
         c.addView(upd)
@@ -301,7 +328,7 @@ class SettingsActivity : Activity() {
                 val mine = Updater.installedVersion(this)
                 runOnUiThread {
                     if (Updater.versionNumber(rel.version) <= Updater.versionNumber(mine)) {
-                        status.text = "You have the latest version ($mine)."
+                        status.text = "You're on the latest version ($mine)"
                     } else {
                         status.text = "New version available: ${rel.version}"
                         AlertDialog.Builder(this)
