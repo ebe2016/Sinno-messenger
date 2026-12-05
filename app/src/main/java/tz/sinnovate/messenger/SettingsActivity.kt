@@ -301,7 +301,7 @@ class SettingsActivity : Activity() {
         sleep.addView(UiKit.label(this,
             "During these hours the account stays silent (no automatic replies or group checks). " +
             "Messages that arrive are left as Waiting and are not auto-replied when the window ends. " +
-            "Times use this phone's clock. Default 00:00–05:00.",
+            "Times use this phone's clock. Default 00:30–05:00.",
             0.85f, false, UiKit.MUTED))
         val sleepOn = UiKit.switch(this, "Sleep schedule on", prefs.sleepEnabled) {}
         sleep.addView(sleepOn)
@@ -367,6 +367,7 @@ class SettingsActivity : Activity() {
             prefs.sleepEnabled = sleepOn.isChecked
             prefs.sleepStart = SleepSchedule.format(sleepStartAt)
             prefs.sleepEnd = SleepSchedule.format(sleepEndAt)
+            prefs.sleepUserSet = true
             prefs.quietOn = quietOn.isChecked
             prefs.quietStart = num(qs, 22)
             prefs.quietEnd = num(qe, 7)

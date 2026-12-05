@@ -1199,6 +1199,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             prefs.sleepEnabled = on.isChecked
             prefs.sleepStart = SleepSchedule.format(startAt)
             prefs.sleepEnd = SleepSchedule.format(endAt)
+            prefs.sleepUserSet = true
             sleepGearOpen = false
             toast(if (prefs.sleepEnabled)
                 "Sleep ${prefs.sleepStart}–${prefs.sleepEnd}" + (SleepSchedule.skipNote(prefs)?.let { " · $it" } ?: "")

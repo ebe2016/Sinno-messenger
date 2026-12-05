@@ -29,6 +29,8 @@ class Prefs(ctx: Context) {
     private fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
     private fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
 
+    init { migrateSleepStartDefault() }
+
     // Master on/off for auto-replying
     var enabled: Boolean
         get() = bool("enabled", false)
@@ -94,16 +96,33 @@ class Prefs(ctx: Context) {
         get() = int("cps_max", 7)
         set(v) = put("cps_max", v.coerceIn(1, 50))
 
-    // ver010: overnight sleep window (phone local time). Default 00:00–05:00, on.
+    // ver010/ver011: overnight sleep window (phone local time). Default 00:30–05:00, on.
     var sleepEnabled: Boolean
         get() = bool("sleep_enabled", true)
         set(v) = put("sleep_enabled", v)
     var sleepStart: String
-        get() = SleepSchedule.normalize(str("sleep_start", SleepSchedule.DEFAULT_START))
+        get() { migrateSleepStartDefault(); return SleepSchedule.normalize(str("sleep_start", SleepSchedule.DEFAULT_START)) }
         set(v) = put("sleep_start", SleepSchedule.normalize(v))
     var sleepEnd: String
         get() = SleepSchedule.normalize(str("sleep_end", SleepSchedule.DEFAULT_END))
         set(v) = put("sleep_end", SleepSchedule.normalize(v))
+    // True after the user taps Save on the sleep schedule (do not migrate a chosen time)
+    var sleepUserSet: Boolean
+        get() = bool("sleep_user_set", false)
+        set(v) = put("sleep_user_set", v)
+
+    // ver011: one-time move of the old untouched default 00:00 to 00:30. Skipped if the
+    // user-set marker is present. If we cannot tell, only migrate when the marker is absent.
+    private fun migrateSleepStartDefault() {
+        if (bool("sleep_start_migrated_v11", false)) return
+        if (!bool("sleep_user_set", false) && sp.contains("sleep_start")) {
+            val raw = sp.getString("sleep_start", null)
+            if (raw != null && SleepSchedule.normalize(raw) == SleepSchedule.OLD_DEFAULT_START) {
+                put("sleep_start", SleepSchedule.DEFAULT_START)
+            }
+        }
+        put("sleep_start_migrated_v11", true)
+    }
 
     // Quiet hours (24-hour clock): no replies between start and end
     var quietOn: Boolean

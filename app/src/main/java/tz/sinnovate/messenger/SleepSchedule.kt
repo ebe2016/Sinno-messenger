@@ -1,12 +1,12 @@
 /*
  * File: SleepSchedule.kt
  * Purpose: Overnight silence so the WhatsApp account looks inactive.
- * What it does: Uses the phone's local time and a start/end clock (default 00:00–05:00).
+ * What it does: Uses the phone's local time and a start/end clock (default 00:30–05:00).
  *               During the window, automated replies, AI calls, typing delays and group-check
  *               runs stay off. Messages that arrive in the window are left as Waiting and are
  *               not replied to automatically when the window ends. A window that starts later
  *               than it ends (e.g. 22:30–05:00) is treated as crossing midnight.
- * Created: 2026-12-05 (ver010)
+ * Created: 2026-12-05 (ver010); default start 00:30 from ver011
  */
 package tz.sinnovate.messenger
 
@@ -14,8 +14,9 @@ import java.util.Calendar
 
 object SleepSchedule {
 
-    const val DEFAULT_START = "00:00"
+    const val DEFAULT_START = "00:30"
     const val DEFAULT_END = "05:00"
+    const val OLD_DEFAULT_START = "00:00"
 
     // Minutes from midnight for a "HH:mm" or "H:mm" string
     fun minutes(hhmm: String): Int {
