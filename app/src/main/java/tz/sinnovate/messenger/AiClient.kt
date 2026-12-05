@@ -5,7 +5,7 @@
  *               format, calls its HTTPS API, returns the reply text, and falls back to the other
  *               providers (with keys) when the chosen one fails. Also builds the instruction text
  *               sent with every chat. Must be called off the main thread.
- *               ver004: adds the hidden Officer hand-over tag. ver006: the AI gets the full text of svt.ac.tz as its knowledge base.
+ *               ver004: adds the hidden Officer hand-over tag. ver006: the AI gets the full text of svt.ac.tz as its knowledge base. ver008: a firm language rule at the end of the system prompt (latest customer message only).
  * Created: 2026-12-05 (photos added 2026-12-05, ver003; courses/Officer 2026-12-05, ver004)
  */
 package tz.sinnovate.messenger
@@ -54,7 +54,15 @@ object AiClient {
             "\nWhenever your reply hands the matter to the Officer (you lack the information, a payment or " +
             "registration problem, tax advice, a complaint, or the customer asks for a person), end your reply " +
             "with the exact tag $OFFICER_TAG. The tag is removed before sending; never mention it." +
-            CourseData.forAi(prefs)
+            CourseData.forAi(prefs) +
+            "\n\nLANGUAGE RULE (this overrides everything above, including the knowledge base and any officer notes): " +
+            "Detect the language only from the customer's latest message — not from the website text, the knowledge " +
+            "base, officer notes, earlier messages, or these instructions (which are in English). " +
+            "If that latest message is in English, write your entire reply in English. " +
+            "If it is in Swahili, write your entire reply in Swahili. " +
+            "If it mixes languages, use the language that makes up more of that latest message. " +
+            "Do not switch language mid-reply. Officer follow-up lines (for example 'An officer will reply to you shortly.') " +
+            "must be in that same language. Never reply in Swahili when the latest customer message is in English."
 
     // [P009] Split the hidden Officer tag from a reply: Pair(clean text, needs Officer)
     fun splitOfficer(reply: String): Pair<String, Boolean> {
