@@ -1,2 +1,52 @@
-# sinno-wa-ai
-Sinnovate WhatsApp AI
+<!--
+  File: README.md
+  Purpose: How to build, install and use SINNO WA AI.
+  Created: 2026-12-05
+-->
+# SINNO WA AI — ver001
+
+Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
+and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
+
+It uses the WhatsApp app's own **Reply** button in the notification. It is not an official
+WhatsApp API, so Meta can still restrict or ban the number. Use it at your own risk.
+
+## Get the APK
+Every push to `main` builds the app on GitHub (Actions → *Build APK*). The file
+`SINNO_WA_AI_ver001.apk` is attached to the **ver001** release. Open the release on the phone and download it.
+
+To build it yourself instead, open this folder in Android Studio and choose *Build → Build APK*.
+
+## Install on the phone (one time)
+1. Open the APK and allow "Install unknown apps" for your browser or file manager.
+2. Open **SINNO WA AI** and tap **Grant notification access**, then switch it on.
+   - **Android 13 and newer:** if the switch is greyed out, go to *App info → ⋮ → Allow restricted settings*, then try again.
+3. Tap **Allow running in background** so the battery saver does not stop it.
+4. Tap the **⚙ gear** and add at least one API key. Use **Test** to check it, then tap **Save**.
+5. Turn on **Auto-reply ON**.
+
+## How it behaves
+- **Human-like timing:** it waits a random reading time (20–90 s by default) and restarts the wait
+  when more messages arrive. It then asks the AI and waits a typing time based on reply length.
+- **One-to-one only by default.** Groups can be turned on with the ⚙ gear.
+- **You take over:** if you reply yourself or open the chat, any pending reply is cancelled and
+  that chat is paused (60 min by default).
+- **Backup mode:** turn on *Cloud API bot is active on this number* while the coexistence bot is
+  answering 0743640640. The app then only logs. Turn it off to let the app reply.
+- **Limits:** quiet hours (22:00–07:00 by default), max 6 replies per chat per hour, plus
+  ignore and reply-only lists.
+- **Text only.** Photos and voice notes arrive as "📷 Photo" or "🎤 Voice message" and are answered as such.
+  Messages are missed while that chat is open on screen. The phone must stay on and online.
+
+## Files
+| File | What it does |
+|---|---|
+| `WaListenerService.kt` | Reads notifications, applies the rules and timing, sends replies |
+| `AiClient.kt` | Calls ChatGPT / Claude / Gemini, with fallback |
+| `Prefs.kt` | All settings and their defaults |
+| `ChatStore.kt` | Short chat history for the AI and the activity log |
+| `MainActivity.kt` | Home screen: permissions, on/off, AI picker, log |
+| `SettingsActivity.kt` | ⚙ Settings screen |
+| `UiKit.kt` | Shared look, title bar, text-size control |
+
+API keys are stored only on the phone (app backup is disabled).
