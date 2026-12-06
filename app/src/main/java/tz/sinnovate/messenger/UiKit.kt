@@ -15,7 +15,9 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -52,7 +54,8 @@ object UiKit {
     private fun full() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
     // [P001] Whole screen: title bar + text-size bar + scrolling content; returns the content column
-    fun screen(act: Activity, title: String, onGear: (() -> Unit)?, onBack: (() -> Unit)?): LinearLayout {
+    fun screen(act: Activity, title: String, onGear: (() -> Unit)?, onBack: (() -> Unit)?,
+               extraTop: View? = null): LinearLayout {
         val root = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
 
         val bar = LinearLayout(act).apply {
@@ -104,6 +107,7 @@ object UiKit {
             visibility = if (InfoMode.on) View.VISIBLE else View.GONE
         }
         root.addView(banner, full())
+        if (extraTop != null) root.addView(extraTop, full())
 
         val scroll = ScrollView(act).apply {
             tag = "sinno_scroll"
@@ -161,6 +165,12 @@ object UiKit {
             val p = dp(act, 8)
             setPadding(p, p, p, p)
         }
+        val searchBtn = button(act, "🔎  Search settings", primary = true) {
+            SettingsActivity.openSearch(act)
+        }
+        InfoMode.mark(searchBtn, "settings_search")
+        box.addView(searchBtn)
+        box.addView(divider(act))
         val size = textSize(act)
         val sizeLab = label(act, "Text size", 1f, true, GREEN_DARK)
         InfoMode.mark(sizeLab, "text_size")
@@ -403,21 +413,105 @@ object UiKit {
             if (bold) typeface = Typeface.DEFAULT_BOLD
         }
 
-    fun card(ctx: Context, title: String? = null): LinearLayout {
+    fun card(ctx: Context, title: String? = null, icon: String? = null): LinearLayout {
         val c = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             val p = dp(ctx, 14)
             setPadding(p, p, p, p)
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
-                cornerRadius = dp(ctx, 12).toFloat()
+                cornerRadius = dp(ctx, 14).toFloat()
+                setStroke(dp(ctx, 1), 0x33128C7E)
             }
         }
-        c.layoutParams = full().apply { setMargins(0, 0, 0, dp(ctx, 12)) }
-        if (title != null) c.addView(label(ctx, title, 1.05f, true, GREEN_DARK).apply {
-            setPadding(0, 0, 0, dp(ctx, 6))
-        })
+        c.layoutParams = full().apply { setMargins(0, dp(ctx, 6), 0, dp(ctx, 18)) }
+        if (title != null) {
+            c.addView(sectionHeader(ctx, title, icon))
+            c.addView(divider(ctx))
+        }
         return c
+    }
+
+    // Strong section title used on Settings cards and (in spirit) the main gear sheet
+    fun sectionHeader(ctx: Context, title: String, icon: String? = null): LinearLayout {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(ctx, 8))
+        }
+        if (!icon.isNullOrBlank()) {
+            row.addView(TextView(ctx).apply {
+                text = icon
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx) * 1.15f)
+                setPadding(0, 0, dp(ctx, 8), 0)
+            })
+        }
+        row.addView(TextView(ctx).apply {
+            text = title
+            setTextColor(GREEN)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx) * 1.15f)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    fun divider(ctx: Context): View = View(ctx).apply {
+        layoutParams = full().apply {
+            height = dp(ctx, 1)
+            setMargins(0, 0, 0, dp(ctx, 10))
+        }
+        setBackgroundColor(0x33128C7E)
+    }
+
+    // A search field with a clear ✕. onChange is called on every edit, including clear.
+    fun searchBox(ctx: Context, hint: String, initial: String = "", onChange: (String) -> Unit): LinearLayout {
+        val wrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val p = dp(ctx, 8)
+            setPadding(p, p, p, p)
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(ctx, 12).toFloat()
+                setStroke(dp(ctx, 1), 0x55128C7E)
+            }
+            layoutParams = full().apply { setMargins(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 4)) }
+        }
+        val input = EditText(ctx).apply {
+            this.hint = hint
+            setText(initial)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx))
+            setBackgroundColor(Color.TRANSPARENT)
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            isSingleLine = true
+            tag = "sinno_search_input"
+        }
+        val clear = TextView(ctx).apply {
+            text = "✕"
+            setTextColor(GREEN_DARK)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx) * 1.1f)
+            setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6))
+            contentDescription = "Clear search"
+            visibility = if (initial.isBlank()) View.GONE else View.VISIBLE
+            tag = "sinno_search_clear"
+        }
+        InfoMode.mark(input, "settings_search")
+        InfoMode.mark(clear, "search_clear")
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString() ?: ""
+                clear.visibility = if (q.isBlank()) View.GONE else View.VISIBLE
+                onChange(q)
+            }
+        })
+        clear.setOnClickListener { input.setText("") ; input.requestFocus() }
+        wrap.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        wrap.addView(clear)
+        return wrap
     }
 
     fun button(ctx: Context, s: String, primary: Boolean = true, onClick: () -> Unit): Button =

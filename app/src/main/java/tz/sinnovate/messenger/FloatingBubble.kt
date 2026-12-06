@@ -25,7 +25,8 @@
  *               A018: ☰ modules drawer, profile menu, ⋮ window layout, version at the top right, sleep gear on
  *               the top card, reply delay, automatic update prompt, and it steps aside for other windows.
  *               A019: a live Sleeping / Quiet hours / Auto off badge in the title bar, and a small
- *               moon on the floating icon while asleep.
+ *               moon on the floating icon while asleep. One title-bar gear holds every setting
+ *               (with a search bar and clearly divided sections); the small standalone gears are gone.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -50,7 +51,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -155,6 +158,9 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var sheetScrim: View? = null
     private var sheetView: View? = null
     private var lastLocked = false
+    private var gearFocus: String? = null          // section id to scroll to, or "search"
+    private var gearQuery: String = ""
+    private val gearCollapsed = HashSet<String>()
 
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
@@ -464,9 +470,8 @@ class FloatingBubble(private val svc: WaListenerService) {
         val status = ReplyStatus.badge(ctx, compact = true) { kind ->
             closeSheet()
             when (kind) {
-                ReplyStatus.Kind.SLEEPING -> openPage("sleep")
-                ReplyStatus.Kind.QUIET -> openApp { SettingsActivity.open(svc, "quiet") }
-                ReplyStatus.Kind.AUTO_OFF -> goTab("quick")
+                ReplyStatus.Kind.SLEEPING, ReplyStatus.Kind.QUIET -> openGear("sleep")
+                ReplyStatus.Kind.AUTO_OFF -> openGear("send")
                 ReplyStatus.Kind.AWAKE -> { }
             }
         }
@@ -522,7 +527,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         infoBanner = banner
         root.addView(banner)
 
-        val scroll = ScrollView(ctx)
+        val scroll = ScrollView(ctx).apply { tag = "sinno_panel_scroll" }
         val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll.addView(b)
         scroll.setOnScrollChangeListener { _, _, y, _, old -> if (y != old) SwipeRevealRow.closeOpen() }
@@ -673,11 +678,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             tabs.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val tabGear = tinyGear("List options") { listGearOpen = !listGearOpen; renderBody() }
-        InfoMode.mark(tabGear, "tab_gear")
-        tabRow.addView(tabGear)
         b.addView(tabRow)
-        if (listGearOpen) b.addView(listOptionsCard())
         when (prefs.panelTab) {
             "officer" -> {
                 if (off.isEmpty()) b.addView(text("Nothing for the Officer.", size(), MUTED, false))
@@ -734,19 +735,14 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
         // A018: the ONE place that says whether SINNO is sleeping (it used to repeat in three places)
         val sleepingNow = SleepSchedule.skipNote(prefs) != null
-        head.addView(text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
-            size() - 1f, if (sleepingNow) RED else MUTED, sleepingNow).apply { setPadding(0, dp(6), 0, 0) })
+        val sleepLine = text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
+            size() - 1f, if (sleepingNow) RED else MUTED, sleepingNow).apply { setPadding(0, dp(6), 0, 0) }
+        InfoMode.mark(sleepLine, "sleep_card_gear")
+        sleepLine.setOnClickListener { openGear("sleep") }
+        head.addView(sleepLine)
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         addPostCheckViews(head)
-        // gear in the card's top-right corner opens the sleep editor directly
-        head.setPadding(dp(12), dp(10), dp(40), dp(10))
-        val headWrap = FrameLayout(ctx)
-        headWrap.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val sleepGear = tinyGear("Sleep schedule") { openPage("sleep") }
-        InfoMode.mark(sleepGear, "sleep_card_gear")
-        headWrap.addView(sleepGear, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END)
-            .apply { setMargins(0, dp(4), dp(4), 0) })
-        b.addView(headWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        b.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
 
         if (prefs.quickAction("reply")) {
@@ -768,20 +764,17 @@ class FloatingBubble(private val svc: WaListenerService) {
                 .apply { setMargins(0, 0, dp(4), 0) }
             InfoMode.mark(reply, "reply")
             replyRow.addView(reply)
-            val smGear = tinyGear("Send mode") { sendModeOpen = !sendModeOpen; renderBody() }
-            InfoMode.mark(smGear, "send_mode")
-            replyRow.addView(smGear)
             b.addView(replyRow)
             if (!chatOpen) b.addView(text("Open a chat to use this", size() - 2f, MUTED, false)
                 .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
-            if (sendModeOpen) b.addView(sendModePicker())
         }
-        if (prefs.quickAction("course")) b.addView(withTinyGear(
-            pill("🔗  Send course link", false) { if (open != null) screenReply(courseOnly = true) }.also {
-                val on = open != null
-                it.isEnabled = on; it.isClickable = on; it.alpha = if (on) 1f else 0.4f
-                InfoMode.mark(it, "course")
-            }, "Send mode", gearHelp = "send_mode") { sendModeOpen = !sendModeOpen; renderBody() })
+        if (prefs.quickAction("course")) {
+            val course = pill("🔗  Send course link", false) { if (open != null) screenReply(courseOnly = true) }
+            val on = open != null
+            course.isEnabled = on; course.isClickable = on; course.alpha = if (on) 1f else 0.4f
+            InfoMode.mark(course, "course")
+            b.addView(course)
+        }
         if (prefs.quickAction("pause")) {
             val mins = PauseLen.minutesNow(prefs)
             val pauseBtn = pill("⏸  " + PauseLen.buttonLabel(prefs), false) {
@@ -791,8 +784,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                     renderBody()
                 }
             InfoMode.mark(pauseBtn, "pause")
-            b.addView(withTinyGear(pauseBtn, "Pause length", gearHelp = "pause_gear") { pauseGearOpen = !pauseGearOpen; renderBody() })
-            if (pauseGearOpen) b.addView(pausePicker())
+            b.addView(pauseBtn)
         }
         if (SleepSchedule.overrideActive(prefs)) {
             val wake = pill("☀  Wake now", false) {
@@ -831,10 +823,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                 startGroupCheck()
             }
         InfoMode.mark(groupBtn, "group_check")
-        b.addView(withTinyGear(groupBtn, "Group check options", gearHelp = "group_gear") {
-            groupGearOpen = !groupGearOpen; setPanelFocusable(groupGearOpen); renderBody()
-        })
-        if (groupGearOpen) b.addView(groupPicker())
+        b.addView(groupBtn)
         groupProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         if (groupCheck?.running == true) b.addView(pill("■  Stop", false) { groupCheck?.requestStop(); groupProgress = "Stopping…" ; renderBody() })
         groupReport?.let { rep ->
@@ -851,7 +840,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                 setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
             }
             InfoMode.mark(sw, "auto_reply")
-            box.addView(withTinyGear(sw, "Auto-reply options", gearHelp = "auto_reply_gear") { SettingsActivity.open(svc, "chats") })
+            box.addView(sw)
             b.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(0, dp(8), 0, 0) })
         }
@@ -1192,121 +1181,407 @@ class FloatingBubble(private val svc: WaListenerService) {
     }
 
     // [P013] Gear: everything that used to be on the panel, plus quick-action settings
-    private fun renderGear(b: LinearLayout) {
-        b.addView(pill("‹  Back to tabs", false) { gearOpen = false; rebuildPanel() })
-        val sizeCard = card()
-        sizeCard.addView(section("Text size", GREEN_DARK))
-        sizeCard.addView(text("Makes the text in this panel larger or smaller. Tick Save size to keep it after a restart.",
-            size() - 2f, MUTED, false))
-        val sizeRow = LinearLayout(ctx).apply {
+    // A019: open the one main gear sheet, optionally scrolled to a section or with search focused
+    fun openGear(section: String? = null, focusSearch: Boolean = false) {
+        closeSheet()
+        page = null
+        gearOpen = true
+        val search = focusSearch || section == "search"
+        gearFocus = if (search) "search" else section
+        if (section != null && section != "search") gearCollapsed.remove(section)
+        setPanelFocusable(search || section == "sleep" || section == "group")
+        if (panelView == null) {
+            if (bubbleView != null) openPanel() else { showBubble(); openPanel() }
+        } else {
+            renderBody()
+        }
+    }
+
+    private fun scrollPanelTo(v: View) {
+        var p: Any? = v.parent
+        while (p != null && p !is ScrollView) p = (p as? View)?.parent
+        val sc = p as? ScrollView ?: return
+        sc.post {
+            val a = IntArray(2); val b = IntArray(2)
+            v.getLocationOnScreen(a)
+            sc.getLocationOnScreen(b)
+            sc.smoothScrollTo(0, (sc.scrollY + a[1] - b[1] - dp(8)).coerceAtLeast(0))
+        }
+    }
+
+    // One clearly divided, optionally collapsible section in the main gear
+    private fun addGearSection(
+        parent: LinearLayout, id: String, icon: String, title: String, help: String, keywords: String,
+        query: String, fill: (LinearLayout) -> Unit
+    ): LinearLayout? {
+        val box = card()
+        box.tag = "gear_$id"
+        val head = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
         }
-        val sizeLabel = text("Text size", size() - 1f, MUTED, false)
-        InfoMode.mark(sizeLabel, "text_size")
-        sizeRow.addView(sizeLabel)
-        val smaller = iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) }
-        val bigger = iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) }
-        InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
-        sizeRow.addView(smaller)
-        sizeRow.addView(text(size().toInt().toString(), size(), INK, true))
-        sizeRow.addView(bigger)
-        sizeCard.addView(sizeRow)
-        val saveSize = CheckBox(ctx).apply {
-            text = "Save size"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
-            isChecked = prefs.savePanelSize
-            setOnCheckedChangeListener { _, on -> prefs.savePanelSize = on; if (on) prefs.panelTextSize = size() }
+        head.addView(text(icon, size() + 2f, GREEN, true).apply { setPadding(0, 0, dp(8), 0) })
+        head.addView(text(title, size() + 1f, GREEN, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val collapsed = id in gearCollapsed && query.isBlank()
+        val chev = text(if (collapsed) "▸" else "▾", size(), GREEN_DARK, true)
+        head.addView(chev)
+        InfoMode.mark(head, help)
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fill(body)
+        head.setOnClickListener {
+            if (gearQuery.isNotBlank()) return@setOnClickListener
+            if (id in gearCollapsed) gearCollapsed.remove(id) else gearCollapsed.add(id)
+            renderBody()
         }
-        InfoMode.mark(saveSize, "save_size")
-        sizeCard.addView(saveSize)
-        sizeCard.addView(pill("Reset size to 16", false) {
-            sessionSize = 16f
-            if (prefs.savePanelSize) prefs.panelTextSize = 16f
-            rebuildPanel()
-        }.also { InfoMode.mark(it, "text_size_gear") })
-        b.addView(sizeCard)
-        val upd = card()
-        upd.addView(section("App updates", GREEN_DARK))
-        upd.addView(text("Installed: SINNO MESSENGER " + Updater.installedVersion(svc), size() - 1f, INK, false))
-        updateStatus?.let { msg ->
-            upd.addView(text(msg, size() - 1f, if (msg.startsWith("Could not")) RED else MUTED, false)
-                .apply { setPadding(0, dp(4), 0, 0) })
+        box.addView(head)
+        box.addView(View(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+                .apply { setMargins(0, 0, 0, dp(10)) }
+            setBackgroundColor(0x33128C7E)
+        })
+        box.addView(body)
+        if (collapsed) body.visibility = View.GONE
+        parent.addView(box)
+        return box
+    }
+
+    // [P013] The one settings sheet: every option the small gears used to open, in clear sections
+    private fun renderGear(b: LinearLayout) {
+        b.addView(pill("‹  Back to tabs", false) { gearOpen = false; gearFocus = null; rebuildPanel() })
+        val empty = text("No settings match. Clear the search (✕) or try another word.",
+            size() - 1f, MUTED, true).apply {
+            setPadding(0, dp(16), 0, dp(12))
+            visibility = View.GONE
         }
-        updateModeRows(upd)
-        upd.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
-        b.addView(upd)
-        b.addView(replyDelayCard())
-        val fl = card()
-        fl.addView(section("Floating icon", GREEN_DARK))
-        fl.addView(text("Show on all apps (default), or only while WhatsApp is open.", size() - 2f, MUTED, false))
-        listOf("all" to "Show on all apps", "whatsapp" to "WhatsApp only").forEach { (id, label) ->
-            val on = prefs.bubbleMode == id
-            fl.addView(pill((if (on) "●  " else "○  ") + label, on) {
-                prefs.bubbleMode = id
-                renderBody()
-            })
-        }
-        val over = canOverlay(svc)
-        fl.addView(text((if (over) "✔" else "✖") + " Display over other apps", size() - 1f, if (over) GREEN else RED, true)
-            .apply { setPadding(0, dp(6), 0, 0) })
-        if (!over) {
-            fl.addView(text("This permission is needed to show the icon over other apps. Nothing is drawn until you allow it.", size() - 2f, RED, false))
-            fl.addView(pill("Allow display over other apps", true) { openOverlaySettings() })
-        }
-        if (prefs.bubbleMode == "whatsapp") {
-            val usage = hasUsageAccess(svc)
-            fl.addView(text((if (usage) "✔" else "✖") + " Usage access (to know when WhatsApp is open)", size() - 1f, if (usage) GREEN else RED, true)
-                .apply { setPadding(0, dp(6), 0, 0) })
-            if (!usage) fl.addView(pill("Allow usage access", true) { openUsageSettings() })
-        }
-        fl.addView(Switch(ctx).apply {
-            text = "Also on lock screen"
-            isChecked = prefs.bubbleLockScreen
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
-            setOnCheckedChangeListener { _, on ->
-                prefs.bubbleLockScreen = on
-                if (on && !LockNotify.canNotify(svc)) {
-                    toast("Allow notifications so the lock-screen controls can appear")
-                    LockNotify.openNotificationSettings(svc)
-                }
-                LockNotify.sync(svc)
-                renderBody()
+        InfoMode.mark(empty, "search_empty")
+
+        val searchRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE); cornerRadius = dp(12).toFloat(); setStroke(dp(1), 0x55128C7E)
             }
-        })
-        fl.addView(text("Android will not draw the floating icon over the lock screen. When this is on, a notification on the lock screen opens a SINNO panel there (status, pause, sleep, auto-reply). Anyone holding the phone could pause or wake the AI. Customer messages are never shown on the lock screen.",
-            size() - 2f, MUTED, false))
-        if (prefs.bubbleLockScreen && !LockNotify.canNotify(svc)) {
-            fl.addView(text("✖ Notifications are off — the lock-screen controls cannot appear.", size() - 1f, RED, true))
-            fl.addView(pill("Allow notifications", true) { LockNotify.openNotificationSettings(svc) })
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(0, dp(8), 0, dp(8)) }
         }
-        b.addView(fl)
-        val qs = card()
-        qs.addView(section("Quick actions settings", GREEN_DARK))
-        qs.addView(Switch(ctx).apply {
-            text = "Automatic send (tap WhatsApp's Send after writing)"
-            isChecked = prefs.autoSendScreen
+        val input = EditText(ctx).apply {
+            hint = "Search settings"
+            setText(gearQuery)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
-            setOnCheckedChangeListener { _, on -> prefs.autoSendScreen = on; if (body != null && !gearOpen) renderBody() }
-        })
-        qs.addView(text("Show these quick actions:", size() - 1f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
-        listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link", "pause" to "Pause AI for this chat",
-            "officer" to "Send to Officer list", "toggle" to "Auto-reply ON/OFF").forEach { (id, label) ->
-            qs.addView(CheckBox(ctx).apply {
-                text = label
+            setBackgroundColor(Color.TRANSPARENT)
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            tag = "sinno_gear_search"
+        }
+        val clear = text("✕", size() + 1f, GREEN_DARK, true).apply {
+            setPadding(dp(10), dp(4), dp(4), dp(4))
+            contentDescription = "Clear search"
+            visibility = if (gearQuery.isBlank()) View.GONE else View.VISIBLE
+        }
+        InfoMode.mark(input, "settings_search")
+        InfoMode.mark(clear, "search_clear")
+        searchRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        searchRow.addView(clear)
+        b.addView(searchRow)
+        b.addView(empty)
+
+        val sections = mutableListOf<View>()
+        val q = gearQuery
+        fun add(id: String, icon: String, title: String, help: String, keys: String, fill: (LinearLayout) -> Unit) {
+            addGearSection(b, id, icon, title, help, keys, q, fill)?.let { sections.add(it) }
+        }
+
+        add("send", "🤖", "Auto-reply / Send mode", "send_mode",
+            "auto-reply auto reply send mode automatic manual draft course link after replying") { body ->
+            body.addView(Switch(ctx).apply {
+                text = "Auto-reply"
+                isChecked = prefs.enabled
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
-                isChecked = prefs.quickAction(id)
-                setOnCheckedChangeListener { _, on -> prefs.setQuickAction(id, on) }
+                typeface = Typeface.DEFAULT_BOLD
+                setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
+            })
+            if (prefs.coexistActive) body.addView(text("Backup mode: Cloud API bot is active", size() - 2f, RED, false))
+            val chips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+            listOf("openai" to "ChatGPT", "claude" to "Claude", "gemini" to "Gemini").forEach { (id, label) ->
+                chips.addView(chip(label, prefs.provider == id) {
+                    prefs.provider = id
+                    if (prefs.apiKey(id).isBlank()) toast("No API key for $label – add it in Settings")
+                    renderBody()
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }
+            body.addView(chips)
+            body.addView(pill("Which chats to answer (Settings)", false) {
+                openApp { SettingsActivity.open(svc, "chats") }
+            })
+            body.addView(sendModePicker())
+        }
+
+        add("timing", "⏱", "Reply & timing", "reply_delay",
+            "reply delay timing wait shortest longest pause") { body ->
+            body.addView(replyDelayCard())
+            body.addView(pausePicker())
+        }
+
+        add("sleep", "😴", "Sleep & quiet hours", "settings_sleep",
+            "sleep sleeping night schedule bedtime wake quiet hours mute dnd time format") { body ->
+            body.addView(sleepPicker())
+            val fmt = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            fmt.addView(text("Time format", size(), GREEN_DARK, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+            InfoMode.mark(fmt, "time_format")
+            val is24 = SleepSchedule.use24h(prefs)
+            fmt.addView(radioCard("12-hour (6:29 AM)", "Shows AM / PM", !is24, "time_format") {
+                prefs.timeFormat = "12h"; renderBody()
+            })
+            fmt.addView(radioCard("24-hour (06:29)", "Shows 00:00 – 23:59", is24, "time_format") {
+                prefs.timeFormat = "24h"; renderBody()
+            })
+            body.addView(fmt)
+            body.addView(text("Quiet hours", size(), GREEN_DARK, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+            body.addView(text("Older setting: no automatic replies between these hours (hour of the clock only).",
+                size() - 2f, MUTED, false))
+            body.addView(Switch(ctx).apply {
+                text = "Quiet hours on"
+                isChecked = prefs.quietOn
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+                setOnCheckedChangeListener { _, on -> prefs.quietOn = on }
+            })
+            val qrow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            val qs = EditText(ctx).apply {
+                hint = "Start (0–23)"; setText(prefs.quietStart.toString())
+                inputType = InputType.TYPE_CLASS_NUMBER; setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            }
+            val qe = EditText(ctx).apply {
+                hint = "End (0–23)"; setText(prefs.quietEnd.toString())
+                inputType = InputType.TYPE_CLASS_NUMBER; setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            }
+            qrow.addView(qs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) })
+            qrow.addView(qe, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            body.addView(qrow)
+            body.addView(pill("Save quiet hours", false) {
+                prefs.quietStart = qs.text.toString().toIntOrNull()?.coerceIn(0, 23) ?: 22
+                prefs.quietEnd = qe.text.toString().toIntOrNull()?.coerceIn(0, 23) ?: 7
+                toast(if (prefs.quietOn) "Quiet hours %02d:00–%02d:00".format(prefs.quietStart, prefs.quietEnd) else "Quiet hours off")
+            })
+            if (SleepSchedule.overrideActive(prefs)) {
+                val wake = pill("☀  Wake now", false) {
+                    prefs.sleepOverrideUntil = 0L
+                    toast("Woken – the one-off sleep is cleared")
+                    renderBody()
+                }
+                InfoMode.mark(wake, "wake_now")
+                body.addView(wake)
+            } else {
+                body.addView(sleepNowPicker())
+            }
+        }
+
+        add("group", "👥", "Group check", "group_gear",
+            "group check whatsapp group invite joined add to groups default group") { body ->
+            body.addView(groupPicker())
+        }
+
+        add("lists", "📑", "Tabs & lists", "tab_gear",
+            "tabs lists waiting officer confirm clear answered quick actions") { body ->
+            body.addView(text("Show these quick actions:", size() - 1f, MUTED, false))
+            listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link",
+                "pause" to "Pause AI for this chat", "officer" to "Send to Officer list",
+                "toggle" to "Auto-reply ON/OFF").forEach { (id, label) ->
+                body.addView(CheckBox(ctx).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
+                    isChecked = prefs.quickAction(id)
+                    setOnCheckedChangeListener { _, on -> prefs.setQuickAction(id, on) }
+                })
+            }
+            body.addView(listOptionsCard())
+        }
+
+        add("display", "Aa", "Text size & display", "text_size",
+            "text size font display zoom save size floating icon overlay bubble lock screen") { body ->
+            body.addView(text("Makes the text in this panel larger or smaller. Tick Save size to keep it after a restart.",
+                size() - 2f, MUTED, false))
+            val sizeRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val sizeLabel = text("Text size", size() - 1f, MUTED, false)
+            InfoMode.mark(sizeLabel, "text_size")
+            sizeRow.addView(sizeLabel)
+            val smaller = iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) }
+            val bigger = iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) }
+            InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
+            sizeRow.addView(smaller)
+            sizeRow.addView(text(size().toInt().toString(), size(), INK, true))
+            sizeRow.addView(bigger)
+            body.addView(sizeRow)
+            val saveSize = CheckBox(ctx).apply {
+                text = "Save size"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+                isChecked = prefs.savePanelSize
+                setOnCheckedChangeListener { _, on -> prefs.savePanelSize = on; if (on) prefs.panelTextSize = size() }
+            }
+            InfoMode.mark(saveSize, "save_size")
+            body.addView(saveSize)
+            body.addView(pill("Reset size to 16", false) {
+                sessionSize = 16f
+                if (prefs.savePanelSize) prefs.panelTextSize = 16f
+                rebuildPanel()
+            }.also { InfoMode.mark(it, "text_size_gear") })
+            body.addView(text("Floating icon", size(), GREEN_DARK, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+            body.addView(text("Show on all apps (default), or only while WhatsApp is open.", size() - 2f, MUTED, false))
+            listOf("all" to "Show on all apps", "whatsapp" to "WhatsApp only").forEach { (id, label) ->
+                val on = prefs.bubbleMode == id
+                body.addView(pill((if (on) "●  " else "○  ") + label, on) {
+                    prefs.bubbleMode = id
+                    renderBody()
+                })
+            }
+            val over = canOverlay(svc)
+            body.addView(text((if (over) "✔" else "✖") + " Display over other apps", size() - 1f, if (over) GREEN else RED, true)
+                .apply { setPadding(0, dp(6), 0, 0) })
+            if (!over) {
+                body.addView(text("This permission is needed to show the icon over other apps.", size() - 2f, RED, false))
+                body.addView(pill("Allow display over other apps", true) { openOverlaySettings() })
+            }
+            if (prefs.bubbleMode == "whatsapp") {
+                val usage = hasUsageAccess(svc)
+                body.addView(text((if (usage) "✔" else "✖") + " Usage access (to know when WhatsApp is open)", size() - 1f, if (usage) GREEN else RED, true)
+                    .apply { setPadding(0, dp(6), 0, 0) })
+                if (!usage) body.addView(pill("Allow usage access", true) { openUsageSettings() })
+            }
+            body.addView(Switch(ctx).apply {
+                text = "Also on lock screen"
+                isChecked = prefs.bubbleLockScreen
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+                setOnCheckedChangeListener { _, on ->
+                    prefs.bubbleLockScreen = on
+                    if (on && !LockNotify.canNotify(svc)) {
+                        toast("Allow notifications so the lock-screen controls can appear")
+                        LockNotify.openNotificationSettings(svc)
+                    }
+                    LockNotify.sync(svc)
+                    renderBody()
+                }
+            })
+            body.addView(text("Android will not draw the floating icon over the lock screen. When this is on, a notification on the lock screen opens a SINNO panel there. Customer messages are never shown on the lock screen.",
+                size() - 2f, MUTED, false))
+            if (prefs.bubbleLockScreen && !LockNotify.canNotify(svc)) {
+                body.addView(text("✖ Notifications are off — the lock-screen controls cannot appear.", size() - 1f, RED, true))
+                body.addView(pill("Allow notifications", true) { LockNotify.openNotificationSettings(svc) })
+            }
+            val a11yOn = WaAccessibilityService.instance != null
+            body.addView(text((if (a11yOn) "✔" else "✖") + " SINNO accessibility (reply to open chat)", size() - 1f,
+                if (a11yOn) GREEN else RED, true).apply { setPadding(0, dp(6), 0, 0) })
+            if (!a11yOn) body.addView(pill("Turn on accessibility", true) {
+                svc.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             })
         }
-        val on = WaAccessibilityService.instance != null
-        qs.addView(text((if (on) "✔" else "✖") + " SINNO accessibility (reply to open chat)", size() - 1f,
-            if (on) GREEN else RED, true).apply { setPadding(0, dp(6), 0, 0) })
-        if (!on) qs.addView(pill("Turn on accessibility", true) {
-            svc.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+        add("profile", "👤", "Profile", "profile_setup",
+            "profile pin lock backup restore export signature photo") { body ->
+            body.addView(text(Profile.summary(prefs), size() - 1f, MUTED, false))
+            body.addView(pill("Open profile, PIN lock and backup", false) {
+                openApp { ProfileActivity.open(svc) }
+            })
+        }
+
+        add("updates", "⬆", "Updates", "update_mode",
+            "update version automatic manual check for update") { body ->
+            body.addView(text("Installed: SINNO MESSENGER " + Updater.installedVersion(svc), size() - 1f, INK, false))
+            updateStatus?.let { msg ->
+                body.addView(text(msg, size() - 1f, if (msg.startsWith("Could not")) RED else MUTED, false)
+                    .apply { setPadding(0, dp(4), 0, 0) })
+            }
+            updateModeRows(body)
+            body.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
+        }
+
+        add("shortcuts", "💬", "Latest chat", "tab_quick",
+            "draft latest chat pause copy") { body ->
+            val last = svc.lastChat()
+            body.addView(text("Latest chat" + (last?.let { ": ${it.second}" } ?: ""), size(), GREEN_DARK, true))
+            if (last == null) {
+                body.addView(text("No messages yet since the app started.", size() - 1f, MUTED, false))
+            } else {
+                val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                btns.addView(pill(if (draftBusy) "Writing…" else "✍ Draft reply", true) { draft(last.first, last.second) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) })
+                btns.addView(pill("⏸ " + PauseLen.buttonLabel(prefs), false) {
+                    val m = PauseLen.minutesNow(prefs)
+                    svc.pauseChat(last.first, m); toast("AI paused ${PauseLen.label(prefs.pauseChatMinutes)} for ${last.second}")
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                body.addView(btns)
+                draftText?.let { d ->
+                    body.addView(text(d, size(), INK, false).apply {
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        background = GradientDrawable().apply { setColor(GREEN_LIGHT); cornerRadius = dp(10).toFloat() }
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { setMargins(0, dp(8), 0, 0) })
+                    val r2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+                    r2.addView(pill("📋 Copy", true) {
+                        val cm = svc.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("reply", d)); toast("Copied – paste it in the chat")
+                        minimize()
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) })
+                    r2.addView(pill("Clear", false) { draftText = null; renderBody() },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    body.addView(r2)
+                }
+            }
+        }
+
+        add("info", "ℹ", "Info", "info",
+            "info help about info mode") { body ->
+            body.addView(text("Info mode: the i in the title bar turns this on. Then tap any control to read what it does. Nothing is changed until you leave Info mode.",
+                size() - 1f, MUTED, false))
+            body.addView(pill(if (InfoMode.on) "Leave Info mode" else "Turn on Info mode", false) {
+                if (InfoMode.on) InfoMode.exit() else InfoMode.enter()
+                renderBody()
+            })
+            body.addView(pill("About", false) { openPage("about") })
+            body.addView(pill("Open SINNO MESSENGER", false) {
+                svc.startActivity(Intent(svc, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+        }
+
+        empty.visibility = if (sections.isEmpty() && q.isNotBlank()) View.VISIBLE else View.GONE
+
+        fun applyFilter(query: String) {
+            gearQuery = query
+            clear.visibility = if (query.isBlank()) View.GONE else View.VISIBLE
+            var any = false
+            for (s in sections) {
+                val hay = SettingsQuery.haystack(s)
+                val ok = SettingsQuery.matches(query, hay)
+                s.visibility = if (ok) View.VISIBLE else View.GONE
+                if (ok) {
+                    any = true
+                    // keep headers visible: the section header is inside the card; show the whole card
+                    if (query.isNotBlank()) {
+                        val body = (s as LinearLayout).getChildAt(2)
+                        body?.visibility = View.VISIBLE
+                    }
+                }
+            }
+            empty.visibility = if (!any && query.isNotBlank()) View.VISIBLE else View.GONE
+        }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { applyFilter(s?.toString() ?: "") }
         })
-        b.addView(qs)
-        renderOld(b)
+        clear.setOnClickListener { input.setText(""); input.requestFocus() }
+        applyFilter(q)
+
+        if (gearFocus == "search") {
+            input.requestFocus()
+            setPanelFocusable(true)
+        } else if (gearFocus != null) {
+            sections.find { it.tag == "gear_${gearFocus}" }?.let { scrollPanelTo(it) }
+        }
     }
 
     // [P013b] Same check as Settings: Updater.fetchLatest(). If nothing is newer, say so here.
@@ -1576,12 +1851,12 @@ class FloatingBubble(private val svc: WaListenerService) {
 
     private fun card() = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), dp(10), dp(12), dp(10))
+        setPadding(dp(12), dp(12), dp(12), dp(12))
         background = GradientDrawable().apply {
-            setColor(0xFFF7F9FA.toInt()); cornerRadius = dp(14).toFloat(); setStroke(dp(1), 0x14000000)
+            setColor(0xFFF7F9FA.toInt()); cornerRadius = dp(14).toFloat(); setStroke(dp(1), 0x33128C7E)
         }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { setMargins(0, 0, 0, dp(10)) }
+            .apply { setMargins(0, dp(4), 0, dp(16)) }
     }
 
     private fun section(s: String, color: Int) = text(s, size() + 0.5f, color, true).apply { setPadding(0, 0, 0, dp(4)) }
@@ -1724,10 +1999,8 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
         if (prefs.groupInviteOnFail && !prefs.groupCheckOnly && prefs.groupInviteLink.isBlank()) {
-            groupGearOpen = true
-            setPanelFocusable(true)
             toast("Set the invite link (or turn off send-invite-on-fail)")
-            renderBody()
+            openGear("group")
             return
         }
         groupReport = null
@@ -1949,9 +2222,12 @@ class FloatingBubble(private val svc: WaListenerService) {
         val times = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         times.addView(startBtn)
         times.addView(endBtn)
-        box.addView(withTinyGear(times, "Time format", gearHelp = "time_format") {
+        box.addView(times)
+        val fmtBtn = pill("12 / 24-hour time format", false) {
             SleepSchedule.showFormatChooser(ctx, prefs, overlay = true) { renderBody() }
-        })
+        }
+        InfoMode.mark(fmtBtn, "time_format")
+        box.addView(fmtBtn)
         box.addView(pill("Save", true) {
             SleepSchedule.confirmLongWindow(ctx, prefs, startAt, endAt, overlay = true) {
                 prefs.sleepEnabled = on.isChecked
@@ -2091,20 +2367,15 @@ class FloatingBubble(private val svc: WaListenerService) {
             box.addView(menuItem("🔒  Locked – unlock with PIN", "drawer_unlock") { openApp { ProfileActivity.open(svc) } })
             return@openSheet
         }
+        box.addView(menuItem("🔎  Search settings", "settings_search") { openGear("search", focusSearch = true) })
         box.addView(menuItem("⚡  Quick actions", "drawer_quick") { goTab("quick") })
         box.addView(menuItem("🧑‍💼  Officer list", "drawer_officer") { goTab("officer") })
         box.addView(menuItem("⏳  Waiting", "drawer_waiting") { goTab("waiting") })
-        box.addView(menuItem("😴  Sleep schedule", "drawer_sleep") { openPage("sleep") })
-        box.addView(menuItem("👥  Group check", "drawer_group") {
-            goTab("quick"); groupGearOpen = true; setPanelFocusable(true); renderBody()
-        })
-        box.addView(menuItem("🤖  Auto-reply / Send mode", "drawer_send") {
-            goTab("quick"); sendModeOpen = true; renderBody()
-        })
+        box.addView(menuItem("😴  Sleep schedule", "drawer_sleep") { openGear("sleep") })
+        box.addView(menuItem("👥  Group check", "drawer_group") { openGear("group") })
+        box.addView(menuItem("🤖  Auto-reply / Send mode", "drawer_send") { openGear("send") })
         box.addView(menuItem("📚  Knowledge / AI", "drawer_knowledge") { openApp { SettingsActivity.open(svc, "knowledge") } })
-        box.addView(menuItem("⬆  Updates", "drawer_updates") {
-            page = null; gearOpen = true; setPanelFocusable(false); rebuildPanel()
-        })
+        box.addView(menuItem("⬆  Updates", "drawer_updates") { openGear("updates") })
         box.addView(menuItem("⚙  Settings", "drawer_settings") { openApp { SettingsActivity.open(svc) } })
         box.addView(menuItem("ℹ  Help / Info", "drawer_help", sub = "Turns on Info mode: tap any control to read what it does") {
             InfoMode.enter()

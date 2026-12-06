@@ -509,6 +509,14 @@ class WaListenerService : NotificationListenerService() {
     // [P019] For the floating icon: the chat that last received a message (key, name)
     fun lastChat(): Pair<String, String>? = lastChatKey?.let { Pair(it, chatNames[it] ?: it.substringAfter("|")) }
 
+    // A019: open the floating panel's main gear, optionally at a section or with search focused
+    fun openGear(section: String, focusSearch: Boolean = false) {
+        main.post {
+            if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
+            bubble?.openGear(section, focusSearch)
+        }
+    }
+
     fun pkgOf(chatKey: String): String = chatPkg[chatKey] ?: WAB
 
     // [P020] Pause the AI for one chat (floating icon button)
