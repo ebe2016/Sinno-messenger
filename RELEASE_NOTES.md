@@ -1,3 +1,13 @@
+A042 – Settings: a slimmer top bar, and your own order for the sections.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+New top bar. The two large boxes and the checkbox above the Settings sections are replaced by one slim row of small buttons: "▤ Steps ▾" (how Settings is shown: List, Cards or Steps), "⇅ Default order ▾" (sorting) and "☐ To do" (tap to show only sections not yet marked ✔ Done; it turns green while on). Under it a thin progress bar fills as you mark sections ✔ Done, with "1 of 16 done" next to it.
+
+Your own order. Tap the sort button and choose "Reorder sections…". A list of all sections on that screen opens: drag ⠿ or use ▲ ▼ to move a section (for example make App updates number 1), then tap Save. Sort switches to "My order" and the numbers follow your order. Reset brings back the default order. Each Settings screen (App settings, Profile, tab settings) keeps its own order. "To do first" is the new name for "Unattended first".
+
+Package id and signing key are unchanged, so this installs over A041. The release file is SINNOGRAM_A042.apk (exactly one APK).
+
 A041 – Group 2 check now runs right after a reply, even in quiet hours; SINNO quotes the message it answers; buttons reopen your last WhatsApp chat.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

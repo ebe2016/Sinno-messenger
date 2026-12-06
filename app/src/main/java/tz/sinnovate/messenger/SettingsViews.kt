@@ -17,6 +17,9 @@
  *               Prefs. Search keeps working in every view: while searching, all matching sections
  *               are shown (opened), whatever the view and the "only unattended" switch.
  *               A035: ✔ Done runs every unsaved Save in a section (AI setup has two).
+ *               A042: one slim toolbar (View ▾ · Sort ▾ · To do toggle) with a progress bar, and
+ *               Sort → "My order" with a Reorder screen (⠿ drag or ▲ ▼, Reset, Save) so any
+ *               section can be moved, e.g. App updates to number 1.
  */
 package tz.sinnovate.messenger
 
@@ -44,7 +47,8 @@ class SettingsViews(
         const val CARDS = "cards"
         const val STEPS = "steps"
         val VIEWS = listOf(LIST to "List (all settings)", CARDS to "Cards (one at a time)", STEPS to "Steps (open one by one)")
-        val SORTS = listOf("default" to "Default order", "unattended" to "Unattended first")
+        val SORTS = listOf("default" to "Default order", "unattended" to "To do first", "mine" to "My order")
+        const val REORDER = "reorder"
         const val DONE = "done"
         const val NOT_NOW = "notnow"
 
@@ -53,8 +57,18 @@ class SettingsViews(
         @Volatile var stepKey: String? = null
 
         // Pure (mirrored in tools/test_settings_views.py)
-        fun order(keys: List<String>, state: (String) -> String, sort: String): List<String> =
-            if (sort == "unattended") keys.filter { state(it) != DONE } + keys.filter { state(it) == DONE } else keys
+        fun order(keys: List<String>, state: (String) -> String, sort: String, mine: List<String> = emptyList()): List<String> =
+            when (sort) {
+                "unattended" -> keys.filter { state(it) != DONE } + keys.filter { state(it) == DONE }
+                // A042: saved order first (only keys on this screen), the rest in default order
+                "mine" -> mine.filter { it in keys }.distinct() + keys.filter { it !in mine }
+                else -> keys
+            }
+
+        fun savedOrder(raw: String): List<String> = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+        // Saving this screen's order keeps the order of sections that live on other screens
+        fun mergeOrder(screen: List<String>, old: List<String>): List<String> = screen + old.filter { it !in screen }
 
         fun badge(state: String): String = when (state) {
             DONE -> "✔ Done"
@@ -80,51 +94,198 @@ class SettingsViews(
     private var peek: View? = null
     private var allDone: TextView? = null
     private var counter: TextView? = null
+    private var progFill: View? = null
+    private var progRest: View? = null
     private var query = ""
     private var pool: List<Section> = emptyList()
     private var animating = false
 
     private fun dp(v: Int) = UiKit.dp(act, v)
 
-    // ---- the View / Sort bar (shown above the scrolling settings, next to search) ----
+    // ---- A042: one slim toolbar: [▤ View ▾] [⇅ Sort ▾] [☐ To do], then a progress bar ----
     fun bar(): View {
         val box = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(2), dp(16), dp(4))
+            setPadding(dp(16), dp(6), dp(16), dp(6))
             tag = "sinno_view_bar"
         }
         val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val viewDd = UiKit.dropdown(act, VIEWS, mode) { id ->
-            prefs.settingsView = id
-            rebuild()
+        val viewShort = mapOf(LIST to "List", CARDS to "Cards", STEPS to "Steps")
+        val viewChip = chip("▤ " + (viewShort[mode] ?: "List") + " ▾", false)
+        viewChip.setOnClickListener {
+            menu(viewChip, VIEWS) { id -> prefs.settingsView = id; rebuild() }
         }
-        InfoMode.mark(viewDd, "settings_view")
-        val sortDd = UiKit.dropdown(act, SORTS, prefs.settingsSort) { id ->
-            prefs.settingsSort = id
-            rebuild()
-        }
-        InfoMode.mark(sortDd, "settings_sort")
-        row.addView(viewDd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(4), 0) })
-        row.addView(sortDd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, 0, 0) })
-        box.addView(row)
-        val line = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val only = CheckBox(act).apply {
-            text = "Show only unattended"
-            isChecked = prefs.settingsOnlyUnattended
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(act) * 0.9f)
-            setOnCheckedChangeListener { _, on ->
-                prefs.settingsOnlyUnattended = on
-                update(query)
+        InfoMode.mark(viewChip, "settings_view")
+        val sortNow = SORTS.firstOrNull { it.first == prefs.settingsSort }?.second ?: "Default order"
+        val sortChip = chip("⇅ $sortNow ▾", false)
+        sortChip.setOnClickListener {
+            menu(sortChip, SORTS + (REORDER to "Reorder sections…")) { id ->
+                if (id == REORDER) openReorder() else { prefs.settingsSort = id; rebuild() }
             }
         }
-        InfoMode.mark(only, "settings_only_unattended")
-        line.addView(only, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val cnt = UiKit.label(act, "", 0.85f, false, UiKit.MUTED)
+        InfoMode.mark(sortChip, "settings_sort")
+        val todoChip = chip(if (prefs.settingsOnlyUnattended) "☑ To do" else "☐ To do", prefs.settingsOnlyUnattended)
+        todoChip.contentDescription = "Show only unattended"
+        todoChip.setOnClickListener {
+            val on = !prefs.settingsOnlyUnattended
+            prefs.settingsOnlyUnattended = on
+            todoChip.text = if (on) "☑ To do" else "☐ To do"
+            styleChip(todoChip, on)
+            update(query)
+        }
+        InfoMode.mark(todoChip, "settings_only_unattended")
+        row.addView(viewChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) })
+        row.addView(sortChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply { setMargins(0, 0, dp(6), 0) })
+        row.addView(todoChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(row)
+
+        // Progress: thin bar + "1 of 16 done"
+        val line = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        val track = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x1F128C7E); cornerRadius = dp(3).toFloat()
+            }
+            clipToOutline = true
+        }
+        val fill = View(act).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(UiKit.GREEN); cornerRadius = dp(3).toFloat()
+            }
+        }
+        val rest = View(act)
+        track.addView(fill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0f))
+        track.addView(rest, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        progFill = fill; progRest = rest
+        line.addView(track, LinearLayout.LayoutParams(0, dp(6), 1f).apply { setMargins(0, 0, dp(10), 0) })
+        val cnt = UiKit.label(act, "", 0.8f, false, UiKit.MUTED)
         counter = cnt
         line.addView(cnt)
         box.addView(line)
         return box
     }
+
+    // Small rounded chip used by the toolbar
+    private fun chip(label: String, on: Boolean): TextView = TextView(act).apply {
+        text = label
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(act) * 0.85f)
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        isClickable = true
+        styleChip(this, on)
+    }
+
+    private fun styleChip(t: TextView, on: Boolean) {
+        t.setTextColor(if (on) android.graphics.Color.WHITE else UiKit.GREEN_DARK)
+        t.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(if (on) UiKit.GREEN else android.graphics.Color.WHITE)
+            setStroke(dp(1), UiKit.GREEN)
+            cornerRadius = dp(18).toFloat()
+        }
+    }
+
+    private fun menu(anchor: View, items: List<Pair<String, String>>, onPick: (String) -> Unit) {
+        val pm = android.widget.PopupMenu(act, anchor)
+        items.forEachIndexed { i, (_, label) -> pm.menu.add(0, i, i, label) }
+        pm.setOnMenuItemClickListener { mi -> items.getOrNull(mi.itemId)?.let { onPick(it.first) }; true }
+        pm.show()
+    }
+
+    // ---- A042: Reorder screen: ⠿ drag or ▲ ▼, Reset to default, Save ----
+    private fun openReorder() {
+        if (sections.isEmpty()) return
+        val defaultKeys = sections.map { it.key }.let { cur ->
+            // default order = how SettingsActivity built them, i.e. order() with "default"
+            cur.sortedBy { k -> defaultIndex[k] ?: Int.MAX_VALUE }
+        }
+        val titles = sections.associate { it.key to it.titleText }
+        val work = ArrayList(order(defaultKeys, { prefs.sectionAttended(it) }, "mine", savedOrder(prefs.settingsOrder)))
+        val list = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        val scroll = ScrollView(act).apply { addView(list) }
+
+        fun render() {
+            list.removeAllViews()
+            work.forEachIndexed { i, key ->
+                val row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(6), dp(4), dp(6), dp(4))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xFFF7F9FA.toInt()); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0x14000000)
+                    }
+                }
+                val handle = UiKit.label(act, "⠿", 1.3f, true, UiKit.MUTED).apply {
+                    setPadding(dp(6), dp(6), dp(10), dp(6)); contentDescription = "Drag to move"
+                }
+                row.addView(handle)
+                row.addView(UiKit.label(act, "${i + 1}. ${titles[key] ?: key}", 0.95f, true, UiKit.INK),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                fun arrow(sym: String, desc: String, enabled: Boolean, move: Int) = TextView(act).apply {
+                    text = sym; contentDescription = desc; gravity = Gravity.CENTER
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(act))
+                    setTextColor(if (enabled) UiKit.GREEN_DARK else 0x33000000)
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                    if (enabled) setOnClickListener {
+                        java.util.Collections.swap(work, i, i + move); render()
+                    }
+                }
+                row.addView(arrow("▲", "Move up", i > 0, -1))
+                row.addView(arrow("▼", "Move down", i < work.size - 1, 1))
+                // Drag the ⠿ handle: one row per row-height of movement
+                var startY = 0f; var at = i
+                handle.setOnTouchListener { v, ev ->
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); startY = ev.rawY; at = i; row.alpha = 0.6f; true }
+                        MotionEvent.ACTION_MOVE -> {
+                            val h = maxOf(row.height + dp(6), dp(40))
+                            val steps = ((ev.rawY - startY) / h).toInt()
+                            val target = (i + steps).coerceIn(0, work.size - 1)
+                            row.translationY = ev.rawY - startY
+                            at = target
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            row.alpha = 1f; row.translationY = 0f
+                            if (at != i) { val k = work.removeAt(i); work.add(at, k) }
+                            render(); true
+                        }
+                        else -> false
+                    }
+                }
+                list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(0, dp(3), 0, dp(3)) })
+            }
+        }
+        render()
+        val d = android.app.AlertDialog.Builder(act)
+            .setTitle("Reorder sections")
+            .setMessage("Drag ⠿ or use ▲ ▼. Number 1 shows first.")
+            .setView(scroll)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.settingsOrder = mergeOrder(work, savedOrder(prefs.settingsOrder)).joinToString(",")
+                prefs.settingsSort = "mine"
+                Toast.makeText(act, "Order saved", Toast.LENGTH_SHORT).show()
+                rebuild()
+            }
+            .setNeutralButton("Reset") { _, _ ->
+                prefs.settingsOrder = savedOrder(prefs.settingsOrder).filter { it !in defaultKeys }.joinToString(",")
+                prefs.settingsSort = "default"
+                Toast.makeText(act, "Default order restored", Toast.LENGTH_SHORT).show()
+                rebuild()
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        d.show()
+    }
+
+    // Default position of each section (as built), remembered before sorting
+    private val defaultIndex = HashMap<String, Int>()
 
     // ---- decorate the built cards ----
     fun attach(content: LinearLayout, empty: TextView) {
@@ -147,9 +308,12 @@ class SettingsViews(
             sections.add(s)
         }
         if (sections.isEmpty()) return
+        defaultIndex.clear()
+        sections.forEachIndexed { i, s -> defaultIndex[s.key] = i }
 
-        // Sort (stable): unattended first when chosen
-        val ordered = order(sections.map { it.key }, { prefs.sectionAttended(it) }, prefs.settingsSort)
+        // Sort (stable): unattended first, or your own order (A042)
+        val ordered = order(sections.map { it.key }, { prefs.sectionAttended(it) }, prefs.settingsSort,
+            savedOrder(prefs.settingsOrder))
             .mapNotNull { k -> sections.firstOrNull { it.key == k } }
         val first = sections.minOf { content.indexOfChild(it.card) }
         sections.forEach { content.removeView(it.card) }
@@ -385,6 +549,8 @@ class SettingsViews(
         allDone?.visibility = if (!searching && only && pool.isEmpty() && sections.isNotEmpty()) View.VISIBLE else View.GONE
         val doneN = sections.count { prefs.sectionAttended(it.key) == DONE }
         counter?.text = if (sections.isEmpty()) "" else "$doneN of ${sections.size} done"
+        (progFill?.layoutParams as? LinearLayout.LayoutParams)?.let { it.weight = doneN.toFloat(); progFill?.layoutParams = it }
+        (progRest?.layoutParams as? LinearLayout.LayoutParams)?.let { it.weight = (sections.size - doneN).toFloat().coerceAtLeast(0f); progRest?.layoutParams = it }
     }
 
     private fun placePeek(after: Section?) {

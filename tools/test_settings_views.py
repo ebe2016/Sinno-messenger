@@ -13,14 +13,24 @@ def ok(c, m):
     if not c: fail.append(m)
 
 # ---- mirror of SettingsViews.order / badge / position ----
-def order(keys, state, sort):
+def order(keys, state, sort, mine=()):
     if sort == "unattended":
         return [k for k in keys if state(k) != "done"] + [k for k in keys if state(k) == "done"]
+    if sort == "mine":  # A042: saved order first (only keys on this screen), the rest in default order
+        seen = []
+        for k in mine:
+            if k in keys and k not in seen: seen.append(k)
+        return seen + [k for k in keys if k not in mine]
     return list(keys)
 st = {"a": "done", "b": "", "c": "notnow", "d": "done", "e": ""}
 ok(order(list("abcde"), lambda k: st[k], "unattended") == list("bceAD".lower()), "unattended first, done last, stable")
 ok(order(list("abcde"), lambda k: st[k], "default") == list("abcde"), "default order unchanged")
-ok("fun order(keys: List<String>, state: (String) -> String, sort: String)" in SV, "order() in SettingsViews")
+ok("fun order(keys: List<String>, state: (String) -> String, sort: String, mine: List<String> = emptyList())" in SV, "order() in SettingsViews")
+# A042: My order
+ok(order(list("abcde"), lambda k: st[k], "mine", ["c", "x", "a"]) == list("cabde"), "my order: saved first, unknown skipped, rest default")
+ok(order(list("abc"), lambda k: st[k], "mine", []) == list("abc"), "my order with nothing saved = default")
+ok('"mine" to "My order"' in SV and "fun openReorder" in SV and '"settings_order"' in PR, "My order + Reorder screen + saved order")
+ok("fun mergeOrder" in SV, "saving keeps other screens' order")
 ok('if (total <= 0) "0 / 0" else "${index + 1} / $total"' in SV, "position label 3 / 27")
 ok('"✔ Done"' in SV and '"✖ Not now"' in SV and '"• To do"' in SV, "badges")
 

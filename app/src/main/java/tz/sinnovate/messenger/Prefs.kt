@@ -82,6 +82,10 @@ class Prefs(ctx: Context) {
     var settingsSort: String
         get() = str("settings_sort", "default")
         set(v) = put("settings_sort", v)
+    // A042: your own section order (comma-separated section keys) for Sort → My order
+    var settingsOrder: String
+        get() = str("settings_order", "")
+        set(v) = put("settings_order", v)
     var settingsOnlyUnattended: Boolean
         get() = bool("settings_only_unattended", false)
         set(v) = put("settings_only_unattended", v)
