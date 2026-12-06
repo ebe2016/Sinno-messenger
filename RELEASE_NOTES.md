@@ -1,3 +1,11 @@
+A039 – "SINNO, reply to this chat", "Reply now" and "Send course link" stay fully visible and tappable, even when no WhatsApp chat is open.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Those buttons used to fade to 40% and ignore taps when SINNO could not see an open WhatsApp chat (Accessibility off, not in a chat, or the chat not refreshed yet), which made them look faint and broken. They now stay at full strength. If you tap one and Accessibility is off, a pop-up asks you to "Turn on Accessibility for SINNOGRAM so SINNO can see the open chat", with a button that opens Accessibility settings. If Accessibility is on but no chat is open, SINNO reads the screen once more, then says "Open a WhatsApp chat first, then tap again". A small muted line under the row says "No WhatsApp chat open" when none is detected. While a reply is being written ("Writing…") the buttons stay readable (slightly dimmed, not faded out) and ignore a second tap. The green reply pills keep white text on the same green as the rest of the app.
+
+tools/test_quick_reply_buttons.py covers the three buttons, the Accessibility pop-up, the re-read and toast, the hint line, and that Writing… uses a readable dim instead of a 40% fade. A029–A038 behaviour is otherwise unchanged. Package id and signing key are unchanged, so this installs over A038. The release file is SINNOGRAM_A039.apk (exactly one APK).
+
 A038 – Instructions for the AI now save reliably, keep your unsaved edits, and use a new default that allows lists and short paragraphs.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

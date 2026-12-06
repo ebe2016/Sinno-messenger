@@ -451,13 +451,62 @@ class FloatingBubble(
         toast("Allow Display over other apps to show the SINNOGRAM icon — open SINNOGRAM and tap the button")
     }
 
-    // Enable/disable "SINNO, reply to this chat" as the user enters or leaves a chat
+    // Refresh "SINNO, reply to this chat" as the user enters or leaves a chat
     private fun refreshOpenChat() {
         if (panelView == null || gearOpen || page != null || prefs.locked) return
         val name = WaAccessibilityService.instance?.readOpenChat()?.name
         if (name == lastOpenChatName) return
         lastOpenChatName = name
         renderBody()
+    }
+
+    // A039: main quick-action pills stay fully opaque and tappable. While "Writing…" they
+    // stay readable (alpha 0.85, not 0.4) but do not take a second tap.
+    private fun styleQuickAction(v: View, busy: Boolean) {
+        v.isEnabled = !busy
+        v.isClickable = !busy
+        v.alpha = if (busy) 0.85f else 1f
+    }
+
+    // On tap: if Accessibility is off, offer its settings; otherwise read the open chat
+    // once more, then run the action or say "Open a WhatsApp chat first, then tap again".
+    private fun withOpenChat(then: () -> Unit) {
+        if (WaAccessibilityService.instance == null) {
+            promptAccessibility()
+            return
+        }
+        val first = WaAccessibilityService.instance?.readOpenChat()
+        if (first != null) {
+            lastOpenChatName = first.name
+            then()
+            return
+        }
+        val again = WaAccessibilityService.instance?.readOpenChat()
+        if (again != null) {
+            lastOpenChatName = again.name
+            then()
+        } else {
+            toast("Open a WhatsApp chat first, then tap again")
+        }
+    }
+
+    private fun promptAccessibility() {
+        val msg = "Turn on Accessibility for SINNOGRAM so SINNO can see the open chat"
+        val openSettings = {
+            startAct(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        try {
+            val dlg = android.app.AlertDialog.Builder(ctx)
+                .setTitle("Turn on Accessibility")
+                .setMessage(msg)
+                .setPositiveButton("Open Accessibility settings") { _, _ -> openSettings() }
+                .setNegativeButton("Later", null)
+                .create()
+            if (!embedded) dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            dlg.show()
+        } catch (_: Exception) {
+            toast(msg)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -1294,22 +1343,18 @@ class FloatingBubble(
                 ).apply { setMargins(0, dp(6), 0, 0) }
             }
             val reply = pill(if (quickBusy) "Writing…" else "🤖  SINNO, reply to this chat", true) {
-                if (open != null) screenReply(courseOnly = false)
+                withOpenChat { screenReply(courseOnly = false) }
             }
-            reply.isEnabled = chatOpen && !quickBusy
-            reply.isClickable = chatOpen && !quickBusy
-            reply.alpha = if (chatOpen) 1f else 0.4f
+            styleQuickAction(reply, busy = quickBusy)
             reply.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(0, 0, dp(4), 0) }
             InfoMode.mark(reply, "reply")
             replyRow.addView(reply)
             val replyNow = pill(if (quickBusy) "Writing…" else "Reply now", true) {
-                if (open != null) replyNowOpen()
+                withOpenChat { replyNowOpen() }
             }
             val waitingOpen = open != null && store.waitingUnanswered().any { it.name.equals(open.name, true) }
-            replyNow.isEnabled = chatOpen && !quickBusy
-            replyNow.isClickable = chatOpen && !quickBusy
-            replyNow.alpha = if (chatOpen) 1f else 0.4f
+            styleQuickAction(replyNow, busy = quickBusy)
             replyNow.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             InfoMode.mark(replyNow, "reply_now")
             replyRow.addView(replyNow)
@@ -1319,19 +1364,21 @@ class FloatingBubble(
                     size() - 2f, INK, false).apply { setPadding(dp(4), dp(2), 0, dp(4)) })
             }
             if (!chatOpen) {
-                b.addView(text(
-                    if (embedded) "Open a WhatsApp chat to use this, or use the floating icon over WhatsApp."
-                    else "Open a chat to use this",
-                    size() - 2f, MUTED, false).apply { setPadding(dp(4), dp(2), 0, dp(4)) })
+                // A039: buttons stay full-opacity; a muted hint explains why a tap may ask you to open a chat
+                b.addView(text("No WhatsApp chat open", size() - 2f, MUTED, false)
+                    .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
                 if (embedded) b.addView(pill("Open WhatsApp", false) { openWhatsApp() })
             }
         }
         if (prefs.quickAction("course")) {
-            val course = pill("🔗  Send course link", false) { if (open != null) screenReply(courseOnly = true) }
-            val on = open != null
-            course.isEnabled = on; course.isClickable = on; course.alpha = if (on) 1f else 0.4f
+            val course = pill("🔗  Send course link", false) { withOpenChat { screenReply(courseOnly = true) } }
+            styleQuickAction(course, busy = quickBusy)
             InfoMode.mark(course, "course")
             b.addView(course)
+            if (open == null && !prefs.quickAction("reply")) {
+                b.addView(text("No WhatsApp chat open", size() - 2f, MUTED, false)
+                    .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
+            }
         }
         if (prefs.quickAction("pause")) {
             val mins = PauseLen.minutesNow(prefs)
