@@ -80,7 +80,7 @@ object UpdateCheck {
     }
 
     private fun notifyUpdate(ctx: Context, tag: String) {
-        if (!LockNotify.canNotify(ctx)) return
+        if (!NotifyPrompt.ensure(ctx, CHANNEL_ID, triggered = ctx is android.app.Activity)) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_DEFAULT)

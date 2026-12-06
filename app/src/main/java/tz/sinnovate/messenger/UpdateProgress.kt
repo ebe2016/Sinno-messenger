@@ -147,12 +147,7 @@ object UpdateProgress {
     }
 
     fun requestNotifications(ctx: Context) {
-        if (Build.VERSION.SDK_INT < 33) return
-        val act = ctx as? Activity ?: return
-        if (act.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            runCatching { act.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS) }
-        }
+        NotifyPrompt.ensure(ctx, CHANNEL, triggered = true)
     }
 
     // From any Install / Update button. Uses an Activity when one is given (permission + confirm).
@@ -446,22 +441,18 @@ object UpdateProgress {
             nm.cancel(NOTIF_ID)
             return
         }
-        val denied = Build.VERSION.SDK_INT >= 33 &&
-            app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        // Always keep the foreground service up while busy so the status survives
-        // even if POST_NOTIFICATIONS is not yet granted (the FGS notification is
-        // still posted by startForeground on many devices).
-        if (isBusy) {
+        val allowed = NotifyPrompt.ensure(app, CHANNEL, triggered = isBusy)
+        if (isBusy && allowed) {
             try {
                 val i = Intent(app, UpdateInstallService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i)
                 else app.startService(i)
             } catch (_: Exception) { }
-        } else {
+        } else if (!isBusy) {
             runCatching { app.stopService(Intent(app, UpdateInstallService::class.java)) }
         }
-        if (denied && !isBusy) return
+        // Do not post a raw notification when the user has blocked them.
+        if (!allowed) return
         try {
             nm.notify(NOTIF_ID, notification(app))
         } catch (_: Exception) { }

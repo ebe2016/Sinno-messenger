@@ -24,6 +24,7 @@ class App : Application() {
                 inc(a)
                 HomeLaunch.markLaunched()
                 UpdateProgress.reconcile(a)
+                NotifyPrompt.onResume(a)
             }
             override fun onActivityPaused(a: Activity) {
                 if (a is LockPanelActivity) return

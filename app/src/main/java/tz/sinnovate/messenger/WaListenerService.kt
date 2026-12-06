@@ -684,6 +684,16 @@ class WaListenerService : NotificationListenerService() {
         }
     }
 
+    // A028: fold any overlay panel and leave only the floating icon. Does not stop this
+    // service, accessibility, or auto-reply.
+    fun minimizeOverlayToIcon() {
+        main.post {
+            if (!prefs.bubbleOn) return@post
+            if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
+            bubble?.leaveToIcon()
+        }
+    }
+
     fun dismissFloater() {
         main.post { bubble?.dismiss() }
     }

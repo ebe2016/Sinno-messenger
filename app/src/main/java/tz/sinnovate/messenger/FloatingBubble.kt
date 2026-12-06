@@ -687,6 +687,35 @@ class FloatingBubble(
         foldPanelKeepIcon()
     }
 
+    // A028: title-bar minimize. On the overlay, leave only the icon (cycle state ICON).
+    // In the full-screen app, leave full screen and return to that same icon-only state
+    // without stopping any service. If the floater is off or overlay permission is
+    // missing, just send the task to the background.
+    private fun minimizeFromHeader() {
+        if (!embedded) {
+            goIconOnly()
+            return
+        }
+        leaveFullScreenToIcon()
+    }
+
+    fun leaveToIcon() {
+        if (embedded) return
+        goIconOnly()
+    }
+
+    private fun leaveFullScreenToIcon() {
+        val overlayOk = prefs.bubbleOn && canOverlay(host)
+        if (overlayOk) {
+            val live = svc ?: WaListenerService.instance
+            live?.minimizeOverlayToIcon()
+        }
+        val act = embedAct
+        if (act != null) {
+            try { act.moveTaskToBack(true) } catch (_: Exception) { App.moveTaskToBack() }
+        } else App.moveTaskToBack()
+    }
+
     private fun foldPanelKeepIcon() {
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView = null; panelParams = null; body = null
@@ -901,9 +930,9 @@ class FloatingBubble(
             InfoMode.mark(exp, "header_expand")
             head.addView(exp)
         }
-        val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { if (!embedded) goIconOnly() else minimize() }
+        val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimizeFromHeader() }
         InfoMode.mark(minBtn, "header_min")
-        if (!embedded) head.addView(minBtn)
+        head.addView(minBtn)
         val headWrap = FrameLayout(ctx).apply { setBackgroundColor(GREEN_DARK) }
         headWrap.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // A026: double-tap the header of the half-screen panel to restore full screen
@@ -2020,7 +2049,7 @@ class FloatingBubble(
                     prefs.bubbleLockScreen = on
                     if (on && !LockNotify.canNotify(host)) {
                         toast("Allow notifications so the lock-screen controls can appear")
-                        LockNotify.openNotificationSettings(host)
+                        NotifyPrompt.prompt(host, LockNotify.CHANNEL_ID, triggered = true)
                     }
                     LockNotify.sync(host)
                     renderBody()
@@ -2030,7 +2059,7 @@ class FloatingBubble(
                 size() - 2f, MUTED, false))
             if (prefs.bubbleLockScreen && !LockNotify.canNotify(host)) {
                 body.addView(text("✖ Notifications are off — the lock-screen controls cannot appear.", size() - 1f, RED, true))
-                body.addView(pill("Allow notifications", true) { LockNotify.openNotificationSettings(host) })
+                body.addView(pill("Allow notifications", true) { NotifyPrompt.prompt(host, LockNotify.CHANNEL_ID, triggered = true) })
             }
             val a11yOn = WaAccessibilityService.instance != null
             body.addView(text((if (a11yOn) "✔" else "✖") + " SINNO accessibility (reply to open chat)", size() - 1f,

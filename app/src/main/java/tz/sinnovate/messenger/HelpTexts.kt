@@ -17,7 +17,7 @@ object HelpTexts {
         "header_gear" to "Opens the settings for the tab you are on (for example auto-reply, delay and pause on Waiting; group check and courses on Quick actions). App-wide settings such as text size, updates and AI live under the profile icon. A link at the bottom opens all settings in Profile.",
         "header_half" to "Half screen pins the floating panel to the bottom of the display. Change this in Text size & display in Settings.",
         "header_full" to "Full screen makes the floating panel fill the display. Change this in Text size & display in Settings.",
-        "header_min" to "The _ button. Closes the panel and leaves only the small SINNO icon, which you can drag and tap to reopen.",
+        "header_min" to "The _ button, at the far right of the title bar. In the full-screen app it leaves full screen and returns to the floating icon only (the same icon-only state as the third step of the icon tap cycle). If the floating icon is off or Display over other apps is not allowed, the app is just sent to the background. On the overlay panel it closes the panel and leaves only the icon. Auto-replies and the listener keep running.",
         "header_drag" to "Drag the panel to move it, or in half-screen mode drag this handle to change its height.",
         "tab_quick" to "Quick actions for the WhatsApp chat that is open: reply, pause, sleep, group check, and auto-reply.",
         "tab_officer" to "Chats the AI handed to a person. They stay here until you clear them. The number is how many are still listed.",

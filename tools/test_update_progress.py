@@ -47,7 +47,8 @@ ok("persist(null)" not in UP, "persist(null) no-op must be gone")
 ok("UpdateInstallService" in UP and "startForegroundService" in UP, "must start the progress FGS")
 ok("UpdateInstallService" in MAN and "foregroundServiceType=\"dataSync\"" in MAN, "FGS not in manifest")
 ok("FOREGROUND_SERVICE_DATA_SYNC" in MAN, "missing FGS permission")
-ok("requestPermissions" in UP and "POST_NOTIFICATIONS" in UP, "must request POST_NOTIFICATIONS")
+ok("NotifyPrompt.ensure" in UP and "requestNotifications" in UP,
+   "must prompt for notifications before posting progress")
 
 # Installer status works without Settings in front
 ok("InstallStatusReceiver" in UPD and "getBroadcast" in UPD, "commit must go to the broadcast receiver")

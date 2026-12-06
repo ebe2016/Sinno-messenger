@@ -33,6 +33,15 @@ class Prefs(ctx: Context) {
 
     init { migrateSleepStartDefault(); migrateLongSleepWindowA019() }
 
+    // A028: whether we have already issued the POST_NOTIFICATIONS system request
+    var notifPermissionAsked: Boolean
+        get() = bool("notif_permission_asked", false)
+        set(v) = put("notif_permission_asked", v)
+    // Local epoch-day of the last automatic notification-permission prompt (0 = never)
+    var notifPromptDay: Long
+        get() = long("notif_prompt_day", 0L)
+        set(v) = put("notif_prompt_day", v)
+
     // Master on/off for auto-replying
     var enabled: Boolean
         get() = bool("enabled", false)

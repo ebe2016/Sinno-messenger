@@ -9,14 +9,12 @@
  */
 package tz.sinnovate.messenger
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 
 object LockNotify {
@@ -31,22 +29,10 @@ object LockNotify {
     const val ACTION_SLEEP = "tz.sinnovate.messenger.LOCK_SLEEP_1H"
     const val ACTION_WAKE = "tz.sinnovate.messenger.LOCK_WAKE"
 
-    fun canNotify(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return true
-        return ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    }
+    fun canNotify(ctx: Context): Boolean = NotifyPrompt.canPost(ctx, CHANNEL_ID)
 
     fun openNotificationSettings(ctx: Context) {
-        val i = Intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (Build.VERSION.SDK_INT >= 26) {
-            i.action = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-        } else {
-            i.action = android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-            i.data = android.net.Uri.parse("package:" + ctx.packageName)
-        }
-        try { ctx.startActivity(i) } catch (_: Exception) { }
+        NotifyPrompt.openSettings(ctx, CHANNEL_ID)
     }
 
     // Public status only — no chat names and no message text
@@ -77,7 +63,7 @@ object LockNotify {
             nm.cancel(NOTIF_ID)
             return
         }
-        if (!canNotify(app)) return
+        if (!NotifyPrompt.ensure(app, CHANNEL_ID, triggered = false)) return
         val key = publicStatus(app) + "|" + Prefs(app).pauseAllUntil + "|" + Prefs(app).sleepOverrideUntil
         if (key == lastKey) return
         lastKey = key

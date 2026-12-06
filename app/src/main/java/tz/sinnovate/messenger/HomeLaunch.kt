@@ -16,14 +16,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 
 object HomeLaunch {
-    private const val CHANNEL = "open_home"
+    const val CHANNEL = "open_home"
     private const val NOTIF_ID = 2401
     private const val REQ = 2401
     private const val CHECK_AFTER_MS = 1100L
@@ -89,17 +88,8 @@ object HomeLaunch {
         main.post { Toast.makeText(ctx, s, Toast.LENGTH_LONG).show() }
     }
 
-    private fun canNotify(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return true
-        return ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    }
-
     private fun postTapToOpen(ctx: Context, pi: PendingIntent) {
-        if (!canNotify(ctx)) {
-            toast(ctx, "Allow notifications for SINNOGRAM so the icon can always open the app.")
-            return
-        }
+        if (!NotifyPrompt.ensure(ctx, CHANNEL, triggered = true)) return
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {

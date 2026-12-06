@@ -225,7 +225,8 @@ class SettingsActivity : Activity() {
         if (requestCode == 7) Toast.makeText(this,
             if (ImageUtil.canReadPhotos(this)) "Photo access allowed" else
                 "Photo access not allowed (choose \"Allow all\" if Android asks)", Toast.LENGTH_LONG).show()
-        if (requestCode == UpdateProgress.REQ_POST_NOTIFICATIONS) {
+        if (requestCode == UpdateProgress.REQ_POST_NOTIFICATIONS ||
+            requestCode == NotifyPrompt.REQ_POST_NOTIFICATIONS) {
             UpdateProgress.notify(this)
         }
     }
@@ -538,7 +539,7 @@ class SettingsActivity : Activity() {
             prefs.bubbleLockScreen = on
             if (on && !LockNotify.canNotify(this)) {
                 Toast.makeText(this, "Allow notifications so the lock-screen controls can appear", Toast.LENGTH_LONG).show()
-                LockNotify.openNotificationSettings(this)
+                NotifyPrompt.prompt(this, LockNotify.CHANNEL_ID, triggered = true)
             }
             LockNotify.sync(this)
         }
@@ -550,7 +551,7 @@ class SettingsActivity : Activity() {
         if (prefs.bubbleLockScreen && !LockNotify.canNotify(this)) {
             fl.addView(UiKit.label(this, "✖ Notifications are off — the lock-screen controls cannot appear.",
                 0.9f, true, UiKit.RED))
-            fl.addView(UiKit.button(this, "Allow notifications") { LockNotify.openNotificationSettings(this) })
+            fl.addView(UiKit.button(this, "Allow notifications") { NotifyPrompt.prompt(this, LockNotify.CHANNEL_ID, triggered = true) })
         }
         val over = FloatingBubble.canOverlay(this)
         val usage = FloatingBubble.hasUsageAccess(this)
