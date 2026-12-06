@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  File: res/xml/backup_rules.xml
+  Purpose: Android Auto Backup rules for Android 6–11 (API <= 30) (A031).
+  What it does: Backs up settings, chats, Waiting/answered, stats, logs, the reply queue,
+                group-add/joined files and the profile photo, so they come back after a
+                reinstall. Never backs up secrets: sinno_secure (AI keys, PIN, lock state)
+                and sinno_auth (sign-in session). Imported chat photos are left out to stay
+                under Android's 25 MB backup limit.
+-->
+<full-backup-content>
+    <include domain="sharedpref" path="sinno_messenger.xml" />
+    <include domain="sharedpref" path="sinno_messenger_chats.xml" />
+    <include domain="sharedpref" path="sinno_stats.xml" />
+    <include domain="file" path="." />
+    <exclude domain="file" path="imports" />
+    <exclude domain="sharedpref" path="sinno_secure.xml" />
+    <exclude domain="sharedpref" path="sinno_auth.xml" />
+    <exclude domain="sharedpref" path="sinno_auth_plain.xml" />
+</full-backup-content>

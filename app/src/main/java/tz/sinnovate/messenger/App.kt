@@ -17,7 +17,12 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // A031: before anything writes settings: fresh install, restored by Auto Backup, or upgrade?
+        FirstRun.detect(this)
         GroupGuardUpgrade.purgeIfNeeded(this)
+        // A031: renew the sign-in session (refresh token) and run the automatic backup if due
+        AuthStore.refreshOnLaunch(this)
+        FullBackup.autoIfDue(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {
                 if (a is LockPanelActivity) return
@@ -26,6 +31,7 @@ class App : Application() {
                 UpdateProgress.reconcile(a) // includes resumeIfAllowed after unknown-apps setting
                 NotifyPrompt.onResume(a)
                 InstallPrompts.onResume(a)
+                FullBackup.autoIfDue(a)
             }
             override fun onActivityPaused(a: Activity) {
                 if (a is LockPanelActivity) return

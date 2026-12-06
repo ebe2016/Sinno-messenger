@@ -4,8 +4,9 @@
  * What it does: Profile setup (officer name, role, branch/office, phone, optional photo and a reply
  *               signature SINNO can add to replies), PIN lock (Lock / Unlock acts as sign in / sign
  *               out on this phone), settings backup and restore to a file, and CSV export of the
- *               Waiting / answered list. Everything stays on this phone. There is no SINNOVATE
- *               account service yet, so "Sign in to SINNOVATE account" is shown as coming soon.
+ *               Waiting / answered list. A031: full backup (save / share / restore with Merge or
+ *               Replace, automatic Off / Daily / Weekly) and the SINNOGRAM account (Sign in /
+ *               Sign up, email, phone, Sign out).
  * Created: 2026-12-06 (A018)
  */
 package tz.sinnovate.messenger
@@ -45,6 +46,7 @@ class ProfileActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private var avatar: ImageView? = null
     private var pendingSection: String? = null
+    private var accountShown: Boolean? = null
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
@@ -73,6 +75,8 @@ class ProfileActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // A031: back from Sign in / Sign up: show the signed-in account
+        if (accountShown != null && accountShown != AuthStore.signedIn(this)) build()
         pendingSection?.let { s ->
             pendingSection = null
             UiKit.scrollToSection(this, s)
@@ -224,25 +228,34 @@ class ProfileActivity : Activity() {
         }
         c.addView(pin)
 
-        // ---- Backup / restore ----
-        val bk = UiKit.card(this, "Backup and restore settings")
+        // ---- Backup / restore (A031: full backup) ----
+        val bk = UiKit.card(this, "Backup and restore")
         bk.tag = "backup"
         InfoMode.mark(bk, "profile_backup")
         bk.addView(UiKit.label(this,
-            "Saves your settings to a file in Downloads/SINNO so you can restore them after a reinstall or on another phone. AI keys, the PIN and the lock state are never put in the file, so enter the keys again after restoring.",
+            "One file with your settings, chats, Waiting / answered, logs, the reply queue and stats, saved to Downloads/SINNO. Restore it after a reinstall or on another phone. AI keys, the PIN and your sign-in are never put in the file.",
             0.85f, false, UiKit.MUTED))
-        bk.addView(UiKit.button(this, "Back up settings to a file") {
-            io.execute {
-                val msg = try { "Saved to " + Exports.exportBackup(this) } catch (e: Exception) { "Backup failed: ${e.message}" }
-                runOnUiThread { toast(msg) }
-            }
-        })
-        bk.addView(UiKit.button(this, "Restore settings from a file…", primary = false) {
-            try {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_RESTORE)
-            } catch (_: Exception) { toast("No file picker found on this phone") }
-        })
+        bk.addView(UiKit.button(this, "Save full backup to Downloads/SINNO") { BackupUi.exportNow(this) })
+        bk.addView(UiKit.button(this, "Share full backup (Drive, WhatsApp…)", primary = false) { BackupUi.share(this) })
+        bk.addView(UiKit.button(this, "Restore from a backup file…", primary = false) { BackupUi.pick(this, REQ_RESTORE) })
+        bk.addView(UiKit.label(this, "Old settings-only backup files can still be restored here.", 0.8f, false, UiKit.MUTED))
+        bk.addView(UiKit.label(this, "Automatic backup to Downloads/SINNO (keeps the last ${FullBackup.KEEP_AUTO})", 0.9f, true, UiKit.INK))
+        val autoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("off" to "Off", "daily" to "Daily", "weekly" to "Weekly").forEach { (v, label) ->
+            val on = prefs.autoBackup == v
+            autoRow.addView(UiKit.button(this, if (on) "✓ $label" else label, primary = on) {
+                prefs.autoBackup = v
+                if (v != "off") FullBackup.autoIfDue(this)
+                build()
+            }, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        InfoMode.mark(autoRow, "profile_auto_backup")
+        bk.addView(autoRow)
+        if (prefs.autoBackupLast > 0L) {
+            bk.addView(UiKit.label(this, "Last automatic backup: " +
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(prefs.autoBackupLast)),
+                0.8f, false, UiKit.MUTED))
+        }
         c.addView(bk)
 
         // ---- Export ----
@@ -260,13 +273,48 @@ class ProfileActivity : Activity() {
         })
         c.addView(ex)
 
-        // ---- Account (not available) ----
-        val acc = UiKit.card(this, "SINNOVATE account")
+        // ---- Account (A031: SINNOGRAM sign-in) ----
+        val acc = UiKit.card(this, "SINNOGRAM account")
+        acc.tag = "account"
         InfoMode.mark(acc, "profile_signin")
-        acc.addView(UiKit.label(this, "Sign in to SINNOVATE account — coming soon", 1f, true, UiKit.MUTED))
-        acc.addView(UiKit.label(this,
-            "Not available yet: there is no SINNOVATE account service to sign in to, so nothing is sent anywhere. Until then, your profile and PIN live only on this phone.",
-            0.85f, false, UiKit.MUTED))
+        val sess = AuthStore.session(this)
+        accountShown = sess != null
+        if (sess == null) {
+            acc.addView(UiKit.label(this, "Not signed in", 1f, true, UiKit.MUTED))
+            acc.addView(UiKit.label(this,
+                "Sign up with your email (a 6-digit code) or Google. The phone number is optional. SINNOGRAM works without an account.",
+                0.85f, false, UiKit.MUTED))
+            acc.addView(UiKit.button(this, "Sign in / Sign up") { SignUpActivity.open(this) })
+        } else {
+            acc.addView(UiKit.label(this, "Signed in ✓", 1f, true, UiKit.GREEN_DARK))
+            acc.addView(UiKit.label(this, "Email: " + sess.email.ifBlank { "—" }, 0.95f, false, UiKit.INK).apply { tag = "account_email" })
+            acc.addView(UiKit.label(this, "Phone (optional)", 0.85f, false, UiKit.MUTED))
+            val ph = UiKit.input(this, "07XX XXX XXX or +255…", sess.phone)
+            ph.inputType = android.text.InputType.TYPE_CLASS_PHONE
+            acc.addView(ph)
+            acc.addView(UiKit.button(this, "Save phone", primary = false) {
+                val norm = SupabaseAuth.normalizePhone(ph.text.toString())
+                if (norm == null) { toast("That phone number does not look right. Use 07XX XXX XXX or +255…, or leave it blank."); return@button }
+                hideKeyboard(ph)
+                io.execute {
+                    val msg = try {
+                        val token = AuthStore.freshAccess(this) ?: throw java.io.IOException("Please sign in again")
+                        SupabaseAuth.savePhone(token, norm)
+                        AuthStore.savePhoneLocal(this, norm)
+                        if (norm.isBlank()) "Phone removed" else "Phone saved: $norm"
+                    } catch (e: Exception) { "Phone not saved: " + SupabaseAuth.generalMessage(e) }
+                    runOnUiThread { toast(msg); build() }
+                }
+            })
+            acc.addView(UiKit.button(this, "Sign out", primary = false) {
+                io.execute {
+                    val s = AuthStore.session(this)
+                    if (s != null) SupabaseAuth.signOut(s.accessToken)
+                    AuthStore.clear(this)
+                    runOnUiThread { toast("Signed out"); build() }
+                }
+            })
+        }
         c.addView(acc)
     }
 
@@ -280,18 +328,8 @@ class ProfileActivity : Activity() {
                 if (Profile.savePhoto(this, uri)) { showAvatar(); toast("Photo saved") }
                 else toast("Could not use that picture")
             }
-            REQ_RESTORE -> io.execute {
-                val msg = try {
-                    val text = contentResolver.openInputStream(uri)?.use { s ->
-                        val b = s.readBytes()
-                        if (b.size > 2_000_000) throw java.io.IOException("File is too large for a settings backup")
-                        String(b, Charsets.UTF_8)
-                    } ?: throw java.io.IOException("Could not read the file")
-                    val n = Exports.restoreBackup(this, text)
-                    "Restored $n settings. Add your AI keys again in Settings."
-                } catch (e: Exception) { "Restore failed: ${e.message}" }
-                runOnUiThread { toast(msg); build() }
-            }
+            // A031: full backup or an old settings-only file; preview, then Merge / Replace
+            REQ_RESTORE -> BackupUi.onPicked(this, uri) { if (!isFinishing) build() }
         }
     }
 }

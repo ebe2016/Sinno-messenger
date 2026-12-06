@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  File: res/xml/data_extraction_rules.xml
+  Purpose: Android 12+ (API 31+) backup rules: Google cloud backup and device-to-device transfer (A031).
+  What it does: Same set as backup_rules.xml. Secrets (sinno_secure: AI keys, PIN, lock state)
+                and the sign-in session (sinno_auth) are never included.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="sinno_messenger.xml" />
+        <include domain="sharedpref" path="sinno_messenger_chats.xml" />
+        <include domain="sharedpref" path="sinno_stats.xml" />
+        <include domain="file" path="." />
+        <exclude domain="file" path="imports" />
+        <exclude domain="sharedpref" path="sinno_secure.xml" />
+        <exclude domain="sharedpref" path="sinno_auth.xml" />
+        <exclude domain="sharedpref" path="sinno_auth_plain.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="sinno_messenger.xml" />
+        <include domain="sharedpref" path="sinno_messenger_chats.xml" />
+        <include domain="sharedpref" path="sinno_stats.xml" />
+        <include domain="file" path="." />
+        <exclude domain="file" path="imports" />
+        <exclude domain="sharedpref" path="sinno_secure.xml" />
+        <exclude domain="sharedpref" path="sinno_auth.xml" />
+        <exclude domain="sharedpref" path="sinno_auth_plain.xml" />
+    </device-transfer>
+</data-extraction-rules>

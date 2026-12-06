@@ -19,7 +19,9 @@ def body(src, start, end):
     return src[i:j] if i >= 0 else ""
 
 # ---------- version ----------
-ok('versionName = "A030"' in GR and "versionCode = 30" in GR, "A030 must be versionCode 30 (29 + 1)")
+import re as _re
+_vc = int(_re.search(r"versionCode = (\d+)", GR).group(1))
+ok(_vc >= 30, "versionCode must be at least 30 (A030 or later)")
 
 # ---------- 1. acceptance card ----------
 ok('PERM_TITLE = "Allow SINNOGRAM to install its updates?"' in IP, "card title wrong")
@@ -107,9 +109,10 @@ ok(looks(2, None) and looks(1, "INSTALL_FAILED_VERIFICATION_FAILURE") and looks(
 ok(not looks(3, "INSTALL_FAILED_ABORTED: User rejected") and not looks(4, "Incompatible"), "non-blocked cases")
 
 # ---------- 3. release notes ----------
-head = RN[:900]
-ok(RN.startswith("A030"), "release notes must start with A030")
-ok("More details" in head and "Install anyway" in head, "Play Protect steps must be at the top of the A030 notes")
+a030 = RN[RN.find("A030 –"):]
+ok(RN.find("A030 –") >= 0, "A030 release notes section missing")
+ok("More details" in a030[:900] and "Install anyway" in a030[:900], "Play Protect steps must be at the top of the A030 notes")
+ok("More details" in RN[:1200] and "Install anyway" in RN[:1200], "Play Protect steps must stay at the top of the newest notes")
 
 # ---------- A029 regressions ----------
 ok("fun resumeIfAllowed" in UP and "resumeInstallWhenAllowed" in UP and "resumeInstallWhenAllowedAt" in UP, "A029 resume lost")

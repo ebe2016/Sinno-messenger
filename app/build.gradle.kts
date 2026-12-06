@@ -3,7 +3,10 @@
  * Purpose: Build settings for the SINNO MESSENGER Android app.
  * What it does: Sets the package id, Android versions (min 8.0), version name (A017 … A999, then B001 … Z999; versionCode = letter index * 999 + number), and signs
  *               every build with the fixed key in app/debug.keystore so new versions install
- *               over old ones without uninstalling. No extra libraries are used.
+ *               over old ones without uninstalling. A031: androidx.browser (Google sign-in
+ *               Custom Tab), androidx.security-crypto (encrypted sign-in session) and
+ *               androidx.core (FileProvider for sharing the backup file). The Supabase
+ *               URL and public (anon) key come from gradle.properties into BuildConfig.
  * Created: 2026-12-05
  */
 plugins {
@@ -19,8 +22,16 @@ android {
         applicationId = "tz.sinnovate.messenger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 30
-        versionName = "A030"
+        versionCode = 31
+        versionName = "A031"
+        // A031: Supabase project for sign-up. The anon/publishable key is public by design
+        // (Row Level Security protects the data); it is kept in gradle.properties.
+        buildConfigField("String", "SUPABASE_URL", "\"" + (project.findProperty("sinno.supabaseUrl") ?: "") + "\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"" + (project.findProperty("sinno.supabaseAnonKey") ?: "") + "\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {
@@ -49,4 +60,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    implementation("androidx.core:core:1.13.1")
+    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.security:security-crypto:1.0.0")
 }
