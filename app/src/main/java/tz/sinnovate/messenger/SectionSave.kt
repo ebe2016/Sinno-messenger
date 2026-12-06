@@ -15,7 +15,9 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.EditText
 import android.widget.Toast
 
@@ -60,7 +62,9 @@ class SectionSave(private val ctx: Context) {
             text = "Save"
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(ctx))
-            layoutParams = UiKit.full().apply { setMargins(0, UiKit.dp(ctx, 10), 0, 0) }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, UiKit.dp(ctx, 10), 0, 0) }
             setOnClickListener {
                 if (!isDirty()) return@setOnClickListener
                 if (onSave()) markSaved()
