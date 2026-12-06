@@ -2252,7 +2252,7 @@ class FloatingBubble(
         oc.addView(section("Officer to respond (${off.size})", if (off.isEmpty()) MUTED else RED))
         if (off.isEmpty()) oc.addView(text("Nothing for the Officer.", size() - 1f, MUTED, false))
         off.take(5).forEach { o ->
-            oc.addView(row(o.name, o.question.ifBlank { o.aiReply }) { WaOpen.open(host, o.number, o.pkg, null) })
+            oc.addView(row(o.name, o.question.ifBlank { o.aiReply }, { WaOpen.open(host, o.number, o.pkg, null) }))
         }
         b.addView(oc)
 
@@ -2262,9 +2262,11 @@ class FloatingBubble(
         wc.addView(section("Waiting (${wait.size})", if (wait.isEmpty()) MUTED else GREEN_DARK))
         if (wait.isEmpty()) wc.addView(text("Nobody is waiting.", size() - 1f, MUTED, false))
         wait.take(5).forEach { ch ->
-            wc.addView(row((if (ch.isNew) "🆕 " else "") + ch.name, ch.pending.lastOrNull()?.text ?: "") {
-                WaOpen.open(host, ch.number, ch.pkg, null)
-            })
+            wc.addView(row(
+                (if (ch.isNew) "🆕 " else "") + ch.name,
+                ch.pending.lastOrNull()?.text ?: "",
+                { WaOpen.open(host, ch.number, ch.pkg, null) }
+            ))
         }
         b.addView(wc)
 

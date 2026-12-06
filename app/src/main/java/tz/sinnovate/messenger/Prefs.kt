@@ -102,12 +102,10 @@ class Prefs(ctx: Context) {
         val s = groupAllowSet()
         if (on) { s.add(chatKey); if (name.isNotBlank()) s.add(name.trim().lowercase()) }
         else { s.remove(chatKey); s.remove(name.trim().lowercase()) }
-        put("group_auto_allow", s.filter { it.isNotBlank() }.joinToString("
-"))
+        put("group_auto_allow", s.filter { it.isNotBlank() }.joinToString("\n"))
     }
     private fun groupAllowSet(): MutableSet<String> =
-        str("group_auto_allow", "").split("
-").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+        str("group_auto_allow", "").split("\n").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
 
     // A026: one-shot purge of persisted group ReplyQueue jobs after the safety fix.
     var purgedGroupJobsA026: Boolean

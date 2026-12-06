@@ -714,7 +714,7 @@ class WaListenerService : NotificationListenerService() {
                     true, prefs.groups, prefs.groupApprovalRequired,
                     prefs.isGroupAutoAllowed(ch.key, ch.name), false
                 )) continue
-            if (answerNow(ch.key) { msg -> onDone?.invoke("${ch.name}: $msg") }) n++
+            if (answerNow(ch.key, { msg -> onDone?.invoke("${ch.name}: $msg") })) n++
         }
         if (n == 0) onDone?.invoke("No live WhatsApp notification to reply through")
         return n

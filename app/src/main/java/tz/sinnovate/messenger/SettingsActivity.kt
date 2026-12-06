@@ -801,9 +801,9 @@ class SettingsActivity : Activity() {
         if (searchQuery.isNotBlank()) filterSettings(searchQuery, empty)
         if (savedScroll > 0) {
             val y = savedScroll
-            findViewById<android.view.View>(android.R.id.content)
+            val sv = findViewById<android.view.View>(android.R.id.content)
                 ?.findViewWithTag<android.widget.ScrollView>("sinno_scroll")
-                ?.post { it.scrollTo(0, y) }
+            sv?.post { sv.scrollTo(0, y) }
         }
     }
 
