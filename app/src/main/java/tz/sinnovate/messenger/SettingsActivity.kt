@@ -5,14 +5,16 @@
  *               Claude and Gemini (with a Test button each), the persona prompt, groups on/off,
  *               which WhatsApp apps to watch, backup mode for the Cloud API bot, human-like
  *               timing, quiet hours, pause and hourly limits, and ignore / reply-only lists.
- *               Nothing is stored until you tap Save. Also holds "Check for update", which
+ *               Each section with saveable fields has its own Save button, grey until that
+ *               section is edited. Toggles apply at once. Also holds "Check for update", which
  *               installs new versions from the public GitHub releases repo.
  *               ver003: "Photos" card (live-photo switch and photo permission).
  *               ver004: "Course information" (live svt.ac.tz list + notes) and "Floating icon" cards.
  *               ver008: can be opened with EXTRA_CHECK_UPDATE so the floating panel's
  *               "Check for updates" reuses this screen's Update / permission dialogs.
- *               A019: a keyword search at the top; stronger section headers; the same
- *               search can be opened from the title-bar gear or the floating panel drawer.
+ *               A019: a keyword search at the top; stronger section headers.
+ *               A020: the title-bar gear (app screens and the floating panel) opens this
+ *               complete Settings panel in one tap. Every section lives here.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -53,7 +55,13 @@ class SettingsActivity : Activity() {
         fun open(ctx: Context, section: String? = null) {
             val i = Intent(ctx, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (!section.isNullOrBlank()) i.putExtra(EXTRA_SECTION, section)
+            val sec = when (section) {
+                "pause" -> "timing"
+                "search" -> null
+                else -> section
+            }
+            if (section == "search") i.putExtra(EXTRA_SEARCH, true)
+            if (!sec.isNullOrBlank()) i.putExtra(EXTRA_SECTION, sec)
             ctx.startActivity(i)
         }
 
@@ -157,18 +165,14 @@ class SettingsActivity : Activity() {
             setPadding(0, UiKit.dp(this@SettingsActivity, 24), 0, UiKit.dp(this@SettingsActivity, 12))
         }
         InfoMode.mark(empty, "search_empty")
-        val panelHits = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            tag = "sinno_panel_hits"
-        }
         val searchBar = UiKit.searchBox(this, "Search settings", searchQuery) { q ->
             searchQuery = q
-            filterSettings(q, empty, panelHits)
+            filterSettings(q, empty)
         }
-        val c = UiKit.screen(this, "Settings", onGear = null, onBack = { finish() }, extraTop = searchBar)
+        val c = UiKit.screen(this, "Settings", onGear = null, onBack = { finish() }, extraTop = searchBar, showGear = false)
 
         c.addView(empty)
-        c.addView(panelHits)
+        addDisplayCard(c)
 
         // [P011] App updates from the public releases repo
         val upd = UiKit.card(this, "App updates", "⬆")
@@ -181,6 +185,7 @@ class SettingsActivity : Activity() {
         upd.addView(UiKit.button(this, "Check for update") { checkForUpdate(status) })
         UiKit.updateModeRows(this, upd)
         c.addView(upd)
+        addSendModeCard(c)
 
         // A018: profile, PIN lock, backup and export
         val profCard = UiKit.card(this, "Profile & security", "👤")
@@ -203,8 +208,19 @@ class SettingsActivity : Activity() {
             setSelection(AiClient.PROVIDERS.indexOf(prefs.provider).coerceAtLeast(0))
         }
         ai.addView(provider)
-        val fallback = UiKit.switch(this, "If it fails, try the other AIs (that have keys)", prefs.fallback) {}
+        val fallback = UiKit.switch(this, "If it fails, try the other AIs (that have keys)", prefs.fallback) { on -> prefs.fallback = on }
         ai.addView(fallback)
+        val aiSave = SectionSave(this).track("provider", prefs.provider)
+        provider.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                aiSave.set("provider", AiClient.PROVIDERS[pos])
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        })
+        ai.addView(aiSave.button {
+            prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
+            true
+        })
         c.addView(ai)
 
         // [P003] One card per provider: key, model, test
@@ -223,6 +239,12 @@ class SettingsActivity : Activity() {
             card.addView(UiKit.button(this, "Test ${AiClient.label(p)}", primary = false) {
                 testProvider(p, k.text.toString(), m.text.toString())
             })
+            val keySave = SectionSave(this).watch("key", k).watch("model", m)
+            card.addView(keySave.button {
+                prefs.setApiKey(p, k.text.toString())
+                prefs.setModel(p, m.text.toString())
+                true
+            })
             c.addView(card)
         }
 
@@ -231,8 +253,13 @@ class SettingsActivity : Activity() {
         persona.tag = "persona"
         val prompt = UiKit.input(this, "Instructions for the AI", prefs.systemPrompt, lines = 6)
         persona.addView(prompt)
+        val personaSave = SectionSave(this).watch("prompt", prompt)
         persona.addView(UiKit.button(this, "Reset to default text", primary = false) {
             prompt.setText(Prefs.DEFAULT_PROMPT)
+        })
+        persona.addView(personaSave.button {
+            prefs.systemPrompt = prompt.text.toString()
+            true
         })
         c.addView(persona)
 
@@ -240,9 +267,9 @@ class SettingsActivity : Activity() {
         val chats = UiKit.card(this, "Which chats", "💬")
         chats.tag = "chats"
         InfoMode.mark(chats, "settings_chats")
-        val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) {}
-        val wa = UiKit.switch(this, "Watch WhatsApp", prefs.watchWhatsApp) {}
-        val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) {}
+        val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) { on -> prefs.groups = on }
+        val wa = UiKit.switch(this, "Watch WhatsApp", prefs.watchWhatsApp) { on -> prefs.watchWhatsApp = on }
+        val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) { on -> prefs.watchBusiness = on }
         val ignore = UiKit.input(this, "e.g. Mama, +255712…", prefs.ignoreList)
         val only = UiKit.input(this, "leave empty to answer everyone", prefs.onlyList)
         chats.addView(groups)
@@ -252,6 +279,12 @@ class SettingsActivity : Activity() {
         chats.addView(ignore)
         chats.addView(UiKit.label(this, "Reply ONLY to (comma-separated, optional)", 0.85f, false, UiKit.MUTED))
         chats.addView(only)
+        val chatSave = SectionSave(this).watch("ignore", ignore).watch("only", only)
+        chats.addView(chatSave.button {
+            prefs.ignoreList = ignore.text.toString()
+            prefs.onlyList = only.text.toString()
+            true
+        })
         c.addView(chats)
 
         val lists = UiKit.card(this, "Waiting and Officer lists", "📑")
@@ -283,6 +316,18 @@ class SettingsActivity : Activity() {
         lists.addView(UiKit.label(this,
             "A green ✓ chat stays on the Waiting list until you clear it, or for 24 hours if you chose that. A new message from the customer turns it red and moves it to the top. The Waiting count only includes unanswered (red) chats.",
             0.85f, false, UiKit.MUTED))
+        lists.addView(UiKit.label(this, "Show these quick actions", 0.85f, false, UiKit.MUTED).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, 0)
+        })
+        listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link",
+            "pause" to "Pause AI for this chat", "officer" to "Send to Officer list",
+            "toggle" to "Auto-reply ON/OFF").forEach { (id, label) ->
+            lists.addView(android.widget.CheckBox(this).apply {
+                text = label
+                isChecked = prefs.quickAction(id)
+                setOnCheckedChangeListener { _, on -> prefs.setQuickAction(id, on) }
+            })
+        }
         c.addView(lists)
 
         // [P006] Backup mode for the Cloud API bot on the same number
@@ -293,7 +338,7 @@ class SettingsActivity : Activity() {
             "Turn this ON while coexistence is active and the Cloud API bot is answering this " +
             "number. The app then stays silent and only logs. Turn it OFF to let the app reply.",
             0.85f, false, UiKit.MUTED))
-        val coexist = UiKit.switch(this, "Cloud API bot is active on this number", prefs.coexistActive) {}
+        val coexist = UiKit.switch(this, "Cloud API bot is active on this number", prefs.coexistActive) { on -> prefs.coexistActive = on }
         backup.addView(coexist)
         c.addView(backup)
 
@@ -306,7 +351,7 @@ class SettingsActivity : Activity() {
             "Live messages: the app takes the photo WhatsApp auto-downloads, so turn on photo " +
             "auto-download in WhatsApp (Settings → Storage and data). If two chats send photos at the " +
             "same moment, the photo is skipped to avoid mixing them up.", 0.85f, false, UiKit.MUTED))
-        val livePhotos = UiKit.switch(this, "Let the AI see photos in live messages", prefs.livePhotos) {}
+        val livePhotos = UiKit.switch(this, "Let the AI see photos in live messages", prefs.livePhotos) { on -> prefs.livePhotos = on }
         photosCard.addView(livePhotos)
         val canRead = ImageUtil.canReadPhotos(this)
         photosCard.addView(UiKit.label(this,
@@ -336,30 +381,33 @@ class SettingsActivity : Activity() {
                 runOnUiThread { cStatus.text = msg + "\n" + CourseData.status(prefs) }
             }
         }
-        courses.addView(UiKit.withGear(this, refreshBtn, "Knowledge refresh interval") {
-            val choices = listOf(15, 30, 60, 180)
-            val labels = choices.map { m ->
-                val name = when (m) { 15 -> "Every 15 minutes"; 30 -> "Every 30 minutes"; 60 -> "Every hour"; else -> "Every 3 hours" }
-                if (prefs.knowRefreshMinutes == m) "$name (selected)" else name
-            }.toTypedArray()
-            AlertDialog.Builder(this)
-                .setTitle("Auto-refresh knowledge")
-                .setItems(labels) { _, which ->
-                    prefs.knowRefreshMinutes = choices[which]
-                    Toast.makeText(this, "Knowledge will refresh ${labels[which].substringAfter("Every ").substringBefore(" (")}", Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton("Close", null)
-                .show()
+        courses.addView(refreshBtn)
+        courses.addView(UiKit.label(this, "Auto-refresh knowledge", 0.85f, false, UiKit.MUTED).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
         })
+        val choices = listOf(15 to "Every 15 minutes", 30 to "Every 30 minutes", 60 to "Every hour", 180 to "Every 3 hours")
+        choices.forEach { (mins, label) ->
+            val on = prefs.knowRefreshMinutes == mins
+            courses.addView(UiKit.button(this, (if (on) "●  " else "○  ") + label, primary = on) {
+                prefs.knowRefreshMinutes = mins
+                Toast.makeText(this, "Knowledge will refresh ${label.substringAfter("Every ")}", Toast.LENGTH_SHORT).show()
+                build()
+            })
+        }
         val notes = UiKit.input(this, "Extra course information (optional)", prefs.courseNotes, lines = 4)
         courses.addView(notes)
+        val knowSave = SectionSave(this).watch("notes", notes)
+        courses.addView(knowSave.button {
+            prefs.courseNotes = notes.text.toString()
+            true
+        })
         c.addView(courses)
 
         // [P016] Floating SINNO-MSG icon over WhatsApp (ver004)
         val fl = UiKit.card(this, "Floating icon over WhatsApp", "◉")
         fl.tag = "floating"
         InfoMode.mark(fl, "floating")
-        val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) {}
+        val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) { on -> prefs.bubbleOn = on }
         fl.addView(bubbleOn)
         fl.addView(UiKit.label(this, "Floating icon: Show on all apps / WhatsApp only", 0.85f, false, UiKit.MUTED))
         val modeAll = UiKit.button(this, "Show on all apps" + if (prefs.bubbleMode != "whatsapp") "  ●" else "",
@@ -371,8 +419,8 @@ class SettingsActivity : Activity() {
             modeAll.text = "Show on all apps" + if (chosenMode != "whatsapp") "  ●" else ""
             modeWa.text = "WhatsApp only" + if (chosenMode == "whatsapp") "  ●" else ""
         }
-        modeAll.setOnClickListener { chosenMode = "all"; refreshModes() }
-        modeWa.setOnClickListener { chosenMode = "whatsapp"; refreshModes() }
+        modeAll.setOnClickListener { chosenMode = "all"; prefs.bubbleMode = "all"; refreshModes() }
+        modeWa.setOnClickListener { chosenMode = "whatsapp"; prefs.bubbleMode = "whatsapp"; refreshModes() }
         fl.addView(modeAll)
         fl.addView(modeWa)
         fl.addView(UiKit.label(this,
@@ -435,7 +483,40 @@ class SettingsActivity : Activity() {
             timing.addView(UiKit.label(this, t, 0.85f, false, UiKit.MUTED))
             timing.addView(e)
         }
+        timing.addView(UiKit.label(this, "Pause AI length (when you tap Pause AI)", 0.85f, false, UiKit.MUTED).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
+        })
+        var pauseChat = prefs.pauseChatMinutes
+        val pauseLab = UiKit.label(this, PauseLen.label(pauseChat), 0.95f, true)
+        timing.addView(pauseLab)
+        val pausePicks = listOf(15 to "15 min", 30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h", -1 to "Until tomorrow")
+        val timingSave = SectionSave(this)
+            .watch("dmin", readMin).watch("dmax", readMax)
+            .watch("pause", pause).watch("hour", perHour).watch("hist", history)
+            .track("pchat", pauseChat.toString())
+        listOf(pausePicks.take(3), pausePicks.drop(3)).forEach { line ->
+            val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            line.forEach { (v, label) ->
+                r.addView(UiKit.button(this, label, primary = pauseChat == v) {
+                    pauseChat = v
+                    pauseLab.text = PauseLen.label(v)
+                    timingSave.set("pchat", v.toString())
+                }, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(UiKit.dp(this@SettingsActivity, 2), 0, UiKit.dp(this@SettingsActivity, 2), 0)
+                })
+            }
+            timing.addView(r)
+        }
+        timing.addView(timingSave.button {
+            prefs.setReplyDelay(num(readMin, 10), num(readMax, 60))
+            prefs.pauseMinutes = num(pause, 60)
+            prefs.maxPerHour = num(perHour, 6)
+            prefs.historySize = num(history, 10)
+            prefs.pauseChatMinutes = pauseChat
+            true
+        })
         c.addView(timing)
+        addGroupCard(c)
 
         // [P017] Overnight sleep schedule (ver010)
         val sleep = UiKit.card(this, "Sleep schedule", "😴")
@@ -448,7 +529,7 @@ class SettingsActivity : Activity() {
             SleepSchedule.display(SleepSchedule.DEFAULT_START, prefs) + "–" +
             SleepSchedule.display(SleepSchedule.DEFAULT_END, prefs) + ".",
             0.85f, false, UiKit.MUTED))
-        val sleepOn = UiKit.switch(this, "Sleep schedule on", prefs.sleepEnabled) {}
+        val sleepOn = UiKit.switch(this, "Sleep schedule on", prefs.sleepEnabled) { on -> prefs.sleepEnabled = on }
         sleep.addView(sleepOn)
         var sleepStartAt = SleepSchedule.minutes(prefs.sleepStart)
         var sleepEndAt = SleepSchedule.minutes(prefs.sleepEnd)
@@ -466,16 +547,37 @@ class SettingsActivity : Activity() {
         }
         sleepStartBtn.setOnClickListener { pickSleep("Start", sleepStartAt, { sleepStartAt = it }) }
         sleepEndBtn.setOnClickListener { pickSleep("End", sleepEndAt, { sleepEndAt = it }) }
-        val sleepTimes = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
+        sleep.addView(sleepStartBtn)
+        sleep.addView(sleepEndBtn)
+        val sleepSave = SectionSave(this)
+            .track("start", SleepSchedule.format(sleepStartAt))
+            .track("end", SleepSchedule.format(sleepEndAt))
+        fun relabelAndDirty() {
+            relabelSleepTimes()
+            sleepSave.set("start", SleepSchedule.format(sleepStartAt))
+            sleepSave.set("end", SleepSchedule.format(sleepEndAt))
         }
-        sleepTimes.addView(sleepStartBtn)
-        sleepTimes.addView(sleepEndBtn)
-        val timeGearRow = UiKit.withGear(this, sleepTimes, "Time format") {
-            SleepSchedule.showFormatChooser(this, prefs) { build() }
-        }
-        InfoMode.mark(timeGearRow.getChildAt(1), "time_format")
-        sleep.addView(timeGearRow)
+        sleepStartBtn.setOnClickListener { pickSleep("Start", sleepStartAt, { sleepStartAt = it; relabelAndDirty() }) }
+        sleepEndBtn.setOnClickListener { pickSleep("End", sleepEndAt, { sleepEndAt = it; relabelAndDirty() }) }
+        sleep.addView(sleepSave.button {
+            SleepSchedule.confirmLongWindow(this, prefs, sleepStartAt, sleepEndAt) {
+                prefs.sleepStart = SleepSchedule.format(sleepStartAt)
+                prefs.sleepEnd = SleepSchedule.format(sleepEndAt)
+                prefs.sleepUserSet = true
+                sleepSave.markSaved()
+            }
+            false
+        })
+        sleep.addView(UiKit.label(this, "Time format", 0.85f, false, UiKit.MUTED).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
+        })
+        val is24 = SleepSchedule.use24h(prefs)
+        sleep.addView(UiKit.button(this, (if (!is24) "●  " else "○  ") + "12-hour (6:29 AM)", primary = !is24) {
+            prefs.timeFormat = "12h"; build()
+        })
+        sleep.addView(UiKit.button(this, (if (is24) "●  " else "○  ") + "24-hour (06:29)", primary = is24) {
+            prefs.timeFormat = "24h"; build()
+        })
         sleep.addView(UiKit.label(this,
             "Sleep now until… starts silence immediately, without changing the hours above. " +
             "A time that has already passed today is taken as tomorrow.",
@@ -537,7 +639,7 @@ class SettingsActivity : Activity() {
         val quiet = UiKit.card(this, "Quiet hours", "🌙")
         quiet.tag = "quiet"
         InfoMode.mark(quiet, "settings_quiet")
-        val quietOn: Switch = UiKit.switch(this, "No replies during quiet hours", prefs.quietOn) {}
+        val quietOn: Switch = UiKit.switch(this, "No replies during quiet hours", prefs.quietOn) { on -> prefs.quietOn = on }
         val qs = UiKit.input(this, "0–23", prefs.quietStart.toString(), number = true)
         val qe = UiKit.input(this, "0–23", prefs.quietEnd.toString(), number = true)
         quiet.addView(quietOn)
@@ -545,117 +647,266 @@ class SettingsActivity : Activity() {
         quiet.addView(qs)
         quiet.addView(UiKit.label(this, "End hour (24h)", 0.85f, false, UiKit.MUTED))
         quiet.addView(qe)
-        c.addView(quiet)
-
-        // [P009] Save everything
-        fun commitSettings() {
-            prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
-            prefs.fallback = fallback.isChecked
-            for (p in AiClient.PROVIDERS) {
-                prefs.setApiKey(p, keys[p]!!.text.toString())
-                prefs.setModel(p, models[p]!!.text.toString())
-            }
-            prefs.systemPrompt = prompt.text.toString()
-            prefs.groups = groups.isChecked
-            prefs.watchWhatsApp = wa.isChecked
-            prefs.watchBusiness = wab.isChecked
-            prefs.ignoreList = ignore.text.toString()
-            prefs.onlyList = only.text.toString()
-            prefs.coexistActive = coexist.isChecked
-            prefs.livePhotos = livePhotos.isChecked
-            prefs.courseNotes = notes.text.toString()
-            prefs.bubbleOn = bubbleOn.isChecked
-            prefs.bubbleMode = chosenMode
-            prefs.bubbleLockScreen = lockSw.isChecked
-            prefs.confirmClear = confirmSw.isChecked
-            prefs.keepAnsweredHours = keepH
-            LockNotify.sync(this)
-            prefs.setReplyDelay(num(readMin, 10), num(readMax, 60))
-            prefs.pauseMinutes = num(pause, 60)
-            prefs.maxPerHour = num(perHour, 6)
-            prefs.historySize = num(history, 10)
-            prefs.sleepEnabled = sleepOn.isChecked
-            prefs.sleepStart = SleepSchedule.format(sleepStartAt)
-            prefs.sleepEnd = SleepSchedule.format(sleepEndAt)
-            prefs.sleepUserSet = true
-            prefs.quietOn = quietOn.isChecked
+        val quietSave = SectionSave(this).watch("qs", qs).watch("qe", qe)
+        quiet.addView(quietSave.button {
             prefs.quietStart = num(qs, 22)
             prefs.quietEnd = num(qe, 7)
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-            finish()
-        }
-        c.addView(UiKit.button(this, "Save") {
-            SleepSchedule.confirmLongWindow(this, prefs, sleepStartAt, sleepEndAt) { commitSettings() }
+            true
         })
-        if (searchQuery.isNotBlank()) filterSettings(searchQuery, empty, panelHits)
+        c.addView(quiet)
+
+        if (searchQuery.isNotBlank()) filterSettings(searchQuery, empty)
     }
 
-    private fun filterSettings(q: String, empty: android.widget.TextView, panelHits: android.widget.LinearLayout) {
+    private fun filterSettings(q: String, empty: android.widget.TextView) {
         val content = empty.parent as? android.widget.LinearLayout ?: return
         var any = false
         for (i in 0 until content.childCount) {
             val v = content.getChildAt(i)
-            if (v === empty || v === panelHits) continue
-            // Keep the Save button visible; it is a Button, not a card
-            if (v is android.widget.Button) { v.visibility = android.view.View.VISIBLE; continue }
+            if (v === empty) continue
             val ok = SettingsQuery.matches(q, SettingsQuery.haystack(v, extraKeywords(v.tag)))
             v.visibility = if (ok || q.isBlank()) android.view.View.VISIBLE else android.view.View.GONE
             if (ok || q.isBlank()) any = true
         }
-        fillPanelHits(q, panelHits)
-        val panelAny = panelHits.childCount > 0
-        empty.visibility = if (!any && !panelAny && q.isNotBlank()) android.view.View.VISIBLE else android.view.View.GONE
+        empty.visibility = if (!any && q.isNotBlank()) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     private fun extraKeywords(tag: Any?): String = when (tag?.toString()) {
+        "display" -> "text size font display zoom save size window layout half full floating card"
         "updates" -> "update version automatic manual check for update"
+        "send" -> "send mode automatic manual draft auto-reply auto reply after replying"
         "profile" -> "profile pin lock backup restore export signature photo security"
         "ai" -> "ai provider chatgpt claude gemini api key model fallback"
         "persona" -> "prompt persona instructions knowledge"
         "chats" -> "chats groups ignore reply-only whatsapp business auto-reply"
-        "lists" -> "waiting officer lists clear confirm answered tabs"
+        "lists" -> "waiting officer lists clear confirm answered tabs quick actions"
         "backup" -> "backup mode cloud api bot coexistence silent"
         "photos" -> "photos picture image live photos"
         "knowledge" -> "knowledge website course timetable extra notes"
-        "floating" -> "floating bubble overlay icon lock screen"
-        "timing" -> "timing reply delay pause hourly limit history"
-        "sleep" -> "sleep sleeping night schedule bedtime wake"
+        "floating" -> "floating bubble overlay icon lock screen accessibility"
+        "timing" -> "timing reply delay pause hourly limit history pause ai"
+        "group" -> "group check whatsapp group invite joined add to groups default group"
+        "sleep" -> "sleep sleeping night schedule bedtime wake time format"
         "quiet" -> "quiet hours night silent mute dnd"
         else -> ""
     }
 
-    private fun fillPanelHits(q: String, host: android.widget.LinearLayout) {
-        host.removeAllViews()
-        if (q.isBlank()) return
-        data class Hit(val title: String, val sub: String, val section: String, val keys: String)
-        val hits = listOf(
-            Hit("Send mode", "In the floating panel gear — Manual or Automatic when you tap reply.", "send",
-                "send mode automatic send manual send draft tap send course link"),
-            Hit("Pause length", "In the floating panel gear — how long Pause AI lasts.", "pause",
-                "pause pause ai pause length"),
-            Hit("Group check options", "In the floating panel gear — default group, invite link and delays.", "group",
-                "group check whatsapp group invite joined add to groups"),
-            Hit("Quick actions & list options", "In the floating panel gear — which buttons to show, confirm before clearing.", "lists",
-                "quick actions tabs lists confirm answered")
-        )
-        for (h in hits) {
-            if (!SettingsQuery.matches(q, h.title + " " + h.sub + " " + h.keys)) continue
-            val card = UiKit.card(this, h.title, "▣")
-            InfoMode.mark(card, "search_panel_jump")
-            card.addView(UiKit.label(this, h.sub, 0.9f, false, UiKit.MUTED))
-            card.addView(UiKit.button(this, "Open in the floating panel", primary = false) {
-                val svc = WaListenerService.instance
-                if (svc != null) {
-                    finish()
-                    svc.openGear(h.section)
-                } else {
-                    android.widget.Toast.makeText(this,
-                        "Open the SINNO icon, then the title-bar gear, to change this.",
-                        android.widget.Toast.LENGTH_LONG).show()
-                }
-            })
-            host.addView(card)
+    private fun choice(label: String, selected: Boolean, onClick: () -> Unit): android.widget.Button =
+        UiKit.button(this, (if (selected) "●  " else "○  ") + label, primary = selected, onClick = onClick)
+
+    private fun addDisplayCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "Text size & display", "Aa")
+        card.tag = "display"
+        InfoMode.mark(card, "text_size")
+        card.addView(UiKit.label(this,
+            "Makes the text on SINNO screens larger or smaller. Tap Save to keep the size (and, if you ticked Save size, to remember it after a restart).",
+            0.85f, false, UiKit.MUTED))
+        val track = SectionSave(this)
+        var appSize = UiKit.textSize(this)
+        var saveOn = prefs.saveTextSize
+        var mode = prefs.panelMode
+        track.track("size", appSize.toString())
+        track.track("save", saveOn.toString())
+        track.track("mode", mode)
+        val sizeLab = UiKit.label(this, appSize.toInt().toString(), 1.1f, true)
+        fun dirty() {
+            sizeLab.text = appSize.toInt().toString()
+            track.set("size", appSize.toString())
+            track.set("save", saveOn.toString())
+            track.set("mode", mode)
         }
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val smaller = UiKit.button(this, "▼", primary = false) { appSize = (appSize - 1f).coerceIn(12f, 28f); dirty() }
+        val bigger = UiKit.button(this, "▲", primary = false) { appSize = (appSize + 1f).coerceIn(12f, 28f); dirty() }
+        val stepLp = android.widget.LinearLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        smaller.layoutParams = stepLp; bigger.layoutParams = stepLp
+        InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
+        row.addView(UiKit.label(this, "Text size", 0.95f, true, UiKit.GREEN_DARK),
+            android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(smaller)
+        row.addView(sizeLab)
+        row.addView(bigger)
+        card.addView(row)
+        val saveBox = android.widget.CheckBox(this).apply {
+            text = "Save size"
+            isChecked = saveOn
+            setOnCheckedChangeListener { _, on -> saveOn = on; dirty() }
+        }
+        InfoMode.mark(saveBox, "save_size")
+        card.addView(saveBox)
+        card.addView(UiKit.button(this, "Reset size to 16", primary = false) {
+            appSize = 16f; dirty()
+        })
+        val layoutLab = UiKit.label(this, "Window layout of the floating panel", 0.95f, true, UiKit.GREEN_DARK).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, UiKit.dp(this@SettingsActivity, 4))
+        }
+        InfoMode.mark(layoutLab, "window_layout")
+        card.addView(layoutLab)
+        card.addView(UiKit.label(this,
+            "Half screen pins the panel to the bottom. Full screen fills the display. Floating card is a movable window.",
+            0.85f, false, UiKit.MUTED))
+        data class Mode(val id: String, val label: String)
+        val modes = listOf(Mode("float", "Floating card"), Mode("half", "Half screen"), Mode("full", "Full screen"))
+        val modeHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        fun paintModes() {
+            modeHost.removeAllViews()
+            modes.forEach { m ->
+                modeHost.addView(choice(m.label, mode == m.id) { mode = m.id; dirty(); paintModes() })
+            }
+        }
+        paintModes()
+        card.addView(modeHost)
+        card.addView(track.button {
+            UiKit.sessionTextSize = appSize
+            prefs.saveTextSize = saveOn
+            if (saveOn) {
+                prefs.textSize = appSize
+                prefs.panelTextSize = appSize
+                prefs.savePanelSize = true
+            }
+            prefs.panelMode = mode
+            true
+        })
+        c.addView(card)
+    }
+
+    private fun addSendModeCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "Auto-reply / Send mode", "🤖")
+        card.tag = "send"
+        InfoMode.mark(card, "send_mode")
+        card.addView(UiKit.switch(this, "Auto-reply ON", prefs.enabled) { on ->
+            prefs.enabled = on
+            Toast.makeText(this, if (on) "Auto-reply ON" else "Auto-reply OFF", Toast.LENGTH_SHORT).show()
+        })
+        if (prefs.coexistActive) {
+            card.addView(UiKit.label(this, "Backup mode: Cloud API bot is active", 0.85f, false, UiKit.RED))
+        }
+        card.addView(UiKit.label(this,
+            "Send mode is used when you tap SINNO, reply to this chat.",
+            0.85f, false, UiKit.MUTED))
+        val track = SectionSave(this)
+        var sendAuto = prefs.autoSendScreen
+        var post = prefs.postReplyGroupCheck
+        track.track("send", sendAuto.toString())
+        track.track("post", post)
+        val sendHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val postHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        fun paintSend() {
+            sendHost.removeAllViews()
+            listOf(false to ("Manual" to "SINNO drafts the reply; you review it and tap Send yourself."),
+                true to ("Automatic" to "SINNO sends the reply to the customer directly, with no extra tap.")
+            ).forEach { (auto, labels) ->
+                sendHost.addView(choice(labels.first + " — " + labels.second, sendAuto == auto) {
+                    sendAuto = auto; track.set("send", auto.toString()); paintSend()
+                })
+            }
+        }
+        fun paintPost() {
+            postHost.removeAllViews()
+            listOf(
+                "off" to ("Off" to "Do not check after a reply."),
+                "manual" to ("Manual" to "After the reply is sent, a Check group button appears; tap it to check."),
+                "auto" to ("Automatic" to "After the reply is sent, SINNO checks by itself.")
+            ).forEach { (id, labels) ->
+                postHost.addView(choice(labels.first + " — " + labels.second, post == id) {
+                    post = id; track.set("post", id); paintPost()
+                })
+            }
+        }
+        paintSend(); paintPost()
+        card.addView(sendHost)
+        card.addView(UiKit.label(this, "After replying: check WhatsApp group", 0.95f, true, UiKit.GREEN_DARK).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, UiKit.dp(this@SettingsActivity, 4))
+        })
+        card.addView(UiKit.label(this,
+            "Used after a reply is actually sent, to see whether this person is already in a SINNOVATE WhatsApp group. SINNO never adds them unless you tap Add.",
+            0.85f, false, UiKit.MUTED))
+        card.addView(postHost)
+        card.addView(track.button {
+            prefs.autoSendScreen = sendAuto
+            prefs.postReplyGroupCheck = post
+            true
+        })
+        c.addView(card)
+    }
+
+    private fun addGroupCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "Group check", "👥")
+        card.tag = "group"
+        InfoMode.mark(card, "group_gear")
+        card.addView(UiKit.label(this,
+            "Opens each person's chat and contact info; if a SINNOVATE group is already under Groups in common they are marked Joined, otherwise Add to groups is used with the default group below, falling back to the invite link if adding is blocked.",
+            0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.label(this, "Default group", 0.95f, true, UiKit.GREEN_DARK).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
+        })
+        val cur = prefs.groupCheckName
+        val isG2 = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_2)
+        val isG1 = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_1)
+        val track = SectionSave(this)
+        var chosen = when {
+            isG2 -> "g2"
+            isG1 -> "g1"
+            else -> "custom"
+        }
+        val name = UiKit.input(this, "Custom group name (exact, as shown in WhatsApp)", if (!isG1 && !isG2) cur else "")
+        name.isEnabled = chosen == "custom"
+        track.track("which", chosen).watch("name", name)
+        val whichHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        fun paintWhich() {
+            whichHost.removeAllViews()
+            listOf("g2" to GroupFlow.GROUP_2 + "  (default)", "g1" to GroupFlow.GROUP_1, "custom" to "Custom name").forEach { (id, label) ->
+                whichHost.addView(choice(label, chosen == id) {
+                    chosen = id
+                    name.isEnabled = id == "custom"
+                    track.set("which", id)
+                    paintWhich()
+                })
+            }
+        }
+        paintWhich()
+        card.addView(whichHost)
+        card.addView(name)
+        val link = UiKit.input(this, "Group invite link", prefs.groupInviteLink)
+        val tpl = UiKit.input(this, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
+        val dmin = UiKit.input(this, "Delay min (s)", prefs.groupDelayMin.toString(), number = true)
+        val dmax = UiKit.input(this, "Delay max (s)", prefs.groupDelayMax.toString(), number = true)
+        track.watch("link", link).watch("tpl", tpl).watch("dmin", dmin).watch("dmax", dmax)
+        card.addView(UiKit.label(this, "Group invite link", 0.85f, false, UiKit.MUTED))
+        card.addView(link)
+        card.addView(UiKit.label(this, "Invite message ({name} {link})", 0.85f, false, UiKit.MUTED))
+        card.addView(tpl)
+        card.addView(UiKit.label(this, "Delay between contacts (seconds, randomised)", 0.85f, false, UiKit.MUTED))
+        val delays = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+        delays.addView(dmin, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(0, 0, UiKit.dp(this@SettingsActivity, 6), 0)
+        })
+        delays.addView(dmax, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(delays)
+        card.addView(UiKit.switch(this, "Check only, don't add", prefs.groupCheckOnly) { on -> prefs.groupCheckOnly = on })
+        card.addView(UiKit.switch(this, "Send invite link if adding fails", prefs.groupInviteOnFail) { on -> prefs.groupInviteOnFail = on })
+        card.addView(track.button {
+            val group = when (chosen) {
+                "g2" -> GroupFlow.GROUP_2
+                "g1" -> GroupFlow.GROUP_1
+                else -> name.text.toString().trim()
+            }
+            if (group.isBlank() || GroupFlow.isStatusRow(group)) {
+                Toast.makeText(this, "Type a valid group name (not My status)", Toast.LENGTH_SHORT).show()
+                return@button false
+            }
+            prefs.groupCheckName = group
+            prefs.groupInviteLink = link.text.toString()
+            prefs.groupInviteTemplate = tpl.text.toString()
+            prefs.groupDelayMin = num(dmin, 8)
+            prefs.groupDelayMax = num(dmax, 12)
+            true
+        })
+        c.addView(card)
     }
 
     // [P010] Send one short test question with the key/model typed on screen (not yet saved)

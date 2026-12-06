@@ -29,6 +29,8 @@
  *               (with a search bar and clearly divided sections); the small standalone gears are gone.
  *               A019 also restores the icon once a blocking window is gone, and ignores stale
  *               usage-stats / SystemUI transients that used to hide it for good.
+ *               A020: the title-bar gear opens the complete Settings screen in one tap;
+ *               window layout (Half/Full/card) lives in Text size & display; the ⋮ button is gone.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -540,8 +542,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             clipToOutline = true
         }
 
-        // Header: ☰ modules · ⠿ drag handle · title · i · gear · profile · ⋮ (window layout) · minimize,
-        // with the version in small type at the very top right (A018)
+        // Header: ☰ modules · ⠿ drag handle · title + version · badge · i · gear · profile · minimize
         val head = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -556,12 +557,17 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
         InfoMode.mark(handle, "header_drag")
         head.addView(handle)
+        val titleCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val title = text("SINNO-MSG", minOf(size() + 1f, 16f), Color.WHITE, true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         InfoMode.mark(title, "header_drag")
-        head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        titleCol.addView(title)
+        val ver = text(AppVersion.installedLabel(svc), 8f, 0xCCFFFFFF.toInt(), false)
+        InfoMode.mark(ver, "version")
+        titleCol.addView(ver)
+        head.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val status = ReplyStatus.badge(ctx, compact = true) { kind ->
             closeSheet()
             when (kind) {
@@ -578,32 +584,19 @@ class FloatingBubble(private val svc: WaListenerService) {
         InfoMode.mark(iBtn, "info")
         infoBtnView = iBtn
         head.addView(iBtn)
-        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { closeSheet(); gearOpen = !gearOpen; page = null; setPanelFocusable(false); renderBody(); rebuildHeaderLater() }
+        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", false) {
+            closeSheet()
+            openApp { SettingsActivity.open(svc) }
+        }
         InfoMode.mark(gearBtn, "header_gear")
         head.addView(gearBtn)
         val profBtn = profileButton()
         head.addView(profBtn)
-        val moreBtn = imgBtn(R.drawable.ic_more, "Window layout", sheetKind == "more") {
-            openSheet("more", left = false, widthDp = 190, topPx = headHeight()) { box ->
-                box.addView(menuItem(if (m == "half") "▭  Floating card" else "◫  Half screen", "header_half") {
-                    prefs.panelMode = if (m == "half") "float" else "half"; rebuildPanel()
-                })
-                box.addView(menuItem(if (m == "full") "▭  Floating card" else "⛶  Full screen", "header_full") {
-                    prefs.panelMode = if (m == "full") "float" else "full"; rebuildPanel()
-                })
-            }
-        }
-        InfoMode.mark(moreBtn, "header_more")
-        head.addView(moreBtn)
         val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimize() }
         InfoMode.mark(minBtn, "header_min")
         head.addView(minBtn)
         val headWrap = FrameLayout(ctx).apply { setBackgroundColor(GREEN_DARK) }
         headWrap.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val ver = text(AppVersion.installedLabel(svc), 8f, 0xCCFFFFFF.toInt(), false)
-        InfoMode.mark(ver, "version")
-        headWrap.addView(ver, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.END).apply { setMargins(0, dp(1), dp(6), 0) })
         headView = headWrap
         root.addView(headWrap)
         val upHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -1279,17 +1272,10 @@ class FloatingBubble(private val svc: WaListenerService) {
     // A019: open the one main gear sheet, optionally scrolled to a section or with search focused
     fun openGear(section: String? = null, focusSearch: Boolean = false) {
         closeSheet()
+        gearOpen = false
         page = null
-        gearOpen = true
-        val search = focusSearch || section == "search"
-        gearFocus = if (search) "search" else section
-        if (section != null && section != "search") gearCollapsed.remove(section)
-        setPanelFocusable(search || section == "sleep" || section == "group")
-        if (panelView == null) {
-            if (bubbleView != null) openPanel() else { showBubble(); openPanel() }
-        } else {
-            renderBody()
-        }
+        if (focusSearch || section == "search") openApp { SettingsActivity.openSearch(svc) }
+        else openApp { SettingsActivity.open(svc, section) }
     }
 
     private fun scrollPanelTo(v: View) {
@@ -2395,10 +2381,10 @@ class FloatingBubble(private val svc: WaListenerService) {
         val maxW = (sh.width.takeIf { it > 0 } ?: dp(340)) - dp(16)
         val lp = FrameLayout.LayoutParams(minOf(dp(widthDp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT,
             (if (left) Gravity.START else Gravity.END) or Gravity.TOP).apply { setMargins(dp(6), topPx + dp(4), dp(6), dp(6)) }
-        val at = maxOf(0, sh.childCount - 1)            // below the info-mode catcher
-        sh.addView(scrim, at, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        // A020: add the sheet on top of the info-mode catcher so taps reach the menu
+        sh.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             .apply { topMargin = topPx })
-        sh.addView(scroll, at + 1, lp)
+        sh.addView(scroll, lp)
         sheetScrim = scrim
         sheetView = scroll
         applyInfoChrome()

@@ -169,12 +169,7 @@ object ReplyStatus {
         when (kind) {
             Kind.SLEEPING -> SettingsActivity.open(ctx, "sleep")
             Kind.QUIET -> SettingsActivity.open(ctx, "quiet")
-            Kind.AUTO_OFF -> {
-                val i = Intent(ctx, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                ctx.startActivity(i)
-            }
+            Kind.AUTO_OFF -> SettingsActivity.open(ctx, "send")
             Kind.AWAKE -> { }
         }
     }

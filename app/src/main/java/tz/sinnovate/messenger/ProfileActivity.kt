@@ -148,14 +148,19 @@ class ProfileActivity : Activity() {
         prof.addView(UiKit.label(this,
             "When on, the signature is added on its own line at the end of each reply SINNO sends or writes. Drafts you copy yourself are not changed.",
             0.8f, false, UiKit.MUTED))
-        prof.addView(UiKit.button(this, "Save profile") {
+        val profSave = SectionSave(this)
+            .watch("name", name).watch("role", role).watch("office", office)
+            .watch("phone", phone).watch("sig", sig)
+            .track("sigOn", sigOn.isChecked.toString())
+        sigOn.setOnCheckedChangeListener { _, on -> profSave.set("sigOn", on.toString()) }
+        prof.addView(profSave.button {
             prefs.profName = name.text.toString()
             prefs.profRole = role.text.toString()
             prefs.profOffice = office.text.toString()
             prefs.profPhone = phone.text.toString()
             prefs.profSignature = sig.text.toString()
             prefs.profAppendSignature = sigOn.isChecked
-            toast("Profile saved")
+            true
         })
         c.addView(prof)
 

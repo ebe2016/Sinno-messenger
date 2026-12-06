@@ -1,7 +1,8 @@
 /*
  * File: UiKit.kt
  * Purpose: Shared look and building blocks for the app's screens.
- * What it does: Builds the green title bar (with the gear button), text size and Save size in the title-bar gear (so the size survives app restarts
+ * What it does: Builds the green title bar (with the gear button). The gear opens the complete
+ *               Settings panel in one tap (A020). Text size and Save size live in that panel.
  *               and updates), a title-bar Info 'i', white cards, labels, inputs, switches and buttons, all sized
  *               from the chosen text size.
  *               A019: a compact Sleeping / Quiet hours / Auto off badge in the title bar, live-updated.
@@ -55,7 +56,7 @@ object UiKit {
 
     // [P001] Whole screen: title bar + text-size bar + scrolling content; returns the content column
     fun screen(act: Activity, title: String, onGear: (() -> Unit)?, onBack: (() -> Unit)?,
-               extraTop: View? = null): LinearLayout {
+               extraTop: View? = null, showGear: Boolean = true): LinearLayout {
         val root = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
 
         val bar = LinearLayout(act).apply {
@@ -85,9 +86,13 @@ object UiKit {
         val iBtn = InfoMode.infoButton(act, false, onDark = true) { applyInfoChrome(act, root) }
         InfoMode.mark(iBtn, "info")
         bar.addView(iBtn)
-        bar.addView(iconButton(act, R.drawable.ic_gear, "Options") {
-            showTitleGearSheet(act, onGear)
-        })
+        if (showGear) {
+            val gear = iconButton(act, R.drawable.ic_gear, "Settings") {
+                SettingsActivity.open(act)
+            }
+            InfoMode.mark(gear, "header_gear")
+            bar.addView(gear)
+        }
         val ver = TextView(act).apply {
             text = AppVersion.installedLabel(act)
             setTextColor(0xCCFFFFFF.toInt())
@@ -156,80 +161,6 @@ object UiKit {
             setPadding(p, p, p, p)
             setOnClickListener { onClick() }
         }
-
-    // [P002] Title-bar gear: text size (and Save size), plus the screen's own gear action if any
-    private fun showTitleGearSheet(act: Activity, onGear: (() -> Unit)?) {
-        val prefs = Prefs(act)
-        val box = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = dp(act, 8)
-            setPadding(p, p, p, p)
-        }
-        val searchBtn = button(act, "🔎  Search settings", primary = true) {
-            SettingsActivity.openSearch(act)
-        }
-        InfoMode.mark(searchBtn, "settings_search")
-        box.addView(searchBtn)
-        box.addView(divider(act))
-        val size = textSize(act)
-        val sizeLab = label(act, "Text size", 1f, true, GREEN_DARK)
-        InfoMode.mark(sizeLab, "text_size")
-        box.addView(sizeLab)
-        box.addView(label(act, "Makes the text on this screen larger or smaller.", 0.85f, false, MUTED))
-        fun change(delta: Float) {
-            val v = (textSize(act) + delta).coerceIn(12f, 28f)
-            sessionTextSize = v
-            if (prefs.saveTextSize) prefs.textSize = v
-            act.recreate()
-        }
-        val row = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val smaller = smallButton(act, "▼") { change(-1f) }
-        val bigger = smallButton(act, "▲") { change(1f) }
-        InfoMode.mark(smaller, "text_size")
-        InfoMode.mark(bigger, "text_size")
-        row.addView(smaller)
-        row.addView(label(act, size.toInt().toString(), 1.1f, true, INK).apply {
-            setPadding(dp(act, 10), 0, dp(act, 10), 0)
-        })
-        row.addView(bigger)
-        box.addView(row)
-        val save = CheckBox(act).apply {
-            text = "Save size"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.9f)
-            isChecked = prefs.saveTextSize
-            setOnCheckedChangeListener { _, on ->
-                prefs.saveTextSize = on
-                if (on) prefs.textSize = textSize(act)
-            }
-        }
-        InfoMode.mark(save, "save_size")
-        box.addView(save)
-        val reset = button(act, "Reset size to 16", primary = false) {
-            sessionTextSize = 16f
-            if (prefs.saveTextSize) prefs.textSize = 16f
-            act.recreate()
-        }
-        InfoMode.mark(reset, "text_size_gear")
-        box.addView(reset)
-        updateModeRows(act, box)
-        replyDelayRows(act, box)
-        if (onGear != null) {
-            box.addView(button(act, "Settings", primary = true, onClick = onGear))
-        }
-        val wrap = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = dp(act, 16)
-            setPadding(p, p, p, p)
-            addView(box)
-        }
-        android.app.AlertDialog.Builder(act)
-            .setView(ScrollView(act).apply { addView(wrap) })
-            .setNegativeButton("Close", null)
-            .show()
-    }
 
     // A018: "Check for updates: Automatic / Manual" (same pref as the floating panel's gear)
     fun updateModeRows(ctx: Context, parent: LinearLayout) {
