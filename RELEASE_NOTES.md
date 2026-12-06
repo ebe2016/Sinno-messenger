@@ -1,3 +1,13 @@
+A035 – "How the AI should reply" is now inside Settings → AI setup.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+AI instructions moved. The box with your instructions for the AI (role, tone, language rules, what to say), its "Reset to default text" button and its own Save button now sit inside AI setup, under Main AI and Fallback, headed "✍ How the AI should reply". It is no longer a separate section on the App settings and Profile screens. Searching "how the ai", "instructions", "prompt" or "rules" opens AI setup. The AI jobs row "How the AI should reply" opens AI setup. The Quick actions and Officer tab settings, which have no AI setup, still show it as its own section. Your saved instructions are unchanged.
+
+✔ Done on AI setup now saves both the Main AI choice and the instructions if either was edited.
+
+Package id and signing key are unchanged, so this installs over A034. The release file is SINNOGRAM_A035.apk (exactly one APK).
+
 A034 – Settings: dropdowns instead of big option buttons, three views (List, Cards, Steps), sort by unattended, ✔ Done / ✖ Not now on every section, and a 🔔 bell for AI problems.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

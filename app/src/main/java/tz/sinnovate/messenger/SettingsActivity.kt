@@ -15,6 +15,7 @@
  *               A019: a keyword search at the top; stronger section headers.
  *               A020: the title-bar gear (app screens and the floating panel) opens this
  *               complete Settings panel in one tap. Every section lives here.
+ *               A035: "How the AI should reply" (instructions + Save) moved inside AI setup.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -314,20 +315,12 @@ class SettingsActivity : Activity() {
         if (include("ai_jobs")) addAiJobsCard(c)
         if (include("ai")) addAiSetupCards(c)
 
-        if (include("persona")) {
-        // [P004] Persona prompt
+        // [P004] Persona prompt. A035: on screens that show AI setup it lives inside AI setup;
+        // the Quick / Officer tab settings (no AI setup there) still show it as its own section.
+        if (include("persona") && !include("ai")) {
         val persona = UiKit.card(this, "How the AI should reply", "✍")
         persona.tag = "persona"
-        val prompt = UiKit.input(this, "Instructions for the AI", prefs.systemPrompt, lines = 6)
-        persona.addView(prompt)
-        val personaSave = SectionSave(this).watch("prompt", prompt)
-        persona.addView(UiKit.button(this, "Reset to default text", primary = false) {
-            prompt.setText(Prefs.DEFAULT_PROMPT)
-        })
-        persona.addView(personaSave.button {
-            prefs.systemPrompt = prompt.text.toString()
-            true
-        })
+        addPersonaBlock(persona)
         c.addView(persona)
         }
 
@@ -850,7 +843,8 @@ class SettingsActivity : Activity() {
         "log" -> "activity log refresh clear history sent"
         "profile" -> "profile pin lock backup restore export signature photo security app settings text size window floating sleep ai updates"
         "about" -> "about version sinnogram"
-        "ai" -> "ai setup provider chatgpt openai claude anthropic gemini google api key model fallback connect"
+        "ai" -> "ai setup provider chatgpt openai claude anthropic gemini google api key model fallback connect " +
+            "how the ai should reply prompt persona instructions rules role tone"
         "ai_provider" -> "connect api key openai chatgpt anthropic claude google gemini ai studio disconnect connected paste clipboard model test"
         "ai_jobs" -> "ai jobs auto-reply follow-up officer hand over group check course answers photos role persona instructions fallback work"
         "persona" -> "prompt persona instructions knowledge"
@@ -1225,10 +1219,28 @@ class SettingsActivity : Activity() {
             prefs.postReplyGroupCheck != "off",
             "Mode: " + prefs.postReplyGroupCheck + ". Checks whether the customer joined your WhatsApp group.", "group")
         jobRow(card, "How the AI should reply (role and instructions)", null,
-            "Your instruction text: tone, language rules and what to say.", "persona")
+            "Your instruction text: tone, language rules and what to say. In AI setup.",
+            if (include("ai")) "ai" else "persona")
         jobRow(card, "Try another AI if the main one fails", prefs.fallback,
             "Main AI: " + AiClient.label(prefs.provider) + ". Fallback uses any other AI that is connected.", "ai")
         c.addView(card)
+    }
+
+    // [P014] A035: instructions box + Reset + its own Save (used inside AI setup, or alone)
+    private fun addPersonaBlock(host: android.widget.LinearLayout) {
+        host.addView(UiKit.label(this,
+            "Instructions for the AI: role, tone, language rules and what to say. Tap Save after editing.",
+            0.85f, false, UiKit.MUTED))
+        val prompt = UiKit.input(this, "Instructions for the AI", prefs.systemPrompt, lines = 6)
+        host.addView(prompt)
+        val personaSave = SectionSave(this).watch("prompt", prompt)
+        host.addView(UiKit.button(this, "Reset to default text", primary = false) {
+            prompt.setText(Prefs.DEFAULT_PROMPT)
+        })
+        host.addView(personaSave.button {
+            prefs.systemPrompt = prompt.text.toString()
+            true
+        })
     }
 
     // ---- A024: AI setup -------------------------------------------------------------------------
@@ -1260,6 +1272,10 @@ class SettingsActivity : Activity() {
             prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
             true
         })
+        // A035: the AI's instructions belong to AI setup (own Save button)
+        ai.addView(UiKit.divider(this))
+        ai.addView(UiKit.sectionHeading(this, "✍ How the AI should reply"))
+        addPersonaBlock(ai)
         // A034: test path for the 🔔 bell
         ai.addView(UiKit.sectionHeading(this, "Test the 🔔 AI alert"))
         ai.addView(UiKit.label(this,

@@ -16,6 +16,7 @@
  *               section title shows ✔ Done / ✖ Not now / • To do. State is kept per section key in
  *               Prefs. Search keeps working in every view: while searching, all matching sections
  *               are shown (opened), whatever the view and the "only unattended" switch.
+ *               A035: ✔ Done runs every unsaved Save in a section (AI setup has two).
  */
 package tz.sinnovate.messenger
 
@@ -285,8 +286,9 @@ class SettingsViews(
 
     // ---- Done / Not now ----
     private fun markDone(s: Section) {
-        val save = findSave(s.card)
-        if (save != null && save.isEnabled) {
+        // A035: a section can hold more than one Save (AI setup + its instructions); run each dirty one
+        for (save in findSaves(s.card)) {
+            if (!save.isEnabled) continue
             save.performClick()
             if (save.isEnabled) {   // the section's own Save refused (e.g. a value is missing)
                 Toast.makeText(act, "Fix this section first, then tap ✔ Done", Toast.LENGTH_LONG).show()
@@ -316,10 +318,10 @@ class SettingsViews(
         }
     }
 
-    private fun findSave(v: View): Button? {
-        if (v is Button && InfoMode.keyOf(v) == "section_save") return v
-        if (v is ViewGroup) for (i in 0 until v.childCount) findSave(v.getChildAt(i))?.let { return it }
-        return null
+    private fun findSaves(v: View, out: MutableList<Button> = mutableListOf()): List<Button> {
+        if (v is Button && InfoMode.keyOf(v) == "section_save") out.add(v)
+        if (v is ViewGroup) for (i in 0 until v.childCount) findSaves(v.getChildAt(i), out)
+        return out
     }
 
     private fun scroll(): ScrollView = act.window.decorView.findViewWithTag<ScrollView>("sinno_scroll") ?: ScrollView(act)
