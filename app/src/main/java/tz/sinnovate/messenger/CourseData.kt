@@ -126,7 +126,7 @@ object CourseData {
         val site = prefs.knowSite.ifBlank { bundled(prefs) }
         if (site.isNotBlank()) sb.append(site.trim()).append("\n")
         if (prefs.knowLive.isNotBlank()) {
-            val at = SimpleDateFormat("dd MMM HH:mm", Locale.US).format(Date(prefs.knowAt))
+            val at = SleepSchedule.dateTime(prefs.knowAt, prefs)
             sb.append("\n===== LIVE COPY OF THE WEBSITE'S COURSE AND TIMETABLE RECORDS (downloaded $at; if it differs from the page text above, this is newer) =====\n")
                 .append(prefs.knowLive.trim()).append("\n")
         }
@@ -145,5 +145,5 @@ object CourseData {
     fun status(prefs: Prefs): String =
         if (prefs.knowAt == 0L) "Knowledge not downloaded yet (using the copy inside the app)"
         else "Website text ${prefs.knowSite.length / 1000} KB · extra notes ${prefs.knowExtra.length / 1000} KB · updated " +
-            SimpleDateFormat("dd MMM HH:mm", Locale.US).format(Date(prefs.knowAt))
+            SleepSchedule.dateTime(prefs.knowAt, prefs)
 }

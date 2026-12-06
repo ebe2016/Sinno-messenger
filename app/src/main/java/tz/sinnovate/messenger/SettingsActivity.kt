@@ -386,25 +386,38 @@ class SettingsActivity : Activity() {
         sleep.addView(UiKit.label(this,
             "During these hours the account stays silent (no automatic replies or group checks). " +
             "Messages that arrive are left as Waiting and are not auto-replied when the window ends. " +
-            "Times use this phone's clock. Default 00:30–05:00.",
+            "Times use this phone's clock. Default " +
+            SleepSchedule.display(SleepSchedule.DEFAULT_START, prefs) + "–" +
+            SleepSchedule.display(SleepSchedule.DEFAULT_END, prefs) + ".",
             0.85f, false, UiKit.MUTED))
         val sleepOn = UiKit.switch(this, "Sleep schedule on", prefs.sleepEnabled) {}
         sleep.addView(sleepOn)
         var sleepStartAt = SleepSchedule.minutes(prefs.sleepStart)
         var sleepEndAt = SleepSchedule.minutes(prefs.sleepEnd)
-        val sleepStartBtn = UiKit.button(this, "Start  " + SleepSchedule.format(sleepStartAt), primary = false) {}
-        val sleepEndBtn = UiKit.button(this, "End  " + SleepSchedule.format(sleepEndAt), primary = false) {}
-        fun pickSleep(title: String, initial: Int, set: (Int) -> Unit, btn: android.widget.Button) {
-            TimePickerDialog(this, { _, h, m ->
-                val v = h * 60 + m
-                set(v)
-                btn.text = title + "  " + SleepSchedule.format(v)
-            }, initial / 60, initial % 60, true).show()
+        val sleepStartBtn = UiKit.button(this, SleepSchedule.startLabel(sleepStartAt, prefs), primary = false) {}
+        val sleepEndBtn = UiKit.button(this, SleepSchedule.endLabel(sleepEndAt, prefs), primary = false) {}
+        fun relabelSleepTimes() {
+            sleepStartBtn.text = SleepSchedule.startLabel(sleepStartAt, prefs)
+            sleepEndBtn.text = SleepSchedule.endLabel(sleepEndAt, prefs)
         }
-        sleepStartBtn.setOnClickListener { pickSleep("Start", sleepStartAt, { sleepStartAt = it }, sleepStartBtn) }
-        sleepEndBtn.setOnClickListener { pickSleep("End", sleepEndAt, { sleepEndAt = it }, sleepEndBtn) }
-        sleep.addView(sleepStartBtn)
-        sleep.addView(sleepEndBtn)
+        fun pickSleep(title: String, initial: Int, set: (Int) -> Unit) {
+            TimePickerDialog(this, { _, h, m ->
+                set(h * 60 + m)
+                relabelSleepTimes()
+            }, initial / 60, initial % 60, SleepSchedule.use24h(prefs)).show()
+        }
+        sleepStartBtn.setOnClickListener { pickSleep("Start", sleepStartAt, { sleepStartAt = it }) }
+        sleepEndBtn.setOnClickListener { pickSleep("End", sleepEndAt, { sleepEndAt = it }) }
+        val sleepTimes = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        sleepTimes.addView(sleepStartBtn)
+        sleepTimes.addView(sleepEndBtn)
+        val timeGearRow = UiKit.withGear(this, sleepTimes, "Time format") {
+            SleepSchedule.showFormatChooser(this, prefs) { build() }
+        }
+        InfoMode.mark(timeGearRow.getChildAt(1), "time_format")
+        sleep.addView(timeGearRow)
         sleep.addView(UiKit.label(this,
             "Sleep now until… starts silence immediately, without changing the hours above. " +
             "A time that has already passed today is taken as tomorrow.",
@@ -418,7 +431,7 @@ class SettingsActivity : Activity() {
                 return
             }
             prefs.sleepOverrideUntil = until
-            val note = SleepSchedule.skipNote(prefs) ?: ("Sleeping until " + SleepSchedule.clock(until))
+            val note = SleepSchedule.skipNote(prefs) ?: ("Sleeping until " + SleepSchedule.clock(until, prefs))
             sleepNowStatus.text = note
             sleepNowStatus.setTextColor(UiKit.RED)
             Toast.makeText(this, "$how – $note", Toast.LENGTH_LONG).show()
@@ -438,26 +451,27 @@ class SettingsActivity : Activity() {
             "2 hours" to { SleepSchedule.plusHours(2) },
             "4 hours" to { SleepSchedule.plusHours(4) },
             "8 hours" to { SleepSchedule.plusHours(8) },
-            "Until 05:00" to { SleepSchedule.todayOrTomorrow("05:00") },
-            "Until tomorrow 08:00" to { SleepSchedule.tomorrowAt("08:00") }
+            SleepSchedule.untilChip(5 * 60, prefs) to { SleepSchedule.todayOrTomorrow("05:00") },
+            SleepSchedule.untilChip(8 * 60, prefs, tomorrow = true) to { SleepSchedule.tomorrowAt("08:00") }
         ).forEach { (label, until) ->
             sleep.addView(UiKit.button(this, label, primary = false) { applySleepNow(until(), label) })
         }
         sleep.addView(UiKit.button(this, "Pick a time…", primary = false) {
             val now = java.util.Calendar.getInstance()
             TimePickerDialog(this, { _, h, m ->
-                applySleepNow(SleepSchedule.todayOrTomorrow("%02d:%02d".format(h, m)), "Until " + SleepSchedule.format(h * 60 + m))
-            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true).show()
+                applySleepNow(SleepSchedule.todayOrTomorrow(h * 60 + m), SleepSchedule.untilChip(h * 60 + m, prefs))
+            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), SleepSchedule.use24h(prefs)).show()
         })
-        val typed = UiKit.input(this, "Or type a time, e.g. 08:00", "")
+        val typed = UiKit.input(this, SleepSchedule.typeHint(prefs), "")
         sleep.addView(typed)
         sleep.addView(UiKit.button(this, "Sleep until that time") {
             val raw = typed.text.toString().trim()
-            if (raw.isEmpty() || !raw.contains(":")) {
-                Toast.makeText(this, "Type a time such as 08:00", Toast.LENGTH_SHORT).show()
+            val mins = SleepSchedule.parseFlexible(raw)
+            if (mins == null) {
+                Toast.makeText(this, SleepSchedule.typeError(prefs), Toast.LENGTH_SHORT).show()
                 return@button
             }
-            applySleepNow(SleepSchedule.todayOrTomorrow(raw), "Until " + SleepSchedule.normalize(raw))
+            applySleepNow(SleepSchedule.todayOrTomorrow(mins), SleepSchedule.untilChip(mins, prefs))
         })
         c.addView(sleep)
 
@@ -476,7 +490,7 @@ class SettingsActivity : Activity() {
         c.addView(quiet)
 
         // [P009] Save everything
-        c.addView(UiKit.button(this, "Save") {
+        fun commitSettings() {
             prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
             prefs.fallback = fallback.isChecked
             for (p in AiClient.PROVIDERS) {
@@ -518,6 +532,9 @@ class SettingsActivity : Activity() {
             prefs.quietEnd = num(qe, 7)
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
             finish()
+        }
+        c.addView(UiKit.button(this, "Save") {
+            SleepSchedule.confirmLongWindow(this, prefs, sleepStartAt, sleepEndAt) { commitSettings() }
         })
     }
 

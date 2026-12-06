@@ -22,9 +22,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.Random
 import java.util.concurrent.CountDownLatch
 
@@ -423,7 +420,6 @@ class GroupCheck(
     }
 
     private fun buildReport(group: String, skipped: Int, rows: List<Row>, stopped: Boolean): String {
-        val fmt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.US)
         fun sect(title: String, want: String) = buildString {
             val list = rows.filter { it.outcome == want }
             append("\n$title (${list.size})\n")
@@ -432,7 +428,7 @@ class GroupCheck(
         }
         return buildString {
             append("WhatsApp group check: $group\n")
-            append(fmt.format(Date()) + " (Africa/Dar es Salaam)\n")
+            append(SleepSchedule.dateTimeLong(System.currentTimeMillis(), prefs) + " (Africa/Dar es Salaam)\n")
             if (stopped) append("Stopped early by you, or the screen went off.\n")
             append("Skipped $skipped already joined (not opened this run).\n")
             append("Processed ${rows.size} contact(s).\n")

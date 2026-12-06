@@ -10,11 +10,11 @@ package tz.sinnovate.messenger
 object HelpTexts {
 
     private val all = mapOf(
-        "info" to "Info mode: tap any control to read a short explanation of what it does. Nothing is changed until you leave Info mode.",
-        "text_size" to "Makes the text in this screen larger or smaller. It only applies here until you tick Save size.",
+        "info" to "Info mode: the i in the green title bar turns this on. Then tap any control to read a short explanation of what it does. Nothing is changed until you leave Info mode.",
+        "text_size" to "Makes the text in this screen larger or smaller. You will find it in the title-bar gear, together with Save size.",
         "save_size" to "When ticked, the text size you set is remembered the next time you open SINNO.",
         "text_size_gear" to "Reset the text size to 16, or save the current size so it is kept after a restart.",
-        "header_gear" to "Opens the panel's settings: updates, the floating icon, lock screen, and which quick actions are shown.",
+        "header_gear" to "Opens the panel's settings: text size and Save size, updates, the floating icon, lock screen, and which quick actions are shown.",
         "header_half" to "Docks the panel to the bottom half of the screen. Tap again to float it as a card you can move.",
         "header_full" to "Expands the panel to fill the screen. Tap again to return to the floating card.",
         "header_min" to "Closes the panel and leaves only the small SINNO icon, which you can drag and tap to reopen.",
@@ -36,6 +36,7 @@ object HelpTexts {
         "pause_gear" to "Choose how long Pause AI lasts: 15 minutes up to several hours, until tomorrow, or a custom time.",
         "sleep_now" to "Starts a one-off sleep immediately, until a time you pick. Auto-replies and group checks stay off until then. This does not change the regular 00:30–05:00 schedule.",
         "wake_now" to "Clears the one-off Sleep now. The regular overnight schedule still applies if you are inside those hours.",
+        "time_format" to "Choose whether clock times are shown in 12-hour form (6:29 AM) or 24-hour form (06:29). Until you pick, SINNO follows the phone's own setting. In 24-hour form a small (24-hour) hint appears next to Start.",
         "sleep_gear" to "Turn the regular overnight sleep schedule on or off, and set its start and end times on this phone's clock.",
         "officer_send" to "Adds the open chat to the Officer list, so a person can follow it up.",
         "group_check" to "Goes through your 1-to-1 chats and adds people to the default WhatsApp group, or marks them as already joined. Blocked during sleep hours.",
@@ -54,7 +55,7 @@ object HelpTexts {
         "settings_chats" to "Which WhatsApp apps to watch, whether to reply in groups, and optional ignore or reply-only lists.",
         "settings_timing" to "Human-like delays, typing speed, pause after you reply, and the hourly reply limit.",
         "settings_quiet" to "Older quiet-hours setting: no automatic replies between the start and end hour.",
-        "settings_sleep" to "Overnight silence and Sleep now until… Times use this phone's clock. Incoming messages are left as Waiting, with no burst of replies when sleep ends.",
+        "settings_sleep" to "Overnight silence and Sleep now until… Times use this phone's clock, in 12-hour (with AM/PM) or 24-hour form — choose with the gear beside Start and End. Incoming messages are left as Waiting, with no burst of replies when sleep ends.",
         "settings_knowledge" to "The website and timetable text the AI uses to answer, and how often it is refreshed.",
         "settings_photos" to "Whether the AI may look at photos from live or imported chats.",
         "settings_backup" to "When the Cloud API bot is answering this number, turn this on so this app stays silent and only logs.",

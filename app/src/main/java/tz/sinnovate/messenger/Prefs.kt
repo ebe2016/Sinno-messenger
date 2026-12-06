@@ -113,6 +113,19 @@ class Prefs(ctx: Context) {
         get() = bool("sleep_user_set", false)
         set(v) = put("sleep_user_set", v)
 
+    // ver017: "12h" or "24h" once the user picks; blank follows the phone's own setting
+    var timeFormat: String
+        get() = when (str("time_format", "").lowercase()) {
+            "12h" -> "12h"
+            "24h" -> "24h"
+            else -> ""
+        }
+        set(v) = put("time_format", when (v.lowercase()) {
+            "12h" -> "12h"
+            "24h" -> "24h"
+            else -> ""
+        })
+
     // ver011: one-time move of the old untouched default 00:00 to 00:30. Skipped if the
     // user-set marker is present. If we cannot tell, only migrate when the marker is absent.
     private fun migrateSleepStartDefault() {

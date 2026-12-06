@@ -357,6 +357,10 @@ class FloatingBubble(private val svc: WaListenerService) {
         head.addView(handle)
         head.addView(text("SINNO-MSG", size() + 2f, Color.WHITE, true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val iBtn = InfoMode.infoButton(ctx, true, onDark = true) { applyInfoChrome() }
+        InfoMode.mark(iBtn, "info")
+        infoBtnView = iBtn
+        head.addView(iBtn)
         val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { gearOpen = !gearOpen; renderBody(); rebuildHeaderLater() }
         InfoMode.mark(gearBtn, "header_gear")
         val halfBtn = imgBtn(R.drawable.ic_half, "Half screen", m == "half") {
@@ -372,36 +376,6 @@ class FloatingBubble(private val svc: WaListenerService) {
         head.addView(gearBtn); head.addView(halfBtn); head.addView(fullBtn); head.addView(minBtn)
         root.addView(head)
 
-        // Text size row: ▼ size ▲, then 'i' immediately left of Save size
-        val sizeRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(GREEN_LIGHT)
-            setPadding(dp(12), dp(2), dp(8), dp(2))
-        }
-        val sizeLabel = text("Text size", size() - 2f, MUTED, false)
-        InfoMode.mark(sizeLabel, "text_size")
-        sizeRow.addView(sizeLabel)
-        val smaller = iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) }
-        val bigger = iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) }
-        InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
-        sizeRow.addView(smaller)
-        sizeRow.addView(text(size().toInt().toString(), size(), INK, true))
-        sizeRow.addView(bigger)
-        sizeRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        val iBtn = InfoMode.infoButton(ctx, true) { applyInfoChrome() }
-        InfoMode.mark(iBtn, "info")
-        infoBtnView = iBtn
-        sizeRow.addView(iBtn)
-        val saveSize = CheckBox(ctx).apply {
-            text = "Save size"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
-            isChecked = prefs.savePanelSize
-            setOnCheckedChangeListener { _, on -> prefs.savePanelSize = on; if (on) prefs.panelTextSize = size() }
-        }
-        InfoMode.mark(saveSize, "save_size")
-        sizeRow.addView(saveSize)
-        root.addView(sizeRow)
         val banner = TextView(ctx).apply {
             text = "Info mode: tap any button to see what it does"
             setTextColor(0xFF075E54.toInt())
@@ -1067,6 +1041,38 @@ class FloatingBubble(private val svc: WaListenerService) {
     // [P013] Gear: everything that used to be on the panel, plus quick-action settings
     private fun renderGear(b: LinearLayout) {
         b.addView(pill("‹  Back to tabs", false) { gearOpen = false; rebuildPanel() })
+        val sizeCard = card()
+        sizeCard.addView(section("Text size", GREEN_DARK))
+        sizeCard.addView(text("Makes the text in this panel larger or smaller. Tick Save size to keep it after a restart.",
+            size() - 2f, MUTED, false))
+        val sizeRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val sizeLabel = text("Text size", size() - 1f, MUTED, false)
+        InfoMode.mark(sizeLabel, "text_size")
+        sizeRow.addView(sizeLabel)
+        val smaller = iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) }
+        val bigger = iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) }
+        InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
+        sizeRow.addView(smaller)
+        sizeRow.addView(text(size().toInt().toString(), size(), INK, true))
+        sizeRow.addView(bigger)
+        sizeCard.addView(sizeRow)
+        val saveSize = CheckBox(ctx).apply {
+            text = "Save size"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            isChecked = prefs.savePanelSize
+            setOnCheckedChangeListener { _, on -> prefs.savePanelSize = on; if (on) prefs.panelTextSize = size() }
+        }
+        InfoMode.mark(saveSize, "save_size")
+        sizeCard.addView(saveSize)
+        sizeCard.addView(pill("Reset size to 16", false) {
+            sessionSize = 16f
+            if (prefs.savePanelSize) prefs.panelTextSize = 16f
+            rebuildPanel()
+        }.also { InfoMode.mark(it, "text_size_gear") })
+        b.addView(sizeCard)
         val upd = card()
         upd.addView(section("App updates", GREEN_DARK))
         upd.addView(text("Installed: SINNO MESSENGER " + Updater.installedVersion(svc), size() - 1f, INK, false))
@@ -1710,7 +1716,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         prefs.sleepOverrideUntil = until
         sleepNowOpen = false
         setPanelFocusable(false)
-        toast("$how – ${SleepSchedule.skipNote(prefs) ?: "Sleeping until " + SleepSchedule.clock(until)}")
+        toast("$how – ${SleepSchedule.skipNote(prefs) ?: "Sleeping until " + SleepSchedule.clock(until, prefs)}")
         renderBody()
     }
 
@@ -1726,29 +1732,30 @@ class FloatingBubble(private val svc: WaListenerService) {
         chip("2 hours") { SleepSchedule.plusHours(2) }
         chip("4 hours") { SleepSchedule.plusHours(4) }
         chip("8 hours") { SleepSchedule.plusHours(8) }
-        chip("Until 05:00") { SleepSchedule.todayOrTomorrow("05:00") }
-        chip("Until tomorrow 08:00") { SleepSchedule.tomorrowAt("08:00") }
+        chip(SleepSchedule.untilChip(5 * 60, prefs)) { SleepSchedule.todayOrTomorrow("05:00") }
+        chip(SleepSchedule.untilChip(8 * 60, prefs, tomorrow = true)) { SleepSchedule.tomorrowAt("08:00") }
         box.addView(pill("Pick a time…", false) {
             val now = java.util.Calendar.getInstance()
             val dlg = android.app.TimePickerDialog(ctx, { _, h, m ->
-                startSleepUntil(SleepSchedule.todayOrTomorrow("%02d:%02d".format(h, m)), "Until " + SleepSchedule.format(h * 60 + m))
-            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true)
+                startSleepUntil(SleepSchedule.todayOrTomorrow(h * 60 + m), SleepSchedule.untilChip(h * 60 + m, prefs))
+            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), SleepSchedule.use24h(prefs))
             dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
             dlg.show()
         })
         val typed = EditText(ctx).apply {
-            hint = "Or type a time, e.g. 08:00"
+            hint = SleepSchedule.typeHint(prefs)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
             inputType = InputType.TYPE_CLASS_DATETIME
         }
         box.addView(typed)
         box.addView(pill("Sleep until that time", true) {
             val raw = typed.text.toString().trim()
-            if (raw.isEmpty() || !raw.contains(":")) {
-                toast("Type a time such as 08:00")
+            val mins = SleepSchedule.parseFlexible(raw)
+            if (mins == null) {
+                toast(SleepSchedule.typeError(prefs))
                 return@pill
             }
-            startSleepUntil(SleepSchedule.todayOrTomorrow(raw), "Until " + SleepSchedule.normalize(raw))
+            startSleepUntil(SleepSchedule.todayOrTomorrow(mins), SleepSchedule.untilChip(mins, prefs))
         })
         return box
     }
@@ -1760,19 +1767,22 @@ class FloatingBubble(private val svc: WaListenerService) {
             size() - 2f, MUTED, false))
         var startAt = SleepSchedule.minutes(prefs.sleepStart)
         var endAt = SleepSchedule.minutes(prefs.sleepEnd)
-        val startBtn = pill("Start  " + SleepSchedule.format(startAt), false) {}
-        val endBtn = pill("End  " + SleepSchedule.format(endAt), false) {}
-        fun pick(title: String, initial: Int, set: (Int) -> Unit, btn: android.widget.TextView) {
+        val startBtn = pill(SleepSchedule.startLabel(startAt, prefs), false) {}
+        val endBtn = pill(SleepSchedule.endLabel(endAt, prefs), false) {}
+        fun relabel() {
+            startBtn.text = SleepSchedule.startLabel(startAt, prefs)
+            endBtn.text = SleepSchedule.endLabel(endAt, prefs)
+        }
+        fun pick(initial: Int, set: (Int) -> Unit) {
             val dlg = android.app.TimePickerDialog(ctx, { _, h, m ->
-                val v = h * 60 + m
-                set(v)
-                btn.text = title + "  " + SleepSchedule.format(v)
-            }, initial / 60, initial % 60, true)
+                set(h * 60 + m)
+                relabel()
+            }, initial / 60, initial % 60, SleepSchedule.use24h(prefs))
             dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
             dlg.show()
         }
-        startBtn.setOnClickListener { pick("Start", startAt, { startAt = it }, startBtn) }
-        endBtn.setOnClickListener { pick("End", endAt, { endAt = it }, endBtn) }
+        startBtn.setOnClickListener { pick(startAt, { startAt = it }) }
+        endBtn.setOnClickListener { pick(endAt, { endAt = it }) }
         val on = Switch(ctx).apply {
             text = "Sleep schedule on"
             isChecked = prefs.sleepEnabled
@@ -1780,18 +1790,25 @@ class FloatingBubble(private val svc: WaListenerService) {
             typeface = Typeface.DEFAULT_BOLD
         }
         box.addView(on)
-        box.addView(startBtn)
-        box.addView(endBtn)
+        val times = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        times.addView(startBtn)
+        times.addView(endBtn)
+        box.addView(withTinyGear(times, "Time format", gearHelp = "time_format") {
+            SleepSchedule.showFormatChooser(ctx, prefs, overlay = true) { renderBody() }
+        })
         box.addView(pill("Save", true) {
-            prefs.sleepEnabled = on.isChecked
-            prefs.sleepStart = SleepSchedule.format(startAt)
-            prefs.sleepEnd = SleepSchedule.format(endAt)
-            prefs.sleepUserSet = true
-            sleepGearOpen = false
-            toast(if (prefs.sleepEnabled)
-                "Sleep ${prefs.sleepStart}–${prefs.sleepEnd}" + (SleepSchedule.skipNote(prefs)?.let { " · $it" } ?: "")
-            else "Sleep schedule off")
-            renderBody()
+            SleepSchedule.confirmLongWindow(ctx, prefs, startAt, endAt, overlay = true) {
+                prefs.sleepEnabled = on.isChecked
+                prefs.sleepStart = SleepSchedule.format(startAt)
+                prefs.sleepEnd = SleepSchedule.format(endAt)
+                prefs.sleepUserSet = true
+                sleepGearOpen = false
+                toast(if (prefs.sleepEnabled)
+                    "Sleep ${SleepSchedule.display(startAt, prefs)}–${SleepSchedule.display(endAt, prefs)}" +
+                        (SleepSchedule.skipNote(prefs)?.let { " · $it" } ?: "")
+                else "Sleep schedule off")
+                renderBody()
+            }
         })
         return box
     }

@@ -23,9 +23,6 @@ import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MainActivity : Activity() {
 
@@ -160,8 +157,7 @@ class MainActivity : Activity() {
             .apply { setMargins(0, 0, UiKit.dp(this@MainActivity, 6), 0) })
         row.addView(clear, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         log.addView(row)
-        val fmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
-        val entries = store.readLog(80)
+                val entries = store.readLog(80)
         if (entries.isEmpty()) log.addView(UiKit.label(this, "Nothing yet.", 0.9f, false, UiKit.MUTED))
         for (e in entries) {
             val kind = e.optString("kind")
@@ -172,7 +168,7 @@ class MainActivity : Activity() {
                 else -> UiKit.MUTED
             }
             log.addView(UiKit.label(this,
-                "${fmt.format(Date(e.optLong("time")))}  $kind  ${e.optString("chat")}\n${e.optString("text")}",
+                "${SleepSchedule.dateTime(e.optLong("time"), prefs)}  $kind  ${e.optString("chat")}\n${e.optString("text")}",
                 0.85f, false, color).apply {
                 setPadding(0, UiKit.dp(this@MainActivity, 8), 0, 0)
                 // Tap a log line to open that chat in WhatsApp (ver004)

@@ -258,7 +258,7 @@ class WaListenerService : NotificationListenerService() {
     private fun skipReason(chatKey: String, chatName: String, isGroup: Boolean): String? {
         if (!prefs.enabled) return "auto-reply is off"
         val pauseAll = prefs.pauseAllUntil
-        if (pauseAll > System.currentTimeMillis()) return "paused until " + SleepSchedule.clock(pauseAll)
+        if (pauseAll > System.currentTimeMillis()) return "paused until " + SleepSchedule.clock(pauseAll, prefs)
         if (prefs.coexistActive) return "backup mode: Cloud API bot is active"
         if (isGroup && !prefs.groups) return "group chat (groups are off)"
         val name = chatName.lowercase()

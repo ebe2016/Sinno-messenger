@@ -61,15 +61,16 @@ object InfoMode {
     }
 
     // Info-mode 'i' button: 16–18dp grey circled i, highlights when active
-    fun infoButton(ctx: Context, overlay: Boolean, refresh: () -> Unit): TextView {
+    fun infoButton(ctx: Context, overlay: Boolean, onDark: Boolean = false, refresh: () -> Unit): TextView {
         val d = dp(ctx, 32)
         return TextView(ctx).apply {
             text = "i"
             gravity = android.view.Gravity.CENTER
-            setTextColor(0xFF66727F.toInt())
             textSize = 13f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             contentDescription = "Info"
+            tag = "sinno_info_btn"
+            if (onDark) setTag(R.id.info_on_dark, true)
             layoutParams = ViewGroup.MarginLayoutParams(d, d).apply {
                 rightMargin = dp(ctx, 6)
             }
@@ -79,9 +80,23 @@ object InfoMode {
     }
 
     fun paintInfoButton(v: TextView) {
-        val stroke = if (on) 0xFF128C7E.toInt() else 0x9966727F.toInt()
-        val fill = if (on) 0x33128C7E else Color.TRANSPARENT
-        v.setTextColor(if (on) 0xFF075E54.toInt() else 0xFF66727F.toInt())
+        val onDark = v.getTag(R.id.info_on_dark) == true
+        val stroke = when {
+            onDark && on -> 0xFFFFFFFF.toInt()
+            onDark -> 0x99FFFFFF.toInt()
+            on -> 0xFF128C7E.toInt()
+            else -> 0x9966727F.toInt()
+        }
+        val fill = when {
+            onDark && on -> 0x33FFFFFF
+            on -> 0x33128C7E
+            else -> Color.TRANSPARENT
+        }
+        v.setTextColor(when {
+            onDark -> 0xFFFFFFFF.toInt()
+            on -> 0xFF075E54.toInt()
+            else -> 0xFF66727F.toInt()
+        })
         v.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(fill)

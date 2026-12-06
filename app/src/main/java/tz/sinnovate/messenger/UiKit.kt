@@ -1,9 +1,8 @@
 /*
  * File: UiKit.kt
  * Purpose: Shared look and building blocks for the app's screens.
- * What it does: Builds the green title bar (with the gear button), the text-size control
- *               (down/up buttons plus a "Save size" tick so the size survives app restarts
- *               and updates), white cards, labels, inputs, switches and buttons, all sized
+ * What it does: Builds the green title bar (with the gear button), text size and Save size in the title-bar gear (so the size survives app restarts
+ *               and updates), a title-bar Info 'i', white cards, labels, inputs, switches and buttons, all sized
  *               from the chosen text size.
  * Created: 2026-12-05
  */
@@ -75,12 +74,13 @@ object UiKit {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(act) * 1.25f)
             setPadding(dp(act, 6), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (onGear != null) {
-            bar.addView(iconButton(act, R.drawable.ic_gear, "Settings", onGear))
-        }
+        val iBtn = InfoMode.infoButton(act, false, onDark = true) { applyInfoChrome(act, root) }
+        InfoMode.mark(iBtn, "info")
+        bar.addView(iBtn)
+        bar.addView(iconButton(act, R.drawable.ic_gear, "Options") {
+            showTitleGearSheet(act, onGear)
+        })
         root.addView(bar, full())
-        val sizeBar = textSizeBar(act) { applyInfoChrome(act, root) }
-        root.addView(sizeBar, full())
         val banner = TextView(act).apply {
             tag = "sinno_info_banner"
             text = "Info mode: tap any button to see what it does"
@@ -139,42 +139,42 @@ object UiKit {
             setOnClickListener { onClick() }
         }
 
-    // [P002] Text size control: ▼ value ▲ and a tick to keep the size
-    private fun textSizeBar(act: Activity, refresh: () -> Unit): LinearLayout {
+    // [P002] Title-bar gear: text size (and Save size), plus the screen's own gear action if any
+    private fun showTitleGearSheet(act: Activity, onGear: (() -> Unit)?) {
         val prefs = Prefs(act)
-        val row = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.WHITE)
-            setPadding(dp(act, 16), dp(act, 2), dp(act, 16), dp(act, 2))
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(act, 8)
+            setPadding(p, p, p, p)
         }
         val size = textSize(act)
-        val sizeLab = label(act, "Text size", 0.85f, false, MUTED)
+        val sizeLab = label(act, "Text size", 1f, true, GREEN_DARK)
         InfoMode.mark(sizeLab, "text_size")
-        row.addView(sizeLab)
+        box.addView(sizeLab)
+        box.addView(label(act, "Makes the text on this screen larger or smaller.", 0.85f, false, MUTED))
         fun change(delta: Float) {
             val v = (textSize(act) + delta).coerceIn(12f, 28f)
             sessionTextSize = v
             if (prefs.saveTextSize) prefs.textSize = v
             act.recreate()
         }
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val smaller = smallButton(act, "▼") { change(-1f) }
         val bigger = smallButton(act, "▲") { change(1f) }
         InfoMode.mark(smaller, "text_size")
         InfoMode.mark(bigger, "text_size")
         row.addView(smaller)
-        row.addView(label(act, size.toInt().toString(), 0.95f, true, INK).apply {
-            setPadding(dp(act, 6), 0, dp(act, 6), 0)
+        row.addView(label(act, size.toInt().toString(), 1.1f, true, INK).apply {
+            setPadding(dp(act, 10), 0, dp(act, 10), 0)
         })
         row.addView(bigger)
-        row.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
-        val iBtn = InfoMode.infoButton(act, false, refresh)
-        iBtn.tag = "sinno_info_btn"
-        InfoMode.mark(iBtn, "info")
-        row.addView(iBtn)
+        box.addView(row)
         val save = CheckBox(act).apply {
             text = "Save size"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.85f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.9f)
             isChecked = prefs.saveTextSize
             setOnCheckedChangeListener { _, on ->
                 prefs.saveTextSize = on
@@ -182,22 +182,27 @@ object UiKit {
             }
         }
         InfoMode.mark(save, "save_size")
-        row.addView(save)
-        val sizeGear = gear(act, "Text size options") {
-            android.app.AlertDialog.Builder(act)
-                .setTitle("Text size")
-                .setItems(arrayOf("Reset to 16", "Save this size")) { _, which ->
-                    when (which) {
-                        0 -> { sessionTextSize = 16f; if (prefs.saveTextSize) prefs.textSize = 16f; act.recreate() }
-                        1 -> { prefs.saveTextSize = true; prefs.textSize = textSize(act) }
-                    }
-                }
-                .setNegativeButton("Close", null)
-                .show()
+        box.addView(save)
+        val reset = button(act, "Reset size to 16", primary = false) {
+            sessionTextSize = 16f
+            if (prefs.saveTextSize) prefs.textSize = 16f
+            act.recreate()
         }
-        InfoMode.mark(sizeGear, "text_size_gear")
-        row.addView(sizeGear)
-        return row
+        InfoMode.mark(reset, "text_size_gear")
+        box.addView(reset)
+        if (onGear != null) {
+            box.addView(button(act, "Settings", primary = true, onClick = onGear))
+        }
+        val wrap = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(act, 16)
+            setPadding(p, p, p, p)
+            addView(box)
+        }
+        android.app.AlertDialog.Builder(act)
+            .setView(wrap)
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun smallButton(ctx: Context, s: String, onClick: () -> Unit): Button =

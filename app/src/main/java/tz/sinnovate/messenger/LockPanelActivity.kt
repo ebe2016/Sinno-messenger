@@ -80,7 +80,7 @@ class LockPanelActivity : Activity() {
             build()
         })
         if (prefs.pauseAllUntil > System.currentTimeMillis()) {
-            ctl.addView(UiKit.label(this, "Paused until " + SleepSchedule.clock(prefs.pauseAllUntil),
+            ctl.addView(UiKit.label(this, "Paused until " + SleepSchedule.clock(prefs.pauseAllUntil, prefs),
                 0.9f, true, UiKit.RED))
             ctl.addView(UiKit.button(this, "Resume AI") {
                 prefs.pauseAllUntil = 0L
@@ -92,7 +92,7 @@ class LockPanelActivity : Activity() {
             ctl.addView(UiKit.button(this, "Pause AI 1 hour", primary = false) {
                 prefs.pauseAllUntil = System.currentTimeMillis() + 3_600_000L
                 LockNotify.sync(this)
-                toast("Paused until " + SleepSchedule.clock(prefs.pauseAllUntil))
+                toast("Paused until " + SleepSchedule.clock(prefs.pauseAllUntil, prefs))
                 build()
             })
         }
@@ -110,16 +110,16 @@ class LockPanelActivity : Activity() {
                 "1 hour" to { SleepSchedule.plusHours(1) },
                 "2 hours" to { SleepSchedule.plusHours(2) },
                 "4 hours" to { SleepSchedule.plusHours(4) },
-                "Until 05:00" to { SleepSchedule.todayOrTomorrow("05:00") }
+                SleepSchedule.untilChip(5 * 60, prefs) to { SleepSchedule.todayOrTomorrow("05:00") }
             ).forEach { (label, until) ->
                 ctl.addView(UiKit.button(this, label, primary = false) { startSleep(until(), label) })
             }
             ctl.addView(UiKit.button(this, "Pick a time…", primary = false) {
                 val now = Calendar.getInstance()
                 TimePickerDialog(this, { _, h, m ->
-                    startSleep(SleepSchedule.todayOrTomorrow("%02d:%02d".format(h, m)),
-                        "Until " + SleepSchedule.format(h * 60 + m))
-                }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
+                    startSleep(SleepSchedule.todayOrTomorrow(h * 60 + m),
+                        SleepSchedule.untilChip(h * 60 + m, prefs))
+                }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), SleepSchedule.use24h(prefs)).show()
             })
         }
         c.addView(ctl)
@@ -155,7 +155,7 @@ class LockPanelActivity : Activity() {
         }
         prefs.sleepOverrideUntil = until
         LockNotify.sync(this)
-        toast("$how – " + (SleepSchedule.skipNote(prefs) ?: "Sleeping until " + SleepSchedule.clock(until)))
+        toast("$how – " + (SleepSchedule.skipNote(prefs) ?: "Sleeping until " + SleepSchedule.clock(until, prefs)))
         build()
     }
 

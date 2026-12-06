@@ -58,7 +58,7 @@ object LockNotify {
         val paused = pauseUntil > System.currentTimeMillis()
         parts.add(when {
             !prefs.enabled -> "Auto-reply off"
-            paused -> "Paused until " + SleepSchedule.clock(pauseUntil)
+            paused -> "Paused until " + SleepSchedule.clock(pauseUntil, prefs)
             else -> "Auto-reply ON"
         })
         SleepSchedule.skipNote(prefs)?.let { parts.add(it) }
