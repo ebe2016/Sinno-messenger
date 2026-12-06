@@ -273,6 +273,23 @@ class SettingsActivity : Activity() {
         fl.addView(UiKit.label(this,
             "On all apps the icon stays on the home screen and over other apps. WhatsApp only hides it when you leave WhatsApp.",
             0.85f, false, UiKit.MUTED))
+        val lockSw = UiKit.switch(this, "Also on lock screen", prefs.bubbleLockScreen) { on ->
+            prefs.bubbleLockScreen = on
+            if (on && !LockNotify.canNotify(this)) {
+                Toast.makeText(this, "Allow notifications so the lock-screen controls can appear", Toast.LENGTH_LONG).show()
+                LockNotify.openNotificationSettings(this)
+            }
+            LockNotify.sync(this)
+        }
+        fl.addView(lockSw)
+        fl.addView(UiKit.label(this,
+            "Android will not draw the floating icon over the lock screen on this phone. When this is on, a notification on the lock screen opens a SINNO panel there (status, pause, sleep, auto-reply). Anyone holding the phone could pause or wake the AI. Customer messages are never shown on the lock screen.",
+            0.85f, false, UiKit.MUTED))
+        if (prefs.bubbleLockScreen && !LockNotify.canNotify(this)) {
+            fl.addView(UiKit.label(this, "✖ Notifications are off — the lock-screen controls cannot appear.",
+                0.9f, true, UiKit.RED))
+            fl.addView(UiKit.button(this, "Allow notifications") { LockNotify.openNotificationSettings(this) })
+        }
         val over = FloatingBubble.canOverlay(this)
         val usage = FloatingBubble.hasUsageAccess(this)
         fl.addView(UiKit.label(this, (if (over) "✔" else "✖") + " Display over other apps (required)",
@@ -430,6 +447,8 @@ class SettingsActivity : Activity() {
             prefs.courseNotes = notes.text.toString()
             prefs.bubbleOn = bubbleOn.isChecked
             prefs.bubbleMode = chosenMode
+            prefs.bubbleLockScreen = lockSw.isChecked
+            LockNotify.sync(this)
             val rMin = num(readMin, 20)
             val rMax = num(readMax, 90)
             prefs.readMin = minOf(rMin, rMax)

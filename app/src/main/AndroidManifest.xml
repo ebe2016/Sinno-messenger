@@ -26,6 +26,8 @@
 
     <!-- ver004: floating SINNO-MSG icon over WhatsApp, shown only while WhatsApp is on screen -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- ver015: lock-screen notification (status and buttons, no customer text) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -56,6 +58,21 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+
+        <!-- ver015: appears over the lock screen when the notification is tapped -->
+        <activity
+            android:name=".LockPanelActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity=".lock"
+            android:theme="@style/AppTheme" />
+
+        <receiver
+            android:name=".LockActionReceiver"
+            android:exported="false" />
 
         <!-- ver005: reads/replies to the WhatsApp chat open on screen (floating icon quick actions) -->
         <service

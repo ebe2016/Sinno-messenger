@@ -94,10 +94,12 @@ class WaListenerService : NotificationListenerService() {
         instance = this
         // Start the floating icon as soon as the service exists so it comes back after a restart
         if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
+        LockNotify.sync(this)
     }
 
     override fun onDestroy() {
         bubble?.stop(); bubble = null
+        LockNotify.cancel(this)
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -110,6 +112,7 @@ class WaListenerService : NotificationListenerService() {
         startedAt = System.currentTimeMillis()
         store.log("-", "INFO", "Listener connected")
         if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
+        LockNotify.sync(this)
     }
 
     override fun onListenerDisconnected() {
@@ -254,6 +257,8 @@ class WaListenerService : NotificationListenerService() {
     // [P010] All the reasons not to reply right now (null = go ahead)
     private fun skipReason(chatKey: String, chatName: String, isGroup: Boolean): String? {
         if (!prefs.enabled) return "auto-reply is off"
+        val pauseAll = prefs.pauseAllUntil
+        if (pauseAll > System.currentTimeMillis()) return "paused until " + SleepSchedule.clock(pauseAll)
         if (prefs.coexistActive) return "backup mode: Cloud API bot is active"
         if (isGroup && !prefs.groups) return "group chat (groups are off)"
         val name = chatName.lowercase()

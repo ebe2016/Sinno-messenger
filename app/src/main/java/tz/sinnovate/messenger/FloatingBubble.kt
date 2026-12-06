@@ -161,6 +161,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         if (bubbleView == null && panelView == null) showBubble()
         refreshBadge()
         refreshOpenChat()
+        if (prefs.bubbleLockScreen) LockNotify.sync(svc)
     }
 
     private fun whatsAppInFront(): Boolean {
@@ -751,6 +752,26 @@ class FloatingBubble(private val svc: WaListenerService) {
             fl.addView(text((if (usage) "✔" else "✖") + " Usage access (to know when WhatsApp is open)", size() - 1f, if (usage) GREEN else RED, true)
                 .apply { setPadding(0, dp(6), 0, 0) })
             if (!usage) fl.addView(pill("Allow usage access", true) { openUsageSettings() })
+        }
+        fl.addView(Switch(ctx).apply {
+            text = "Also on lock screen"
+            isChecked = prefs.bubbleLockScreen
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            setOnCheckedChangeListener { _, on ->
+                prefs.bubbleLockScreen = on
+                if (on && !LockNotify.canNotify(svc)) {
+                    toast("Allow notifications so the lock-screen controls can appear")
+                    LockNotify.openNotificationSettings(svc)
+                }
+                LockNotify.sync(svc)
+                renderBody()
+            }
+        })
+        fl.addView(text("Android will not draw the floating icon over the lock screen. When this is on, a notification on the lock screen opens a SINNO panel there (status, pause, sleep, auto-reply). Anyone holding the phone could pause or wake the AI. Customer messages are never shown on the lock screen.",
+            size() - 2f, MUTED, false))
+        if (prefs.bubbleLockScreen && !LockNotify.canNotify(svc)) {
+            fl.addView(text("✖ Notifications are off — the lock-screen controls cannot appear.", size() - 1f, RED, true))
+            fl.addView(pill("Allow notifications", true) { LockNotify.openNotificationSettings(svc) })
         }
         b.addView(fl)
         val qs = card()

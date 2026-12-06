@@ -251,6 +251,21 @@ class Prefs(ctx: Context) {
     var bubbleMode: String
         get() = if (str("bubble_mode", "all") == "whatsapp") "whatsapp" else "all"
         set(v) = put("bubble_mode", if (v == "whatsapp") "whatsapp" else "all")
+    // ver015: also show lock-screen controls (notification + lock panel). Off by default.
+    var bubbleLockScreen: Boolean
+        get() = bool("bubble_lock_screen", false)
+        set(v) = put("bubble_lock_screen", v)
+    // Global "Pause AI" from the lock screen (epoch ms). 0 = none. Auto-clears once past.
+    var pauseAllUntil: Long
+        get() {
+            val v = long("pause_all_until", 0L)
+            if (v > 0L && v <= System.currentTimeMillis()) {
+                put("pause_all_until", 0L)
+                return 0L
+            }
+            return v
+        }
+        set(v) = put("pause_all_until", if (v <= 0L) 0L else v)
     var bubbleX: Int
         get() = int("bubble_x", -1)
         set(v) = put("bubble_x", v)
