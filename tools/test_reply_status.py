@@ -19,7 +19,7 @@ def body(src, a, b=None):
     j = src.find(b, i + 1)
     return src[i:j] if j > i else src[i:]
 
-ok('versionName = "A032"' in GR and "versionCode = 32" in GR, "A032 must be versionCode 32")
+ok(re.search(r'versionCode = (\d+)', GR) and int(re.search(r'versionCode = (\d+)', GR).group(1)) >= 32, "version must be at least A032 (versionCode 32)")
 
 # ---- emoji per state (of()) ----
 ok('EMOJI_AUTO_OFF = "😴"' in RS and 'EMOJI_AUTO_ON = "😊"' in RS, "emoji constants")

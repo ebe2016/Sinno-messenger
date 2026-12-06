@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNOGRAM — A032
+# SINNOGRAM — A033
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -32,6 +32,8 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 3. Tap **Allow running in background** so the battery saver does not stop it.
 4. Tap the **⚙ gear** and add at least one API key. Use **Test** to check it, then tap **Save**.
 5. Turn on **Auto-reply ON**.
+
+Not sure what is missing? SINNOGRAM lists every unfinished step each time you open it (**Finish setting up SINNOGRAM**) with a button that jumps to the right screen. You can run it any time from ⚙ → **Phone permissions → Check setup** or the floating icon menu ☰ → **Check setup**.
 
 ## Updating
 ⚙ → **App updates → Check for update**. The first time, Android asks you to turn on

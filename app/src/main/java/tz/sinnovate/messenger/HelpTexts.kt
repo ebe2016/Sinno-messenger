@@ -95,6 +95,8 @@ object HelpTexts {
         "drawer_updates" to "Opens Settings at App updates: installed version, Automatic or Manual checking, and Check for updates.",
         "drawer_settings" to "Opens the same complete Settings panel as the title-bar gear, in one tap.",
         "drawer_help" to "Turns on Info mode. Then tap any control to read what it does; nothing runs until you leave Info mode.",
+        "drawer_check_setup" to "Checks everything SINNOGRAM needs: notification access, an AI key, running in the background, Auto-reply, notifications, Display over other apps, accessibility and your account. Each missing item has a button that jumps to the right screen; when you come back the list updates. Shows All set ✔ when nothing is missing.",
+        "check_setup" to "Checks everything SINNOGRAM needs and lists what is missing, each with a button that opens the exact screen to fix it. The same list also pops up when you open the app until everything is done.",
         "drawer_about" to "Version, what SINNO does, and where your data stays.",
         "drawer_unlock" to "The panel is locked. This opens the PIN pad.",
         "profile_setup" to "Officer name, role, branch/office, phone, an optional photo, and a reply signature SINNO can add to replies. Kept only on this phone.",
@@ -160,6 +162,8 @@ object HelpTexts {
     private val titles = mapOf(
         "info" to "Info mode",
         "header_gear" to "Settings for this tab",
+        "drawer_check_setup" to "Check setup",
+        "check_setup" to "Check setup",
         "header_profile" to "Profile",
         "header_min" to "Minimize",
         "header_expand" to "Expand to full screen",

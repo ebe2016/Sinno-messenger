@@ -89,19 +89,22 @@ object AppInfoCards {
                     Uri.parse("package:${act.packageName}")))
             })
         }
+        // A033: one place that checks everything (notification access, AI key, battery, Auto-reply, ...)
+        val chk = UiKit.button(act, "Check setup", primary = false) { SetupScanUi.runManual(act) }
+        InfoMode.mark(chk, "check_setup")
+        perm.addView(chk)
         parent.addView(perm)
     }
 
     fun addCoexistAndProvider(act: Activity, prefs: Prefs, card: LinearLayout) {
+        card.addView(UiKit.sectionHeading(act, "Cloud API bot mode"))
         val mode = UiKit.label(act,
             if (prefs.coexistActive) "Mode: Cloud API bot active – app is silent (backup)"
             else "Mode: app replies (Cloud API bot not active)",
             0.9f, false, if (prefs.coexistActive) UiKit.RED else UiKit.MUTED)
         InfoMode.mark(mode, "backup")
         card.addView(mode)
-        card.addView(UiKit.label(act, "AI used for replies", 0.9f, true).apply {
-            setPadding(0, UiKit.dp(act, 10), 0, 0)
-        })
+        card.addView(UiKit.sectionHeading(act, "AI used for replies"))
         card.addView(providerSpinner(act, prefs))
     }
 

@@ -817,6 +817,7 @@ class FloatingBubble(
             bubbleView = null; badge = null; bubbleCircle = null; bubbleMoon = null
         }
         buildPanel()
+        if (!embedded) SetupScanUi.nudge(host)   // A033: floating panel has no pop-up room; a short toast points to Check setup
         if (keepIcon || cycleHalf) raiseIcon()
     }
 
@@ -3077,6 +3078,8 @@ class FloatingBubble(
         box.addView(menuItem("📚  Knowledge / courses", "drawer_knowledge") { openGear("knowledge") })
         box.addView(menuItem("👤  Profile (app-wide settings)", "header_profile") { openProfileMenu() })
         box.addView(menuItem("⚙  App settings", "drawer_settings") { openApp { SettingsActivity.open(host) } })
+        box.addView(menuItem("🛠  Check setup", "drawer_check_setup",
+            sub = "Finds anything SINNOGRAM still needs") { openApp { SetupScanUi.openManual(host) } })
         box.addView(menuItem("ℹ  Help / Info", "drawer_help", sub = "Turns on Info mode: tap any control to read what it does") {
             InfoMode.enter(body, TabSettings.introKey(prefs.panelTab))
         })

@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        SetupScanUi.release(this)
         TextScale.removeListener(this)
         super.onDestroy()
     }
@@ -77,6 +78,7 @@ class MainActivity : Activity() {
 
     // ---- A031: first launch after install ----
     private var firstRunShowing = false
+    private var backupBusy = false   // A033: a restore-file import is being confirmed; scan waits
 
     private fun firstRunCards() {
         if (firstRunShowing || isFinishing) return
@@ -87,8 +89,8 @@ class MainActivity : Activity() {
                 android.app.AlertDialog.Builder(this)
                     .setTitle(FirstRun.RESTORED_TITLE)
                     .setMessage("Your settings, chats, Waiting / answered list and stats came back from your Android backup. AI keys and the PIN are never backed up, so add your AI keys again in Settings and sign in again.")
-                    .setPositiveButton("OK") { _, _ -> firstRunShowing = false; maybeOfferSignUp() }
-                    .setOnCancelListener { firstRunShowing = false; maybeOfferSignUp() }
+                    .setPositiveButton("OK") { _, _ -> firstRunShowing = false; afterFirstRun() }
+                    .setOnCancelListener { firstRunShowing = false; afterFirstRun() }
                     .show()
             }
             FirstRun.State.FRESH -> {
@@ -104,23 +106,32 @@ class MainActivity : Activity() {
                     .setNegativeButton("Start fresh") { _, _ ->
                         FirstRun.done(this)
                         firstRunShowing = false
-                        maybeOfferSignUp()
+                        afterFirstRun()
                     }
-                    .setOnCancelListener { FirstRun.done(this); firstRunShowing = false; maybeOfferSignUp() }
+                    .setOnCancelListener { FirstRun.done(this); firstRunShowing = false; afterFirstRun() }
                     .show()
             }
-            else -> maybeOfferSignUp()
+            else -> afterFirstRun()
         }
     }
 
+    // A033: after the restore card and the once-only sign-up offer (so dialogs never stack), run the
+    // setup scan. If the sign-up screen was just opened, the scan runs when it closes (onResume).
+    private fun afterFirstRun() {
+        if (isFinishing || firstRunShowing || backupBusy) return
+        if (!maybeOfferSignUp()) SetupScanUi.onOpen(this)
+    }
+
     // Offer Sign in / Sign up once per install; Later keeps using the app without an account.
-    private fun maybeOfferSignUp() {
-        if (isFinishing) return
+    // Returns true when the sign-up screen was opened.
+    private fun maybeOfferSignUp(): Boolean {
+        if (isFinishing) return false
         try {
-            if (AuthStore.signedIn(this) || AuthStore.promptShown(this)) return
+            if (AuthStore.signedIn(this) || AuthStore.promptShown(this)) return false
             AuthStore.setPromptShown(this)
-        } catch (_: Exception) { return }
+        } catch (_: Exception) { return false }
         SignUpActivity.open(this, firstLaunch = true)
+        return true
     }
 
     @Deprecated("Deprecated in Java")
@@ -128,8 +139,9 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != BackupUi.REQ_IMPORT) return
         val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) { maybeOfferSignUp(); return }
-        BackupUi.onPicked(this, uri) { maybeOfferSignUp() }
+        if (resultCode != RESULT_OK || uri == null) { afterFirstRun(); return }
+        backupBusy = true
+        BackupUi.onPicked(this, uri) { backupBusy = false; afterFirstRun() }
     }
 
     private fun attachHome() {

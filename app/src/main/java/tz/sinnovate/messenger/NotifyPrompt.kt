@@ -145,6 +145,9 @@ object NotifyPrompt {
         }
     }
 
+    // A033: Check setup's "Allow notifications" button runs the same Yes path as the dialog
+    fun allow(act: Activity) = onYes(act, null)
+
     private fun onYes(act: Activity, channelId: String?) {
         awaitingEnable = true
         pending = false

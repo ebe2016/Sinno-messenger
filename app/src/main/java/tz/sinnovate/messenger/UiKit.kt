@@ -187,9 +187,7 @@ object UiKit {
     // A018: "Check for updates: Automatic / Manual" (same pref as the floating panel's gear)
     fun updateModeRows(ctx: Context, parent: LinearLayout) {
         val prefs = Prefs(ctx)
-        val title = label(ctx, "Check for updates", 1f, true, GREEN_DARK).apply {
-            setPadding(0, dp(ctx, 12), 0, 0)
-        }
+        val title = sectionHeading(ctx, "Check for updates")
         InfoMode.mark(title, "update_mode")
         parent.addView(title)
         parent.addView(label(ctx,
@@ -217,7 +215,7 @@ object UiKit {
     // The same two prefs are edited from the reply gear and every title-bar gear.
     fun replyDelayRows(ctx: Context, parent: LinearLayout) {
         val prefs = Prefs(ctx)
-        val title = label(ctx, "Reply delay", 1f, true, GREEN_DARK).apply { setPadding(0, dp(ctx, 12), 0, 0) }
+        val title = sectionHeading(ctx, "Reply delay")
         InfoMode.mark(title, "reply_delay")
         parent.addView(title)
         val note = label(ctx, "", 0.85f, false, MUTED)
@@ -407,6 +405,22 @@ object UiKit {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return row
     }
+
+    // A033: bold heading for ONE setting or group of settings inside a card: a thin line and spacing
+    // above (skipped with first = true for the heading right under the card title) and the heading text
+    // in the app text size (TextScale), so "Default group to add to" and "Send mode" never run together.
+    fun sectionHeading(ctx: Context, text: String, first: Boolean = false): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = full()
+            if (!first) addView(View(ctx).apply {
+                layoutParams = full().apply { height = dp(ctx, 1); setMargins(0, space(ctx, 14), 0, 0) }
+                setBackgroundColor(0x33128C7E)
+            })
+            addView(label(ctx, text, 1f, true, GREEN_DARK).apply {
+                setPadding(0, space(ctx, if (first) 2 else 10), 0, space(ctx, 4))
+            })
+        }
 
     fun divider(ctx: Context): View = View(ctx).apply {
         layoutParams = full().apply {

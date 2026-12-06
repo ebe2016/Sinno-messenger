@@ -126,6 +126,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        SetupScanUi.release(this)
         updateProgressListener?.let { UpdateProgress.removeListener(it) }
         updateProgressListener = null
 
@@ -161,6 +162,7 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (firstResume) firstResume = false else build()
+        SetupScanUi.refresh(this)   // A033: back from a fix screen -> Check setup list shrinks
         UpdateProgress.justUpdatedMessage(this)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         if (pendingInstall) {
             pendingInstall = false
@@ -363,16 +365,20 @@ class SettingsActivity : Activity() {
         val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) { on -> prefs.watchBusiness = on }
         val ignore = UiKit.input(this, "e.g. Mama, +255712…", prefs.ignoreList)
         val only = UiKit.input(this, "leave empty to answer everyone", prefs.onlyList)
+        chats.addView(UiKit.sectionHeading(this, "Group chats", first = true))
         chats.addView(groups)
         chats.addView(approval)
         chats.addView(UiKit.label(this,
             "When approval is on (the default), a group message never auto-sends. It waits on the Waiting list as “Group – needs approval” until you tap Approve & send, or you allow auto-reply for that group. The Reply in group chats switch alone does not send anything.",
             0.85f, false, UiKit.MUTED))
         chats.addView(hideGroups)
+        chats.addView(UiKit.sectionHeading(this, "WhatsApp apps to watch"))
         chats.addView(wa)
         chats.addView(wab)
+        chats.addView(UiKit.sectionHeading(this, "Never reply to"))
         chats.addView(UiKit.label(this, "Never reply to (comma-separated names/numbers)", 0.85f, false, UiKit.MUTED))
         chats.addView(ignore)
+        chats.addView(UiKit.sectionHeading(this, "Reply only to"))
         chats.addView(UiKit.label(this, "Reply ONLY to (comma-separated, optional)", 0.85f, false, UiKit.MUTED))
         chats.addView(only)
         val chatSave = SectionSave(this).watch("ignore", ignore).watch("only", only)
@@ -391,13 +397,12 @@ class SettingsActivity : Activity() {
             prefs.confirmClear = on
         }
         InfoMode.mark(confirmSw, "confirm_clear")
+        lists.addView(UiKit.sectionHeading(this, "Confirm before clearing", first = true))
         lists.addView(confirmSw)
         lists.addView(UiKit.label(this,
             "When this is on, Clear and the swipe delete icon ask for a second tap. When it is off, one tap removes the row.",
             0.85f, false, UiKit.MUTED))
-        lists.addView(UiKit.label(this, "Keep answered chats", 0.85f, false, UiKit.MUTED).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
-        })
+        lists.addView(UiKit.sectionHeading(this, "Keep answered chats"))
         var keepH = prefs.keepAnsweredHours
         val keep24 = UiKit.button(this, "24 hours" + if (keepH == 24) "  ●" else "", primary = keepH == 24) {}
         val keepUntil = UiKit.button(this, "Until cleared" + if (keepH == 0) "  ●" else "", primary = keepH == 0) {}
@@ -414,9 +419,7 @@ class SettingsActivity : Activity() {
         lists.addView(UiKit.label(this,
             "A green ✓ chat stays on the Waiting list until you clear it, or for 24 hours if you chose that. A new message from the customer turns it red and moves it to the top. The Waiting count only includes unanswered (red) chats.",
             0.85f, false, UiKit.MUTED))
-        lists.addView(UiKit.label(this, "Show these quick actions", 0.85f, false, UiKit.MUTED).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, 0)
-        })
+        lists.addView(UiKit.sectionHeading(this, "Show these quick actions"))
         listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link",
             "pause" to "Pause AI for this chat", "officer" to "Send to Officer list",
             "toggle" to "Auto-reply ON/OFF").forEach { (id, label) ->
@@ -448,6 +451,7 @@ class SettingsActivity : Activity() {
         val photosCard = UiKit.card(this, "Photos", "📷")
         photosCard.tag = "photos"
         InfoMode.mark(photosCard, "settings_photos")
+        photosCard.addView(UiKit.sectionHeading(this, "Photos in live messages", first = true))
         photosCard.addView(UiKit.label(this,
             "Imported chats: the AI sees the photos when you export with \"Include media\".\n" +
             "Live messages: the app takes the photo WhatsApp auto-downloads, so turn on photo " +
@@ -456,6 +460,7 @@ class SettingsActivity : Activity() {
         val livePhotos = UiKit.switch(this, "Let the AI see photos in live messages", prefs.livePhotos) { on -> prefs.livePhotos = on }
         photosCard.addView(livePhotos)
         val canRead = ImageUtil.canReadPhotos(this)
+        photosCard.addView(UiKit.sectionHeading(this, "Photo access"))
         photosCard.addView(UiKit.label(this,
             if (canRead) "✔ Photo access allowed" else "✖ Photo access not allowed yet",
             0.9f, true, if (canRead) UiKit.GREEN else UiKit.RED))
@@ -517,7 +522,9 @@ class SettingsActivity : Activity() {
             FloatingBubble.setUserVisible(this, on)
             if (on && !FloatingBubble.canOverlay(this)) FloatingBubble.requestOverlayPermission(this)
         }
+        fl.addView(UiKit.sectionHeading(this, "Floating icon", first = true))
         fl.addView(bubbleOn)
+        fl.addView(UiKit.sectionHeading(this, "Where the icon shows"))
         fl.addView(UiKit.label(this, "Floating icon: Show on all apps / WhatsApp only", 0.85f, false, UiKit.MUTED))
         val modeAll = UiKit.button(this, "Show on all apps" + if (prefs.bubbleMode != "whatsapp") "  ●" else "",
             primary = prefs.bubbleMode != "whatsapp") {}
@@ -591,19 +598,26 @@ class SettingsActivity : Activity() {
             "Most replies per chat per hour" to perHour,
             "Messages of history sent to the AI" to history
         ).forEach { (t, e) ->
+            val h = when (e) {
+                readMin -> "Reply delay"
+                pause -> "Pause length after I reply myself"
+                perHour -> "Replies per hour"
+                history -> "AI history"
+                else -> null
+            }
+            if (h != null) timing.addView(UiKit.sectionHeading(this, h, first = e === readMin))
             timing.addView(UiKit.label(this, t, 0.85f, false, UiKit.MUTED))
             timing.addView(e)
         }
         val pauseMine = UiKit.switch(this, "Pause auto-reply after I reply myself",
             prefs.pauseAfterManualReply) { on -> prefs.pauseAfterManualReply = on }
         InfoMode.mark(pauseMine, "pause_after_manual")
+        timing.addView(UiKit.sectionHeading(this, "Pause auto-reply when I reply myself"))
         timing.addView(pauseMine)
         timing.addView(UiKit.label(this,
             "Off by default: a reply you send yourself marks the row green (“replied by you”) and cancels any pending auto-reply to that message, but the sender’s next message is still auto-replied. Turn this on to pause that chat for the minutes above.",
             0.85f, false, UiKit.MUTED))
-        timing.addView(UiKit.label(this, "Pause AI length (when you tap Pause AI)", 0.85f, false, UiKit.MUTED).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
-        })
+        timing.addView(UiKit.sectionHeading(this, "Pause AI length (when you tap Pause AI)"))
         var pauseChat = prefs.pauseChatMinutes
         val pauseLab = UiKit.label(this, PauseLen.label(pauseChat), 0.95f, true)
         timing.addView(pauseLab)
@@ -879,8 +893,7 @@ class SettingsActivity : Activity() {
             else if (n > 0) Toast.makeText(this, "Answering $n chat(s) now", Toast.LENGTH_SHORT).show()
         })
         InfoMode.mark(card.getChildAt(card.childCount - 1), "answer_all_waiting")
-        card.addView(UiKit.label(this, "Recent attempts (API keys are never stored)", 0.9f, true, UiKit.GREEN_DARK)
-            .apply { setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0) })
+        card.addView(UiKit.sectionHeading(this, "Recent attempts (API keys are never stored)"))
         val log = AutoReplyLog.load(this)
         if (log.isEmpty()) card.addView(UiKit.label(this, "Nothing yet.", 0.85f, false, UiKit.MUTED))
         for (e in log.take(50)) {
@@ -1032,6 +1045,7 @@ class SettingsActivity : Activity() {
         val card = UiKit.card(this, "Auto-reply / Send mode", "🤖")
         card.tag = "send"
         InfoMode.mark(card, "send_mode")
+        card.addView(UiKit.sectionHeading(this, "Auto-reply", first = true))
         card.addView(UiKit.switch(this, "Auto-reply ON", prefs.enabled) { on ->
             prefs.enabled = on
             Toast.makeText(this, if (on) "Auto-reply ON" else "Auto-reply OFF", Toast.LENGTH_SHORT).show()
@@ -1041,6 +1055,7 @@ class SettingsActivity : Activity() {
         if (prefs.coexistActive) {
             card.addView(UiKit.label(this, "Backup mode: Cloud API bot is active", 0.85f, false, UiKit.RED))
         }
+        card.addView(UiKit.sectionHeading(this, "Add new contacts to a group"))
         val addAfter = UiKit.switch(this, "Add new contacts to group after auto-reply",
             prefs.addToGroupAfterAutoReply) { on ->
             prefs.addToGroupAfterAutoReply = on
@@ -1051,9 +1066,7 @@ class SettingsActivity : Activity() {
         card.addView(UiKit.label(this,
             "After an auto-reply is actually sent to a 1-to-1 chat, SINNO checks whether that number is in either SINNOVATE WhatsApp group and adds them to the default group only if they are in neither. Group chats are skipped. Numbers already added or already members are not checked again. A failed check is tried again after a few hours, and is deferred during sleep or quiet hours.",
             0.85f, false, UiKit.MUTED))
-        card.addView(UiKit.label(this, "Default group to add to", 0.95f, true, UiKit.GREEN_DARK).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, UiKit.dp(this@SettingsActivity, 4))
-        })
+        card.addView(UiKit.sectionHeading(this, "Default group to add to"))
         val groupHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         fun paintDefaultGroup() {
             groupHost.removeAllViews()
@@ -1073,11 +1086,10 @@ class SettingsActivity : Activity() {
         }
         paintDefaultGroup()
         card.addView(groupHost)
+        card.addView(UiKit.sectionHeading(this, "Send mode"))
         card.addView(UiKit.label(this,
             "Send mode is used when you tap SINNO, reply to this chat.",
-            0.85f, false, UiKit.MUTED).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, 0)
-        })
+            0.85f, false, UiKit.MUTED))
         val track = SectionSave(this)
         var sendAuto = prefs.autoSendScreen
         var post = prefs.postReplyGroupCheck
@@ -1109,9 +1121,7 @@ class SettingsActivity : Activity() {
         }
         paintSend(); paintPost()
         card.addView(sendHost)
-        card.addView(UiKit.label(this, "After replying: check WhatsApp group", 0.95f, true, UiKit.GREEN_DARK).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, UiKit.dp(this@SettingsActivity, 4))
-        })
+        card.addView(UiKit.sectionHeading(this, "After replying: check WhatsApp group"))
         card.addView(UiKit.label(this,
             "Used after a reply is actually sent, to see whether this person is already in a SINNOVATE WhatsApp group. SINNO never adds them unless you tap Add.",
             0.85f, false, UiKit.MUTED))
@@ -1131,9 +1141,7 @@ class SettingsActivity : Activity() {
         card.addView(UiKit.label(this,
             "Opens each person's chat and contact info; if a SINNOVATE group is already under Groups in common they are marked Joined, otherwise Add to groups is used with the default group below, falling back to the invite link if adding is blocked.",
             0.85f, false, UiKit.MUTED))
-        card.addView(UiKit.label(this, "Default group", 0.95f, true, UiKit.GREEN_DARK).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
-        })
+        card.addView(UiKit.sectionHeading(this, "Default group"))
         val cur = prefs.groupCheckName
         val isG2 = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_2)
         val isG1 = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_1)
@@ -1166,17 +1174,18 @@ class SettingsActivity : Activity() {
         val dmin = UiKit.input(this, "Delay min (s)", prefs.groupDelayMin.toString(), number = true)
         val dmax = UiKit.input(this, "Delay max (s)", prefs.groupDelayMax.toString(), number = true)
         track.watch("link", link).watch("tpl", tpl).watch("dmin", dmin).watch("dmax", dmax)
-        card.addView(UiKit.label(this, "Group invite link", 0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.sectionHeading(this, "Group invite link"))
         card.addView(link)
-        card.addView(UiKit.label(this, "Invite message ({name} {link})", 0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.sectionHeading(this, "Invite message ({name} {link})"))
         card.addView(tpl)
-        card.addView(UiKit.label(this, "Delay between contacts (seconds, randomised)", 0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.sectionHeading(this, "Delay between contacts (seconds, randomised)"))
         val delays = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
         delays.addView(dmin, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             setMargins(0, 0, UiKit.dp(this@SettingsActivity, 6), 0)
         })
         delays.addView(dmax, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(delays)
+        card.addView(UiKit.sectionHeading(this, "Adding and invites"))
         card.addView(UiKit.switch(this, "Check only, don't add", prefs.groupCheckOnly) { on -> prefs.groupCheckOnly = on })
         card.addView(UiKit.switch(this, "Send invite link if adding fails", prefs.groupInviteOnFail) { on -> prefs.groupInviteOnFail = on })
         card.addView(track.button {
@@ -1249,13 +1258,14 @@ class SettingsActivity : Activity() {
             "Choose the main AI, then connect each provider below. Tap Connect API, copy the key on the page " +
             "that opens, and come back: SINNOGRAM finds the key, tests it and connects by itself.",
             0.85f, false, UiKit.MUTED))
-        ai.addView(UiKit.label(this, "Main AI", 0.9f, true))
+        ai.addView(UiKit.sectionHeading(this, "Main AI"))
         val provider = Spinner(this).apply {
             adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
                 AiClient.PROVIDERS.map { AiClient.label(it) })
             setSelection(AiClient.PROVIDERS.indexOf(prefs.provider).coerceAtLeast(0))
         }
         ai.addView(provider)
+        ai.addView(UiKit.sectionHeading(this, "Fallback"))
         ai.addView(UiKit.switch(this, "If it fails, try the other AIs (that have keys)", prefs.fallback) { on -> prefs.fallback = on })
         val aiSave = SectionSave(this).track("provider", prefs.provider)
         provider.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {

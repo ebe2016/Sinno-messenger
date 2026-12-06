@@ -1,3 +1,27 @@
+A033 – "Check setup": SINNOGRAM now checks everything it needs and reminds you every time you open it until it is all done. Also clearer Settings sections.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Finish setting up SINNOGRAM (new). Every time you open the app (and when the full screen opens from the floating icon) SINNOGRAM re-checks itself. If anything is missing, one pop-up "Finish setting up SINNOGRAM" lists each missing item with its own fix button that jumps to the exact screen. When you come back, the list re-checks and gets shorter; when everything passes it closes and stops showing (no "All set" pop-up on normal opens). "Later" closes it only until the next open. It waits for the "Restore from a backup file?" card and the one-time sign-up offer, so dialogs never stack, and it never opens twice at once.
+
+What it checks (required items cannot be hidden):
+1. Notification access (required) – "Grant notification access" opens SINNOGRAM's own switch (Android 11+) or the list. On Android 13+ a second button, "Allow restricted settings", opens App info with the steps: tap ⋮ (top right) → Allow restricted settings, come back, then grant access.
+2. Watch WhatsApp Business (required when WhatsApp Business is installed) – "Turn on" switches it on directly. If neither WhatsApp app is installed you only get an info line.
+3. AI key (required) – the key for the AI you picked as Main AI (the same key auto-reply uses first). Missing, blank, spaces, too short or placeholder text (your…, xxx, api_key, <…>, example, …) counts as not set; it also notes if a fallback AI would answer instead. If the key looks fine SINNOGRAM tests it quietly in the background (at most once an hour) and flags it only if the AI provider rejects it. Key values are never shown or logged. "Add AI key" opens Settings at AI setup.
+4. Running in the background (required) – "Allow running in background" (battery optimisation) and, if Android restricted the app, "Open App info" (Battery → Unrestricted). Samsung tip: Settings → Battery → Background usage limits → remove SINNOGRAM from Sleeping apps and Deep sleeping apps.
+5. Auto-reply switch (recommended) – "Turn on Auto-reply" (only when you tap it) or "Keep off".
+6. Notifications (recommended) – "Allow notifications" (the same prompt as before).
+7. Display over other apps (recommended, for the floating icon) – "Allow display over other apps".
+8. Accessibility (optional) – "Open Accessibility settings" (+ "Allow restricted settings" on Android 13+).
+9. Account (optional) – "Sign in / Sign up".
+Recommended and optional rows have "Don't ask again" (Keep off for Auto-reply), which hides only that row.
+
+How to use Check setup by hand: Settings → Phone permissions → Check setup, or the floating-icon menu ☰ → Check setup. It shows every row again (even ones you hid), lists the passing checks with ✔, and says "All set ✔" when nothing is missing. If the floating panel is open over another app, a short toast tells you how many steps are left and where Check setup is.
+
+Settings layout. Every setting or group on the Settings screens now has its own bold heading with spacing and a thin line above it, so "Default group to add to" and "Send mode" no longer run together. Headings were added to Auto-reply / Send mode (Auto-reply, Cloud API bot mode, AI used for replies, Add new contacts to a group, Default group to add to, Send mode, After replying: check WhatsApp group), Which chats, Waiting and Officer lists, Floating icon, Photos, Timing and limits, Group check, AI setup, Auto-reply status and the update / reply-delay rows. Search, filters and the Info-mode walkthrough work as before; a heading appears and disappears with its card.
+
+tools/test_setup_scan.py checks the key rules, every check and button label, the first-launch order, the headings and the version. A029–A032 behaviour is otherwise unchanged. Package id and signing key are unchanged, so this installs over A032. The release file is SINNOGRAM_A033.apk (exactly one APK).
+
 A032 – Auto-reply status in the title bar is now an emoji: 😊 when Auto-reply is on, 😴 when it is off (messages are recorded but not answered). Both are tappable and open the Auto-reply switch. Sleeping and Quiet hours text badges are unchanged and still take priority.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
