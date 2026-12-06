@@ -30,6 +30,12 @@ object HomeLaunch {
 
     private val main = Handler(Looper.getMainLooper())
 
+    // A026: true while a full-screen open has been requested but no activity has resumed yet
+    @Volatile private var launchingUntil = 0L
+    fun isLaunching(): Boolean = System.currentTimeMillis() < launchingUntil
+    fun markLaunching() { launchingUntil = System.currentTimeMillis() + 1_500L }
+    fun markLaunched() { launchingUntil = 0L }
+
     // The launcher intent: MAIN + LAUNCHER so Android reuses the running task like the app icon
     fun homeIntent(ctx: Context): Intent =
         Intent(ctx, MainActivity::class.java)
@@ -51,6 +57,7 @@ object HomeLaunch {
     fun open(ctx: Context): Boolean {
         val app = ctx.applicationContext
         val startedAt = System.currentTimeMillis()
+        markLaunching()
         val pi = pendingIntent(app)
         try {
             if (Build.VERSION.SDK_INT >= 34) {
@@ -64,6 +71,7 @@ object HomeLaunch {
         } catch (e: Exception) {
             val why = AutoReplyLog.scrub(e.message ?: e.javaClass.simpleName)
             toast(app, "Could not open SINNOGRAM ($why). Tap the notification to open it.")
+            launchingUntil = 0L
             postTapToOpen(app, pi)
             return false
         }

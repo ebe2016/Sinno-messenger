@@ -1,0 +1,65 @@
+/*
+ * File: App.kt
+ * Purpose: Tracks whether a SINNOGRAM screen is actually in the foreground (A026).
+ * What it does: Counts resumed activities through Application.ActivityLifecycleCallbacks
+ *               (not usage stats). The floating-icon cycle uses this to tell full screen
+ *               from icon-only, and to call moveTaskToBack when going to the half-screen panel.
+ *               The lock-screen panel is ignored, because it is not the main app.
+ */
+package tz.sinnovate.messenger
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import java.lang.ref.WeakReference
+
+class App : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: Activity) {
+                if (a is LockPanelActivity) return
+                inc(a)
+                HomeLaunch.markLaunched()
+            }
+            override fun onActivityPaused(a: Activity) {
+                if (a is LockPanelActivity) return
+                dec(a)
+            }
+            override fun onActivityCreated(a: Activity, s: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, s: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) { drop(a) }
+        })
+    }
+
+    companion object {
+        @Volatile private var resumed = 0
+        @Volatile var topRef: WeakReference<Activity>? = null
+            private set
+        val top: Activity? get() = topRef?.get()
+
+        fun inForeground(): Boolean = resumed > 0
+
+        // Send the current SINNOGRAM task behind whatever the user was in (e.g. WhatsApp).
+        // Does not finish the activity, so auto-reply and other state keep running.
+        fun moveTaskToBack(): Boolean {
+            val a = top ?: return false
+            return try { a.moveTaskToBack(true) } catch (_: Exception) { false }
+        }
+
+        fun inc(a: Activity) {
+            resumed++
+            topRef = WeakReference(a)
+        }
+        fun dec(a: Activity) {
+            resumed = (resumed - 1).coerceAtLeast(0)
+            drop(a)
+        }
+        fun drop(a: Activity) {
+            if (top === a) topRef = WeakReference(null)
+        }
+    }
+}

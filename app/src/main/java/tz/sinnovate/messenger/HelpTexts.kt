@@ -131,6 +131,8 @@ object HelpTexts {
         "all_settings_profile" to "Opens Profile, where app-wide settings live: text size, window, floating icon, sleep, AI, updates, backup, PIN and about.",
         "app_settings" to "Opens the complete Settings screen with search, including every section.",
         "about" to "The name and version of SINNOGRAM installed on this phone.",
+        "header_expand" to "Expands the half-screen panel back to the full-screen SINNOGRAM app. You can also double-tap this header.",
+        "floater_tap" to "Tap: open full screen → half screen → close. A tap opens SINNOGRAM full screen; the next tap puts the app behind (for example WhatsApp) and shows the panel at half screen over it; the next tap closes the panel and leaves only this icon. Drag still moves the icon, and drag-to-X hides it. Auto-replies keep running.",
     )
 
     operator fun get(key: String): String? = all[key]
@@ -151,6 +153,8 @@ object HelpTexts {
         "header_gear" to "Settings for this tab",
         "header_profile" to "Profile",
         "header_min" to "Minimize",
+        "header_expand" to "Expand to full screen",
+        "floater_tap" to "Floating icon",
         "header_drag" to "Move or resize",
         "tab_quick" to "Quick actions",
         "tab_officer" to "Officer list",

@@ -156,6 +156,10 @@ class FloatingBubble(
     private var closeArmed = false
     @Volatile private var pointerDown = false
     private var pointerDownAt = 0L
+    // A026: the icon-cycle middle state uses half screen without changing the saved window-size pref
+    @Volatile private var cycleHalf = false
+    private var lastIconTapAt = 0L
+    private var lastHeadTapAt = 0L
     private var closeVibrated = false
     private var bubbleView: View? = null
     private var badge: TextView? = null
@@ -324,6 +328,8 @@ class FloatingBubble(
         val waOnlyHide = prefs.bubbleMode == "whatsapp" && !whatsAppInFront()
         val f = fit()
         var hide = lockedOrOff || waOnlyHide || f == Fit.NONE
+        // The half-screen cycle panel must stay visible over the other app (not folded by Fit.BUBBLE)
+        if (cycleHalf && panelView != null && !embedded && !lockedOrOff && f != Fit.NONE) hide = false
         val now = System.currentTimeMillis()
         if (hide) {
             if (hiddenSince == 0L) hiddenSince = now
@@ -340,10 +346,15 @@ class FloatingBubble(
         if (hide) { hideAll(); return }
         when (f) {
             Fit.NONE -> { } // fallback already decided to show
-            Fit.BUBBLE -> if (panelView != null) minimize()
-            Fit.FULL -> { }
+            Fit.BUBBLE -> if (panelView != null && !cycleHalf) minimize()
+            Fit.FULL -> {
+                // While a SINNOGRAM activity is in front, keep the icon on top and hide the overlay panel
+                // so it does not cover the full-screen screen. The icon can then be tapped to go to half.
+                if (!embedded && App.inForeground() && panelView != null) foldPanelKeepIcon()
+            }
         }
-        if (bubbleView == null && panelView == null) showBubble()
+        if (bubbleView == null && (panelView == null || cycleHalf) && !embedded) showBubble()
+        else if (bubbleView == null && panelView == null) showBubble()
         if (panelView != null && prefs.locked != lastLocked) {
             lastLocked = prefs.locked
             renderBody()
@@ -375,6 +386,8 @@ class FloatingBubble(
             // installer already gone: do not keep hiding just because suppressUntil has not expired
         }
         if (pkg != null && isBlockedWindow(pkg, cls)) return Fit.NONE
+        // A026: a resumed SINNOGRAM activity is authoritative (not usage stats)
+        if (App.inForeground()) return Fit.FULL
         if (pkg == null) return Fit.FULL
         val mine = pkg == WaListenerService.WA || pkg == WaListenerService.WAB || pkg == host.packageName.lowercase()
         if (mine) return Fit.FULL
@@ -520,8 +533,9 @@ class FloatingBubble(
         }
         box.isClickable = true
         box.isFocusable = false
-        box.contentDescription = "SINNOGRAM – tap to open"
-        box.setOnClickListener { openHomeScreen() }   // TalkBack / accessibility click only
+        box.contentDescription = "SINNOGRAM – tap: full screen, half screen, or close"
+        box.setOnClickListener { onIconTap() }   // TalkBack / accessibility click only
+        InfoMode.mark(box, "floater_tap")
 
         val screenW = ctx.resources.displayMetrics.widthPixels
         val lp = overlayParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -609,7 +623,7 @@ class FloatingBubble(
                     hideCloseTarget()
                     when {
                         dropOnClose -> closeByUser()
-                        rel == BubbleTap.Release.TAP -> openHomeScreen()   // same screen as the launcher icon
+                        rel == BubbleTap.Release.TAP -> onIconTap()   // icon → full → half → icon
                         rel == BubbleTap.Release.DRAG_END -> {
                             lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
                             lp.y = lp.y.coerceAtLeast(0)
@@ -629,10 +643,67 @@ class FloatingBubble(
         }
     }
 
-    private fun openHomeScreen() {
+    // A026: the floating icon cycles icon → full screen → half-screen panel → icon,
+    // decided from the real state (resumed activity / overlay panel), not a stored counter.
+    private fun onIconTap() {
+        if (embedded) return
+        val now = System.currentTimeMillis()
+        val act = BubbleCycle.onTap(
+            activityResumed = App.inForeground(),
+            overlayPanelShown = panelView != null,
+            launching = HomeLaunch.isLaunching(),
+            nowMs = now,
+            lastTapMs = lastIconTapAt
+        )
+        lastIconTapAt = now
+        when (act) {
+            BubbleCycle.Action.NONE -> { }
+            BubbleCycle.Action.OPEN_FULL -> openFullScreen()
+            BubbleCycle.Action.TO_HALF -> goHalfScreen()
+            BubbleCycle.Action.TO_ICON -> goIconOnly()
+        }
+    }
+
+    private fun openFullScreen() {
+        cycleHalf = false
+        if (panelView != null) foldPanelKeepIcon()
         try { MainActivity.openHome(host) } catch (e: Exception) {
             toast("Could not open SINNOGRAM: " + AutoReplyLog.scrub(e.message))
         }
+    }
+
+    private fun goHalfScreen() {
+        // Put the full-screen task behind the other app; show the same panel at half-screen over it.
+        App.moveTaskToBack()
+        cycleHalf = true
+        if (panelView == null) openPanel(keepIcon = true) else {
+            rebuildPanel()
+            raiseIcon()
+        }
+    }
+
+    private fun goIconOnly() {
+        cycleHalf = false
+        foldPanelKeepIcon()
+    }
+
+    private fun foldPanelKeepIcon() {
+        panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        panelView = null; panelParams = null; body = null
+        dropShell()
+        cycleHalf = false
+        if (bubbleView == null) showBubble()
+    }
+
+    private fun raiseIcon() {
+        if (embedded) return
+        val v = bubbleView
+        if (v != null) {
+            val lp = v.layoutParams as? android.view.WindowManager.LayoutParams
+            if (lp != null) {
+                try { wm.removeView(v); wm.addView(v, lp) } catch (_: Exception) { }
+            }
+        } else showBubble()
     }
 
     private fun showCloseTarget() {
@@ -706,10 +777,13 @@ class FloatingBubble(
     }
 
     // [P005] The panel
-    private fun openPanel() {
-        bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
-        bubbleView = null; badge = null; bubbleCircle = null; bubbleMoon = null
+    private fun openPanel(keepIcon: Boolean = false) {
+        if (!keepIcon) {
+            bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            bubbleView = null; badge = null; bubbleCircle = null; bubbleMoon = null
+        }
         buildPanel()
+        if (keepIcon || cycleHalf) raiseIcon()
     }
 
     private fun minimize() {
@@ -732,6 +806,7 @@ class FloatingBubble(
 
     private fun hideAll() {
         pointerDown = false
+        cycleHalf = false
         hideCloseTarget()
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
@@ -752,7 +827,7 @@ class FloatingBubble(
     }
 
     // [P008] Panel layout: "float" (movable card), "half" (bottom half, squeezable) or "full"
-    private fun mode(): String = prefs.panelMode
+    private fun mode(): String = if (cycleHalf && !embedded) "half" else prefs.panelMode
 
     private fun buildPanel() {
         sheetView = null; sheetScrim = null; sheetKind = null
@@ -821,11 +896,30 @@ class FloatingBubble(
         head.addView(gearBtn)
         val profBtn = profileButton()
         head.addView(profBtn)
-        val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimize() }
+        if (cycleHalf && !embedded) {
+            val exp = imgBtn(R.drawable.ic_fullscreen, "Expand to full screen", false) { openFullScreen() }
+            InfoMode.mark(exp, "header_expand")
+            head.addView(exp)
+        }
+        val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { if (!embedded) goIconOnly() else minimize() }
         InfoMode.mark(minBtn, "header_min")
         if (!embedded) head.addView(minBtn)
         val headWrap = FrameLayout(ctx).apply { setBackgroundColor(GREEN_DARK) }
         headWrap.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // A026: double-tap the header of the half-screen panel to restore full screen
+        if (cycleHalf && !embedded) {
+            headWrap.isClickable = false
+            head.setOnTouchListener { _, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                    val now = System.currentTimeMillis()
+                    if (lastHeadTapAt > 0L && now - lastHeadTapAt < 400L) {
+                        lastHeadTapAt = 0L
+                        openFullScreen()
+                    } else lastHeadTapAt = now
+                }
+                false   // do not steal the half-screen resize drag
+            }
+        }
         headView = headWrap
         root.addView(headWrap)
         val upHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -913,6 +1007,7 @@ class FloatingBubble(
         try {
             wm.addView(shell, lp)
             panelView = shell; panelParams = lp
+            if (cycleHalf) raiseIcon()
             if (page == "sleep" || groupGearOpen || sleepNowOpen) setPanelFocusable(true)
         } catch (_: Exception) {
             panelView = null; panelParams = null; body = null
@@ -1944,7 +2039,7 @@ class FloatingBubble(
             })
             body.addView(pill("About", false) { openPage("about") })
             if (!embedded) body.addView(pill("Open SINNOGRAM", false) {
-                openHomeScreen()
+                openFullScreen()
             })
         }
 
@@ -2207,7 +2302,7 @@ class FloatingBubble(
         b.addView(rc)
 
         if (!embedded) b.addView(pill("Open SINNOGRAM", false) {
-            openHomeScreen()
+            openFullScreen()
         })
     }
 
