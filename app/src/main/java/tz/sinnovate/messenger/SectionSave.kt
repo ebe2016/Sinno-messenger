@@ -2,16 +2,18 @@
  * File: SectionSave.kt
  * Purpose: A Save button that stays grey until that section's values change.
  * What it does: Tracks a section's fields against the last saved values. The button is
- *               disabled and grey until something differs (dirty). Reverting the edit
- *               greys it again. After a successful save it goes back to grey. Instant
- *               toggles do not use this — they write the preference immediately.
- * Created: 2026-12-06 (A020)
+ *               disabled and grey until something differs (dirty), so a tap is not swallowed
+ *               by a no-op. After a successful save it shows "Saved" briefly, then goes
+ *               back to a grey "Save" until the user edits a field in this section again.
+ * Created: 2026-12-06 (A020; A026: tappable when dirty, Saved feedback)
  */
 package tz.sinnovate.messenger
 
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -25,6 +27,12 @@ class SectionSave(private val ctx: Context) {
     private val saved = linkedMapOf<String, String>()
     private val current = linkedMapOf<String, String>()
     private var btn: Button? = null
+    private var flashSaved = false
+    private val main = Handler(Looper.getMainLooper())
+    private val clearFlash = Runnable {
+        flashSaved = false
+        paint()
+    }
 
     fun track(key: String, value: String): SectionSave {
         saved[key] = value
@@ -62,10 +70,15 @@ class SectionSave(private val ctx: Context) {
             text = "Save"
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(ctx))
+            minHeight = UiKit.space(ctx, 44)
+            isFocusable = true
+            // Stay above any leftover info-mode layer so a dirty Save always receives the tap
+            elevation = UiKit.dp(ctx, 2).toFloat()
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, UiKit.dp(ctx, 10), 0, 0) }
             setOnClickListener {
+                if (!isEnabled) return@setOnClickListener
                 if (!isDirty()) return@setOnClickListener
                 if (onSave()) markSaved()
             }
@@ -79,14 +92,20 @@ class SectionSave(private val ctx: Context) {
     fun markSaved(toast: Boolean = true) {
         saved.clear()
         saved.putAll(current)
+        flashSaved = true
         paint()
         if (toast) Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+        main.removeCallbacks(clearFlash)
+        main.postDelayed(clearFlash, 1200)
     }
 
     private fun paint() {
         val b = btn ?: return
         val dirty = isDirty()
         b.isEnabled = dirty
+        b.isClickable = dirty
+        b.isFocusable = dirty
+        b.text = if (flashSaved && !dirty) "Saved" else "Save"
         val bg = if (dirty) UiKit.GREEN else 0xFFB0B7B8.toInt()
         val fg = if (dirty) Color.WHITE else 0xFF5E6A6B.toInt()
         b.setTextColor(fg)

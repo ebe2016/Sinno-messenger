@@ -859,7 +859,9 @@ class SettingsActivity : Activity() {
         val track = SectionSave(this)
         var appSize = draftTextSize ?: TextScale.size(this)
         var saveOn = draftSaveSize ?: prefs.saveTextSize
-        track.track("size", TextScale.size(this).toString())
+        // Baseline is the last committed size, not the live preview, so Save stays tappable
+        // after ▼ ▲ rebuild the page (A026).
+        track.track("size", TextScale.stored(this).toString())
         track.track("save", prefs.saveTextSize.toString())
         val sizeLab = UiKit.label(this, appSize.toInt().toString(), 1.2f, true)
         val preview = UiKit.label(this, "Preview: The quick brown fox jumps over the lazy dog.", 1f, false, UiKit.INK)

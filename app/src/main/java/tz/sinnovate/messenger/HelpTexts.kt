@@ -106,7 +106,7 @@ object HelpTexts {
         "profile_restore" to "Loads settings from a backup file you pick. You will need to enter your AI keys again.",
         "profile_soon" to "Planned, not built yet.",
         "resize" to "Drag this corner to make the floating panel larger or smaller.",
-        "section_save" to "This Save button is grey and cannot be tapped until you change a value in this section. After a successful save it goes grey again. It stores only this section. Switches still apply as soon as you flip them.",
+        "section_save" to "This Save button is grey until you change a value in this section, then it turns green and can be tapped. After a successful save it shows Saved briefly and goes grey again until you edit this section. It stores only this section. Switches still apply as soon as you flip them.",
         "window_layout" to "Window size is its own Settings and panel section. Choose Floating card, Half screen or Full screen for the panel that sits over other apps (not the in-app full-screen view). Tap Save in Settings, or the choice itself in the panel, to apply and keep it.",
 
         "text_size_presets" to "Quick sizes: Small (12), Medium (16, the default), Large (20) and Extra large (24). You still get a live preview; tap Save in the Text size section to keep the choice.",

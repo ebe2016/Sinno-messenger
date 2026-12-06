@@ -309,15 +309,13 @@ class InfoLayer(ctx: Context) : FrameLayout(ctx) {
         this.infoBtn = infoBtn()
         scopeProvider = scope
         introKeyProvider = intro
-        if (parent === this.parent) return
-        (parent as? ViewGroup)?.let { if (this.parent !== it) {
+        if (this.parent !== parent) {
             (this.parent as? ViewGroup)?.removeView(this)
-            it.addView(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        } }
+            parent.addView(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
         InfoMode.register(this)
         if (InfoMode.on && !InfoMode.browse) startWalkthrough(scope(), intro())
-        else visibility = if (InfoMode.on) VISIBLE else GONE
-        isClickable = InfoMode.on
+        else hideTour()
     }
 
     fun startWalkthrough(scope: View? = null, intro: String? = null) {
@@ -335,6 +333,7 @@ class InfoLayer(ctx: Context) : FrameLayout(ctx) {
     fun hideTour() {
         visibility = GONE
         isClickable = false
+        isFocusable = false
         steps = emptyList()
         invalidate()
     }
