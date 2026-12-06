@@ -480,6 +480,10 @@ class Prefs(ctx: Context) {
     var resumeInstallWhenAllowedAt: Long
         get() = long("resume_install_when_allowed_at", 0L)
         set(v) = put("resume_install_when_allowed_at", v)
+    // A030: "Don't show again" on the Google Play Protect tip before an install
+    var playProtectTipHidden: Boolean
+        get() = bool("play_protect_tip_hidden", false)
+        set(v) = put("play_protect_tip_hidden", v)
 
     // Profile (kept only on this phone)
     var profName: String

@@ -44,7 +44,8 @@ object UpdateProgress {
         val version: String = "",
         val done: Long = 0L,
         val total: Long = -1L,
-        val error: String = ""
+        val error: String = "",
+        val blocked: Boolean = false // A030: Google Play Protect stopped the install
     )
 
     @Volatile var state: State = State()
@@ -104,7 +105,7 @@ object UpdateProgress {
             Phase.VERIFYING -> "Verifying…"
             Phase.INSTALLING -> "Opening installer… confirm Install when Android asks."
             Phase.INSTALLED -> "Installed ✓  Updated to $v"
-            Phase.FAILED -> "Failed: ${s.error}"
+            Phase.FAILED -> if (s.blocked) InstallPrompts.PP_BLOCKED_SHORT else "Failed: ${s.error}"
             Phase.CANCELLED -> "Cancelled"
             Phase.NEED_PERMISSION -> "Install unknown apps is still off"
         }
@@ -147,11 +148,11 @@ object UpdateProgress {
         val stale = at <= 0L || System.currentTimeMillis() - at > RESUME_INSTALL_MS
         if (stale) {
             prefs.resumeInstallWhenAllowed = false
-            showUnknownAppsOff(ctx, openSetting = false)
+            showUnknownAppsOff(ctx, promptFirst = false)
             return
         }
         if (!Updater.canInstall(ctx)) {
-            showUnknownAppsOff(ctx, openSetting = false)
+            showUnknownAppsOff(ctx, promptFirst = false)
             return
         }
         prefs.resumeInstallWhenAllowed = false
@@ -163,24 +164,54 @@ object UpdateProgress {
         installLatest(ctx, known)
     }
 
-    private fun markResumeInstall(ctx: Context, known: Updater.Release?) {
+    // Remember which release to install (no resume flag yet).
+    private fun rememberTarget(ctx: Context, known: Updater.Release?) {
+        if (known == null) return
         val prefs = Prefs(ctx)
-        if (known != null) {
-            apkUrl = known.apkUrl
-            prefs.updateApkUrl = known.apkUrl
-            prefs.updateTarget = known.version
-        }
+        apkUrl = known.apkUrl
+        prefs.updateApkUrl = known.apkUrl
+        prefs.updateTarget = known.version
+    }
+
+    private fun markResumeInstall(ctx: Context, known: Updater.Release?) {
+        rememberTarget(ctx, known)
+        val prefs = Prefs(ctx)
         prefs.resumeInstallWhenAllowed = true
         prefs.resumeInstallWhenAllowedAt = System.currentTimeMillis()
     }
 
-    private fun showUnknownAppsOff(ctx: Context, openSetting: Boolean) {
+    // NEED_PERMISSION: no spinner, an Open setting button. With promptFirst the SINNOGRAM
+    // card "Allow SINNOGRAM to install its updates?" comes up BEFORE Android's Settings.
+    private fun showUnknownAppsOff(ctx: Context, promptFirst: Boolean, known: Updater.Release? = null) {
         val ver = state.version.ifBlank { Prefs(ctx).updateTarget }
         set(State(Phase.NEED_PERMISSION, ver, error = "Install unknown apps is still off"))
         persist(ctx)
         notify(ctx)
         fire()
-        if (openSetting) Updater.openInstallPermission(ctx)
+        if (promptFirst) InstallPrompts.askPermission(ctx, known)
+    }
+
+    // Card button Accept: set the resume flag, then open SINNOGRAM's own
+    // "Allow from this source" switch. resumeIfAllowed continues on return.
+    fun acceptInstallPermission(ctx: Context, known: Updater.Release?) {
+        bind(ctx)
+        markResumeInstall(ctx, known)
+        Updater.openInstallPermission(ctx)
+    }
+
+    // Card button Not now: no resume, no spinner, the Open setting button stays.
+    fun declineInstallPermission(ctx: Context) {
+        bind(ctx)
+        val prefs = Prefs(ctx)
+        prefs.resumeInstallWhenAllowed = false
+        prefs.resumeInstallWhenAllowedAt = 0L
+        showUnknownAppsOff(ctx, promptFirst = false)
+    }
+
+    // The Open setting button and anything else that needs the switch goes through the card.
+    fun askInstallPermission(ctx: Context, known: Updater.Release? = null) {
+        bind(ctx)
+        showUnknownAppsOff(ctx, promptFirst = true, known = known)
     }
 
     fun onPackageReplaced(ctx: Context) {
@@ -210,10 +241,11 @@ object UpdateProgress {
         requestNotifications(ctx)
         val version = known?.version ?: state.version
         if (!Updater.canInstall(ctx)) {
-            // Do not leave the spinner in STARTING. Open the system setting and
-            // resume this same run on the next activity resume (about 10 minutes).
-            markResumeInstall(ctx, known)
-            showUnknownAppsOff(ctx, openSetting = true)
+            // Do not leave the spinner in STARTING. Show SINNOGRAM's own card first
+            // (A030); Accept sets the resume flag and opens the system setting, and this
+            // same run resumes on the next activity resume (about 10 minutes).
+            rememberTarget(ctx, known)
+            showUnknownAppsOff(ctx, promptFirst = true, known = known)
             return
         }
         set(State(Phase.STARTING, version))
@@ -300,7 +332,21 @@ object UpdateProgress {
         }
     }
 
-    fun verifying(version: String) { set(State(Phase.VERIFYING, version)); persist(); notify(); fire() }
+    // A030: just before the APK is handed to the installer, show the Play Protect tip.
+    fun verifying(version: String) {
+        set(State(Phase.VERIFYING, version)); persist(); notify(); fire()
+        appCtx?.let { InstallPrompts.showTipBeforeInstall(it) }
+    }
+    // A030: the installer said Play Protect blocked it. Failed state + guidance with Retry.
+    fun blockedByPlayProtect(ctx: Context) {
+        bind(ctx)
+        set(state.copy(phase = Phase.FAILED, error = InstallPrompts.PP_BLOCKED_SHORT, blocked = true))
+        persist(ctx)
+        FloatingBubble.suppressUntil = 0L
+        notify(ctx)
+        fire()
+        InstallPrompts.showBlocked(ctx)
+    }
     fun installing(version: String = state.version) {
         set(State(Phase.INSTALLING, version))
         persist()
@@ -315,14 +361,14 @@ object UpdateProgress {
         fire()
     }
     fun failed(reason: String) {
-        set(state.copy(phase = Phase.FAILED, error = reason.ifBlank { "unknown error" }))
+        set(state.copy(phase = Phase.FAILED, error = reason.ifBlank { "unknown error" }, blocked = false))
         persist()
         FloatingBubble.suppressUntil = 0L
         notify()
         fire()
     }
     fun cancelled() {
-        set(state.copy(phase = Phase.CANCELLED, error = ""))
+        set(state.copy(phase = Phase.CANCELLED, error = "", blocked = false))
         persist()
         FloatingBubble.suppressUntil = 0L
         notify()
@@ -332,6 +378,12 @@ object UpdateProgress {
     fun handleInstallerStatus(ctx: Context, intent: Intent?): String? {
         bind(ctx)
         val msg = Updater.handleStatus(ctx, intent) ?: return null
+        val status = intent?.getIntExtra(PackageInstaller.EXTRA_STATUS, -999) ?: -999
+        if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED &&
+            InstallPrompts.looksLikePlayProtect(status, intent?.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))) {
+            blockedByPlayProtect(ctx)
+            return InstallPrompts.PP_BLOCKED_SHORT
+        }
         when {
             msg == "Update installed" -> installed()
             msg.contains("cancelled", ignoreCase = true) ||
@@ -376,8 +428,7 @@ object UpdateProgress {
             visibility = View.GONE
         }
         val openSetting = UiKit.button(ctx, "Open setting", primary = true) {
-            markResumeInstall(ctx, null)
-            showUnknownAppsOff(ctx, openSetting = true)
+            askInstallPermission(ctx)
         }.apply {
             tag = "update_progress_unknown_apps"
             visibility = View.GONE
@@ -387,6 +438,11 @@ object UpdateProgress {
         parent.addView(spin)
         parent.addView(retry)
         parent.addView(openSetting)
+        // A030: Play Protect line in the install-ready UI
+        val ppNote = UiKit.label(ctx, InstallPrompts.PP_MESSAGE, 0.8f, false, UiKit.MUTED).apply {
+            tag = "update_play_protect_note"
+        }
+        parent.addView(ppNote)
         fun paint() {
             val s = state
             status.text = line(s)
@@ -435,6 +491,7 @@ object UpdateProgress {
                     openSetting.visibility = View.GONE
                 }
             }
+            ppNote.visibility = if (s.phase == Phase.INSTALLED) View.GONE else View.VISIBLE
             installBtn?.isEnabled = !isBusy
             installBtn?.alpha = if (isBusy) 0.5f else 1f
         }

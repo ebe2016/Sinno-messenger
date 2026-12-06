@@ -66,10 +66,18 @@ object Updater {
     fun canInstall(ctx: Context): Boolean = ctx.packageManager.canRequestPackageInstalls()
 
     // Opens the "Install unknown apps → Allow from this source" screen for this app only
-    fun openInstallPermission(ctx: Context) {
-        val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+    // (package:<this app>). A030: falls back to the general security settings if that
+    // screen cannot be opened. Returns true if some screen opened.
+    fun permissionIntent(ctx: Context): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+
+    fun openInstallPermission(ctx: Context): Boolean {
+        val i = permissionIntent(ctx)
         if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { ctx.startActivity(i) } catch (_: Exception) { }
+        try { ctx.startActivity(i); return true } catch (_: Exception) { }
+        val f = Intent(Settings.ACTION_SECURITY_SETTINGS)
+        if (ctx !is Activity) f.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try { ctx.startActivity(f); true } catch (_: Exception) { false }
     }
 
     // [P004] Download the APK straight into an install session and commit it (call off the main thread)
@@ -159,6 +167,9 @@ object Updater {
             }
             PackageInstaller.STATUS_SUCCESS -> { FloatingBubble.suppressUntil = 0L; "Update installed" }
             PackageInstaller.STATUS_FAILURE_ABORTED -> { FloatingBubble.suppressUntil = 0L; "cancelled" }
+            // A030: Google Play Protect / the system blocked it; UpdateProgress shows the guidance
+            PackageInstaller.STATUS_FAILURE_BLOCKED -> { FloatingBubble.suppressUntil = 0L; "Update not installed (" + status + "): " +
+                (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "blocked") }
             else -> { FloatingBubble.suppressUntil = 0L; "Update not installed (" + status + "): " +
                 (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled") }
         }

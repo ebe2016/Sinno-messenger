@@ -82,7 +82,11 @@ ok("resumeIfAllowed" in (ROOT / "app/src/main/java/tz/sinnovate/messenger/App.kt
    "resume must run on activity resume (App or reconcile)")
 ok("Install unknown apps is still off" in UP, "missing still-off status text")
 ok("Open setting" in UP and "NEED_PERMISSION" in UP, "Open setting button / NEED_PERMISSION phase missing")
-ok("showUnknownAppsOff" in UP and "openSetting = true" in UP, "must open the unknown-apps setting from Install")
+# A030: Install goes through the in-app card first; Accept (acceptInstallPermission) opens the setting
+ok("showUnknownAppsOff" in UP and "promptFirst = true" in UP and "InstallPrompts.askPermission" in UP,
+   "Install must show the in-app card (A030) before the unknown-apps setting")
+ok("Updater.openInstallPermission(ctx)" in UP[UP.find("fun acceptInstallPermission"):UP.find("fun declineInstallPermission")],
+   "Accept must open the unknown-apps setting")
 ok("ACTION_MANAGE_UNKNOWN_APP_SOURCES" in UPD, "must open ACTION_MANAGE_UNKNOWN_APP_SOURCES")
 # must not leave STARTING when canInstall is false
 inst = UP[UP.find("fun installLatest"):UP.find("fun retry")]
@@ -90,8 +94,10 @@ ok("canInstall" in inst and "STARTING" in inst, "installLatest still handles can
 ok("showUnknownAppsOff" in inst and "Phase.STARTING" in inst,
    "installLatest should branch canInstall before/instead of leaving STARTING")
 # after !canInstall it must not only set STARTING and return
-ok("markResumeInstall" in inst and "showUnknownAppsOff" in inst and "return" in inst,
-   "blocked canInstall must mark resume and return without starting a stuck spinner")
+ok("showUnknownAppsOff" in inst and "return" in inst,
+   "blocked canInstall must show the card and return without starting a stuck spinner")
+ok("markResumeInstall" in UP[UP.find("fun acceptInstallPermission"):UP.find("fun declineInstallPermission")],
+   "Accept must set the resume flag (resumeInstallWhenAllowed)")
 ok("Phase.NEED_PERMISSION" in UP and "spin.visibility = View.GONE" in UP,
    "NEED_PERMISSION must not keep the starting spinner")
 

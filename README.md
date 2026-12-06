@@ -3,13 +3,17 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNOGRAM — A029
+# SINNOGRAM — A030
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
 
 It uses the WhatsApp app's own **Reply** button in the notification. It is not an official
 WhatsApp API, so Meta can still restrict or ban the number. Use it at your own risk.
+
+## If Google Play Protect blocks the install
+If Google Play Protect says **"App blocked"** or **"Unsafe app"**, tap **More details**, then **Install anyway**
+(or **Install without scanning**). SINNOGRAM is safe; it is just not from the Play Store.
 
 ## Get the APK
 Every push to `main` builds the app on GitHub (Actions → *Build APK*) and attaches
