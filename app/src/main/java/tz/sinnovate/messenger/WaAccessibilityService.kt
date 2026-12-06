@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class WaAccessibilityService : AccessibilityService() {
 
@@ -60,6 +61,19 @@ class WaAccessibilityService : AccessibilityService() {
 
     private fun byId(root: AccessibilityNodeInfo, pkg: String, id: String): List<AccessibilityNodeInfo> =
         try { root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") ?: emptyList() } catch (_: Exception) { emptyList() }
+
+    // True when a WhatsApp / WhatsApp Business window is the active (or focused) one
+    fun whatsAppInFront(): Boolean {
+        try {
+            for (w in windows) {
+                val p = try { w.root?.packageName?.toString() } catch (_: Exception) { null }
+                if (p != WaListenerService.WA && p != WaListenerService.WAB) continue
+                if (w.isActive || w.isFocused) return true
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) return true
+            }
+        } catch (_: Exception) { }
+        return false
+    }
 
     // [P002] Read the open chat; null when WhatsApp is not showing a chat
     fun readOpenChat(): OpenChat? {

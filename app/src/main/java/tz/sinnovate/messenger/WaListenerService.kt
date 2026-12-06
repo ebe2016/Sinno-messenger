@@ -92,6 +92,8 @@ class WaListenerService : NotificationListenerService() {
         prefs = Prefs(this)
         store = ChatStore(this)
         instance = this
+        // Start the floating icon as soon as the service exists so it comes back after a restart
+        if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
     }
 
     override fun onDestroy() {
@@ -114,7 +116,7 @@ class WaListenerService : NotificationListenerService() {
         super.onListenerDisconnected()
         connected = false
         store.log("-", "INFO", "Listener disconnected")
-        bubble?.stop(); bubble = null
+        // Keep the floating icon up; it is stopped in onDestroy when the service itself goes away
     }
 
     // [P003] A notification appeared or was updated

@@ -1,9 +1,10 @@
 /*
  * File: FloatingBubble.kt
- * Purpose: The floating SINNO-MSG icon that appears over WhatsApp / WhatsApp Business.
- * What it does: Every 1.5 s checks which app is on screen (Usage access). While WhatsApp is open it
- *               shows a round, draggable SINNO-MSG icon with a red count of chats needing attention;
- *               it hides when you leave WhatsApp. Tapping the icon opens a panel with: auto-reply
+ * Purpose: The floating SINNO-MSG icon (a system overlay) shown on top of other apps.
+ * What it does: Every 1.5 s decides whether to show the icon. By default (bubbleMode = "all") it
+ *               stays visible over every app and the home screen. "WhatsApp only" hides it when you
+ *               leave WhatsApp, as before. It never appears over the lock screen or known system
+ *               permission dialogs. Tapping the icon opens a panel with: auto-reply
  *               on/off, AI choice (ChatGPT / Claude / Gemini), "Officer to respond" and "Waiting"
  *               lists (tap to open the chat), Draft reply and Pause AI for the latest chat, recent
  *               activity, and a button to open the app. Window controls: six-dot drag handle,
@@ -20,11 +21,13 @@
  *               release exists, Settings opens so the existing install dialog can run.
  *               ver009: compact gears on configurable controls; pause length; reply button
  *               disabled until a chat is open; Check WhatsApp group quick action.
+ *               ver014: default is show on all apps; gear/Settings choose all vs WhatsApp only.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
 
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.ClipData
@@ -39,6 +42,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.text.TextUtils
@@ -116,6 +120,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var groupCheck: GroupCheck? = null
     private var groupProgress: String? = null
     private var groupReport: String? = null
+    private var overlayPrompted = false
 
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
@@ -142,16 +147,42 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
     }
 
-    // [P003] Show the icon only while WhatsApp is on screen
+    // [P003] Show the icon: on all apps (default), or only while WhatsApp is in front
     private fun update() {
-        val allowed = prefs.bubbleOn && canOverlay(svc) && hasUsageAccess(svc)
-        if (!allowed) { hideAll(); return }
-        readForeground()
-        val onWa = fgPkg == WaListenerService.WA || fgPkg == WaListenerService.WAB
-        if (!onWa) { hideAll(); return }
+        if (!prefs.bubbleOn) { hideAll(); return }
+        if (!canOverlay(svc)) {
+            hideAll()
+            promptOverlayMissing()
+            return
+        }
+        if (hasUsageAccess(svc)) readForeground()
+        if (blockedByLockOrSystem()) { hideAll(); return }
+        if (prefs.bubbleMode == "whatsapp" && !whatsAppInFront()) { hideAll(); return }
         if (bubbleView == null && panelView == null) showBubble()
         refreshBadge()
         refreshOpenChat()
+    }
+
+    private fun whatsAppInFront(): Boolean {
+        if (fgPkg == WaListenerService.WA || fgPkg == WaListenerService.WAB) return true
+        return WaAccessibilityService.instance?.whatsAppInFront() == true
+    }
+
+    // Do not draw over the lock screen, a screen that is off, or a system permission dialog
+    private fun blockedByLockOrSystem(): Boolean {
+        val km = svc.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (km.isKeyguardLocked) return true
+        val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isInteractive) return true
+        val pkg = (fgPkg ?: return false).lowercase()
+        return pkg.contains("permissioncontroller") || pkg.contains("packageinstaller")
+    }
+
+    // Tell the user (once per start) how to grant "Display over other apps" — never crash
+    private fun promptOverlayMissing() {
+        if (overlayPrompted) return
+        overlayPrompted = true
+        toast("Allow Display over other apps to show the SINNO icon — open SINNO MESSENGER and tap the button")
     }
 
     // Enable/disable "SINNO, reply to this chat" as the user enters or leaves a chat
@@ -224,9 +255,15 @@ class FloatingBubble(private val svc: WaListenerService) {
             safeUpdate(box, lp)
             prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
         })
-        wm.addView(box, lp)
-        bubbleView = box
-        refreshBadge()
+        try {
+            wm.addView(box, lp)
+            bubbleView = box
+            refreshBadge()
+        } catch (_: Exception) {
+            bubbleView = null
+            badge = null
+            promptOverlayMissing()
+        }
     }
 
     private fun overlayParams(w: Int, h: Int) = WindowManager.LayoutParams(
@@ -374,8 +411,13 @@ class FloatingBubble(private val svc: WaListenerService) {
             }
             "half" -> resizeWith(handle, lp, root, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
         }
-        wm.addView(root, lp)
-        panelView = root; panelParams = lp
+        try {
+            wm.addView(root, lp)
+            panelView = root; panelParams = lp
+        } catch (_: Exception) {
+            panelView = null; panelParams = null; body = null
+            promptOverlayMissing()
+        }
     }
 
     // Header icons are recoloured when the gear is open/closed
@@ -687,6 +729,30 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
         upd.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
         b.addView(upd)
+        val fl = card()
+        fl.addView(section("Floating icon", GREEN_DARK))
+        fl.addView(text("Show on all apps (default), or only while WhatsApp is open.", size() - 2f, MUTED, false))
+        listOf("all" to "Show on all apps", "whatsapp" to "WhatsApp only").forEach { (id, label) ->
+            val on = prefs.bubbleMode == id
+            fl.addView(pill((if (on) "●  " else "○  ") + label, on) {
+                prefs.bubbleMode = id
+                renderBody()
+            })
+        }
+        val over = canOverlay(svc)
+        fl.addView(text((if (over) "✔" else "✖") + " Display over other apps", size() - 1f, if (over) GREEN else RED, true)
+            .apply { setPadding(0, dp(6), 0, 0) })
+        if (!over) {
+            fl.addView(text("This permission is needed to show the icon over other apps. Nothing is drawn until you allow it.", size() - 2f, RED, false))
+            fl.addView(pill("Allow display over other apps", true) { openOverlaySettings() })
+        }
+        if (prefs.bubbleMode == "whatsapp") {
+            val usage = hasUsageAccess(svc)
+            fl.addView(text((if (usage) "✔" else "✖") + " Usage access (to know when WhatsApp is open)", size() - 1f, if (usage) GREEN else RED, true)
+                .apply { setPadding(0, dp(6), 0, 0) })
+            if (!usage) fl.addView(pill("Allow usage access", true) { openUsageSettings() })
+        }
+        b.addView(fl)
         val qs = card()
         qs.addView(section("Quick actions settings", GREEN_DARK))
         qs.addView(Switch(ctx).apply {
@@ -1293,6 +1359,23 @@ class FloatingBubble(private val svc: WaListenerService) {
             renderBody()
         })
         return box
+    }
+
+    private fun openOverlaySettings() {
+        try {
+            svc.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + svc.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            toast("Open Settings and allow Display over other apps")
+        }
+    }
+
+    private fun openUsageSettings() {
+        try {
+            svc.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            toast("Open Settings and allow Usage access")
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(svc, s, Toast.LENGTH_SHORT).show()

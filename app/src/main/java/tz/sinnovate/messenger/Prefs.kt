@@ -246,6 +246,11 @@ class Prefs(ctx: Context) {
     var bubbleOn: Boolean
         get() = bool("bubble_on", true)
         set(v) = put("bubble_on", v)
+    // ver014: "all" (default, every app and the home screen) or "whatsapp" (only while WhatsApp is open).
+    // Existing installs have no key yet, so they get "all".
+    var bubbleMode: String
+        get() = if (str("bubble_mode", "all") == "whatsapp") "whatsapp" else "all"
+        set(v) = put("bubble_mode", if (v == "whatsapp") "whatsapp" else "all")
     var bubbleX: Int
         get() = int("bubble_x", -1)
         set(v) = put("bubble_x", v)

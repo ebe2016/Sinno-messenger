@@ -79,6 +79,18 @@ class MainActivity : Activity() {
                 }
             })
         }
+        val over = FloatingBubble.canOverlay(this)
+        perm.addView(UiKit.label(this, (if (over) "✔" else "✖") + " Display over other apps",
+            1f, true, if (over) UiKit.GREEN else UiKit.RED))
+        if (!over) {
+            perm.addView(UiKit.label(this,
+                "The floating SINNO icon sits on top of every app (or WhatsApp only, if you choose that). " +
+                "Android will not show it until you allow Display over other apps. Tap the button, then turn the switch on for SINNO MESSENGER.",
+                0.85f, false, UiKit.RED))
+            perm.addView(UiKit.button(this, "Allow display over other apps") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            })
+        }
         c.addView(perm)
 
         // [P003] Control card: on/off, backup mode, AI choice

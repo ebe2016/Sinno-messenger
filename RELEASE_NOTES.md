@@ -1,1 +1,1 @@
-Sleep now until…: a one-off sleep starts immediately until a time you pick (1h, 2h, 4h, 8h, 05:00, tomorrow 08:00, or a custom time). The regular 00:30–05:00 schedule is unchanged. While it is on, the button becomes Wake now.
+Floating icon is now a system overlay shown on all apps by default (home screen included). A gear/Settings option switches it back to WhatsApp only. If Display over other apps is off, you get a prompt instead of a crash. The icon stays hidden on the lock screen and system permission dialogs.

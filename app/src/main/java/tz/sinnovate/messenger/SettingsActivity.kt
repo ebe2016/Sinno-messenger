@@ -254,17 +254,39 @@ class SettingsActivity : Activity() {
         // [P016] Floating SINNO-MSG icon over WhatsApp (ver004)
         val fl = UiKit.card(this, "Floating icon over WhatsApp")
         fl.tag = "floating"
-        val bubbleOn = UiKit.switch(this, "Show SINNO-MSG icon when WhatsApp is open", prefs.bubbleOn) {}
+        val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) {}
         fl.addView(bubbleOn)
+        fl.addView(UiKit.label(this, "Floating icon: Show on all apps / WhatsApp only", 0.85f, false, UiKit.MUTED))
+        val modeAll = UiKit.button(this, "Show on all apps" + if (prefs.bubbleMode != "whatsapp") "  ●" else "",
+            primary = prefs.bubbleMode != "whatsapp") {}
+        val modeWa = UiKit.button(this, "WhatsApp only" + if (prefs.bubbleMode == "whatsapp") "  ●" else "",
+            primary = prefs.bubbleMode == "whatsapp") {}
+        var chosenMode = prefs.bubbleMode
+        fun refreshModes() {
+            modeAll.text = "Show on all apps" + if (chosenMode != "whatsapp") "  ●" else ""
+            modeWa.text = "WhatsApp only" + if (chosenMode == "whatsapp") "  ●" else ""
+        }
+        modeAll.setOnClickListener { chosenMode = "all"; refreshModes() }
+        modeWa.setOnClickListener { chosenMode = "whatsapp"; refreshModes() }
+        fl.addView(modeAll)
+        fl.addView(modeWa)
+        fl.addView(UiKit.label(this,
+            "On all apps the icon stays on the home screen and over other apps. WhatsApp only hides it when you leave WhatsApp.",
+            0.85f, false, UiKit.MUTED))
         val over = FloatingBubble.canOverlay(this)
         val usage = FloatingBubble.hasUsageAccess(this)
-        fl.addView(UiKit.label(this, (if (over) "✔" else "✖") + " Display over other apps",
+        fl.addView(UiKit.label(this, (if (over) "✔" else "✖") + " Display over other apps (required)",
             0.9f, true, if (over) UiKit.GREEN else UiKit.RED))
-        if (!over) fl.addView(UiKit.button(this, "Allow display over other apps") {
-            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                android.net.Uri.parse("package:$packageName")))
-        })
-        fl.addView(UiKit.label(this, (if (usage) "✔" else "✖") + " Usage access (to know when WhatsApp is open)",
+        if (!over) {
+            fl.addView(UiKit.label(this,
+                "The icon cannot appear until you allow Display over other apps. Tap the button below — nothing is drawn over the system until then.",
+                0.85f, false, UiKit.RED))
+            fl.addView(UiKit.button(this, "Allow display over other apps") {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")))
+            })
+        }
+        fl.addView(UiKit.label(this, (if (usage) "✔" else "✖") + " Usage access (needed for WhatsApp only, to know when WhatsApp is open)",
             0.9f, true, if (usage) UiKit.GREEN else UiKit.RED))
         if (!usage) fl.addView(UiKit.button(this, "Allow usage access") {
             startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -407,6 +429,7 @@ class SettingsActivity : Activity() {
             prefs.livePhotos = livePhotos.isChecked
             prefs.courseNotes = notes.text.toString()
             prefs.bubbleOn = bubbleOn.isChecked
+            prefs.bubbleMode = chosenMode
             val rMin = num(readMin, 20)
             val rMax = num(readMax, 90)
             prefs.readMin = minOf(rMin, rMax)
