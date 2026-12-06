@@ -72,6 +72,64 @@ class MainActivity : Activity() {
         HomeLaunch.clearNotification(this)
         if (home == null) attachHome() else home?.refreshEmbedded()
         WaListenerService.instance?.ensureBubble()
+        firstRunCards()
+    }
+
+    // ---- A031: first launch after install ----
+    private var firstRunShowing = false
+
+    private fun firstRunCards() {
+        if (firstRunShowing || isFinishing) return
+        when (FirstRun.pending(this)) {
+            FirstRun.State.RESTORED -> {
+                FirstRun.done(this)
+                firstRunShowing = true
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(FirstRun.RESTORED_TITLE)
+                    .setMessage("Your settings, chats, Waiting / answered list and stats came back from your Android backup. AI keys and the PIN are never backed up, so add your AI keys again in Settings and sign in again.")
+                    .setPositiveButton("OK") { _, _ -> firstRunShowing = false; maybeOfferSignUp() }
+                    .setOnCancelListener { firstRunShowing = false; maybeOfferSignUp() }
+                    .show()
+            }
+            FirstRun.State.FRESH -> {
+                firstRunShowing = true
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(FirstRun.CARD_TITLE)
+                    .setMessage("If you saved a SINNOGRAM backup file (usually in Downloads/SINNO), choose it to bring back your settings, chats and lists. Or start fresh.")
+                    .setPositiveButton("Choose file") { _, _ ->
+                        FirstRun.done(this)
+                        firstRunShowing = false
+                        BackupUi.pick(this, BackupUi.REQ_IMPORT)
+                    }
+                    .setNegativeButton("Start fresh") { _, _ ->
+                        FirstRun.done(this)
+                        firstRunShowing = false
+                        maybeOfferSignUp()
+                    }
+                    .setOnCancelListener { FirstRun.done(this); firstRunShowing = false; maybeOfferSignUp() }
+                    .show()
+            }
+            else -> maybeOfferSignUp()
+        }
+    }
+
+    // Offer Sign in / Sign up once per install; Later keeps using the app without an account.
+    private fun maybeOfferSignUp() {
+        if (isFinishing) return
+        try {
+            if (AuthStore.signedIn(this) || AuthStore.promptShown(this)) return
+            AuthStore.setPromptShown(this)
+        } catch (_: Exception) { return }
+        SignUpActivity.open(this, firstLaunch = true)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != BackupUi.REQ_IMPORT) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) { maybeOfferSignUp(); return }
+        BackupUi.onPicked(this, uri) { maybeOfferSignUp() }
     }
 
     private fun attachHome() {

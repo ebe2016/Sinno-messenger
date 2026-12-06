@@ -19,19 +19,62 @@ class Prefs(ctx: Context) {
 
     // Storage file shared by the app screens and the notification listener service
     private val sp: SharedPreferences =
-        ctx.applicationContext.getSharedPreferences("sinno_messenger", Context.MODE_PRIVATE)
+        ctx.applicationContext.getSharedPreferences(MAIN_FILE, Context.MODE_PRIVATE)
+
+    // A031: secrets (AI keys, PIN hash/salt, lock state) live in their own file, sinno_secure,
+    // which Android Auto Backup and the SINNOGRAM backup file never include.
+    private val secure: SharedPreferences =
+        ctx.applicationContext.getSharedPreferences(SECURE_FILE, Context.MODE_PRIVATE)
+    private fun spFor(k: String): SharedPreferences = if (isSecretKey(k)) secure else sp
 
     // Small helpers to read/write values with one line each
-    private fun bool(k: String, d: Boolean) = sp.getBoolean(k, d)
-    private fun int(k: String, d: Int) = sp.getInt(k, d)
-    private fun str(k: String, d: String) = sp.getString(k, d) ?: d
-    private fun put(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
-    private fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
-    private fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
-    private fun long(k: String, d: Long) = sp.getLong(k, d)
-    private fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
+    private fun bool(k: String, d: Boolean) = spFor(k).getBoolean(k, d)
+    private fun int(k: String, d: Int) = spFor(k).getInt(k, d)
+    private fun str(k: String, d: String) = spFor(k).getString(k, d) ?: d
+    private fun put(k: String, v: Boolean) = spFor(k).edit().putBoolean(k, v).apply()
+    private fun put(k: String, v: Int) = spFor(k).edit().putInt(k, v).apply()
+    private fun put(k: String, v: String) = spFor(k).edit().putString(k, v).apply()
+    private fun long(k: String, d: Long) = spFor(k).getLong(k, d)
+    private fun put(k: String, v: Long) = spFor(k).edit().putLong(k, v).apply()
 
-    init { migrateSleepStartDefault(); migrateLongSleepWindowA019() }
+    companion object {
+        const val MAIN_FILE = "sinno_messenger"
+        const val SECURE_FILE = "sinno_secure"
+        @Volatile private var secretsMigrated = false
+
+        // Keys that must never leave the phone (backup rules + backup file exclude them)
+        fun isSecretKey(k: String): Boolean =
+            k.startsWith("key_") || k.startsWith("keyok_") || k.startsWith("pin_") || k == "locked"
+    }
+
+    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019() }
+
+    // A031: one-time move of secrets out of sinno_messenger into sinno_secure (first run).
+    private fun migrateSecretsA031() {
+        if (secretsMigrated) return
+        synchronized(Prefs::class.java) {
+            if (secretsMigrated) return
+            val moving = sp.all.filterKeys { isSecretKey(it) }
+            if (moving.isNotEmpty()) {
+                val s = secure.edit()
+                for ((k, v) in moving) {
+                    if (secure.contains(k)) continue
+                    when (v) {
+                        is Boolean -> s.putBoolean(k, v)
+                        is Int -> s.putInt(k, v)
+                        is Long -> s.putLong(k, v)
+                        is Float -> s.putFloat(k, v)
+                        is String -> s.putString(k, v)
+                    }
+                }
+                s.commit()
+                val m = sp.edit()
+                moving.keys.forEach { m.remove(it) }
+                m.commit()
+            }
+            secretsMigrated = true
+        }
+    }
 
     // A028: whether we have already issued the POST_NOTIFICATIONS system request
     var notifPermissionAsked: Boolean
@@ -480,6 +523,18 @@ class Prefs(ctx: Context) {
     var resumeInstallWhenAllowedAt: Long
         get() = long("resume_install_when_allowed_at", 0L)
         set(v) = put("resume_install_when_allowed_at", v)
+    // A031: automatic full backup to Download/SINNO: "off", "daily" or "weekly" (default weekly)
+    var autoBackup: String
+        get() = str("auto_backup", "weekly")
+        set(v) = put("auto_backup", v)
+    var autoBackupLast: Long
+        get() = long("auto_backup_last", 0L)
+        set(v) = put("auto_backup_last", v)
+    // A031: written on every launch; if it is here on a fresh install, Auto Backup restored data
+    var backupMarker: Long
+        get() = long("backup_marker", 0L)
+        set(v) = put("backup_marker", v)
+
     // A030: "Don't show again" on the Google Play Protect tip before an install
     var playProtectTipHidden: Boolean
         get() = bool("play_protect_tip_hidden", false)
@@ -524,18 +579,27 @@ class Prefs(ctx: Context) {
 
     // Removes every saved AI key (used when the PIN is reset because it was forgotten)
     fun clearApiKeys() {
-        val e = sp.edit()
-        sp.all.keys.filter { it.startsWith("key_") || it.startsWith("keyok_") }.forEach { e.remove(it) }
+        val e = secure.edit()
+        secure.all.keys.filter { it.startsWith("key_") || it.startsWith("keyok_") }.forEach { e.remove(it) }
         e.apply()
     }
 
     // Settings backup: everything except secrets (AI keys, PIN, lock state), the downloaded
     // knowledge text and the update bookkeeping. Each value keeps its type.
-    private fun backupSkips(k: String) =
-        k.startsWith("key_") || k.startsWith("keyok_") || k.startsWith("pin_") || k == "locked" ||
+    private fun backupSkips(k: String) = backupSkip(k)
+
+    // A031: "what never goes into a backup file" as a static check (FullBackup uses it too)
+    fun backupSkipKey(k: String): Boolean = backupSkip(k)
+
+    private fun backupSkip(k: String): Boolean =
+        isSecretKey(k) ||
             k.startsWith("know") || k.startsWith("courses") || k.startsWith("update_found") ||
             k == "update_dismissed" || k == "update_last_auto" ||
-            k.startsWith("prof_photo")
+            k.startsWith("prof_photo") ||
+            // A031: in-flight update / backup bookkeeping is per install, never restored
+            k == "update_phase" || k == "update_target" || k == "update_error" || k == "update_apk_url" ||
+            k.startsWith("resume_install") || k == "last_seen_vcode" || k == "auto_backup_last" ||
+            k == "backup_marker"
 
     fun exportAll(): org.json.JSONObject {
         val out = org.json.JSONObject()
