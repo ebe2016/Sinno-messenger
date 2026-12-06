@@ -62,7 +62,7 @@ object LockNotify {
             else -> "Auto-reply ON"
         })
         SleepSchedule.skipNote(prefs)?.let { parts.add(it) }
-        val wait = store.waiting().size
+        val wait = store.waitingUnanswered().size
         val off = store.officerList().size
         if (wait > 0) parts.add("$wait waiting")
         if (off > 0) parts.add("$off for officer")

@@ -32,6 +32,11 @@ class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var store: ChatStore
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!InfoMode.consumeBack()) super.onBackPressed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)

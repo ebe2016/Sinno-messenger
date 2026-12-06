@@ -1,1 +1,9 @@
 Lock-screen controls: a separate Also on lock screen toggle (works with Show on all apps or WhatsApp only). Android will not draw the floating icon over the lock screen, so a public ongoing notification opens a SINNO lock panel (status, pause, sleep, auto-reply, knowledge refresh — never customer messages). Anyone holding the phone could pause or wake the AI.
+
+Waiting list: a red ✖ means the customer's last message has no reply yet; a green ✓ means someone already replied (SINNO or a manual WhatsApp reply). Unanswered (red) chats stay at the top. Answered (green) chats stay on the list until you clear them, or for 24 hours if you chose that (List options / Settings). A new message turns the chat red again and moves it to the top. Waiting counts and badges count only red chats.
+
+Clear: the right-hand button is labelled Clear (not a tick). Confirm before clearing is on by default — first tap becomes “Tap again to clear” for 3 seconds; a second tap in that window removes the row. A short “Cleared” message appears. Turn the confirm toggle off in the list gear or Settings for a single tap.
+
+Swipe to delete: swipe a Waiting or Officer row left to reveal a red Delete icon. If you release before about half the icon width, the row snaps shut with no change. At or past that point it snaps fully open. Deletion happens only when you tap the revealed icon (the confirm toggle still applies). A long or fast fling never deletes by itself. Swipe back, tap elsewhere, or scroll to close. Only one row is open at a time. Swipe is off in Info mode. The Clear button remains.
+
+Info mode: one “i” in the text-size row, immediately left of Save size (in Settings, at the top left of Save size). Tap it to enter Info mode — a short banner appears and controls are outlined. Taps then show a short explanation instead of running the action. Leave by tapping “i” again, empty space, or Back.

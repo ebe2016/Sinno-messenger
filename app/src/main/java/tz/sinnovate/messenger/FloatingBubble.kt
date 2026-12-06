@@ -121,6 +121,10 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var groupProgress: String? = null
     private var groupReport: String? = null
     private var overlayPrompted = false
+    private var listGearOpen = false
+    private var infoBtnView: TextView? = null
+    private var infoBanner: TextView? = null
+    private var infoListener: (() -> Unit)? = null
 
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
@@ -208,7 +212,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         lastQuery = now - 500
     }
 
-    private fun attentionCount(): Int = store.officerList().size + store.waiting().size
+    private fun attentionCount(): Int = store.officerList().size + store.waitingUnanswered().size
 
     private fun refreshBadge() {
         val b = badge ?: return
@@ -341,42 +345,70 @@ class FloatingBubble(private val svc: WaListenerService) {
             setPadding(dp(4), 0, dp(10), 0)
             contentDescription = if (m == "half") "Drag up or down to resize" else "Drag to move"
         }
+        InfoMode.mark(handle, "header_drag")
         head.addView(handle)
         head.addView(text("SINNO-MSG", size() + 2f, Color.WHITE, true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { gearOpen = !gearOpen; renderBody(); rebuildHeaderLater() })
-        head.addView(imgBtn(R.drawable.ic_half, "Half screen", m == "half") {
+        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { gearOpen = !gearOpen; renderBody(); rebuildHeaderLater() }
+        InfoMode.mark(gearBtn, "header_gear")
+        val halfBtn = imgBtn(R.drawable.ic_half, "Half screen", m == "half") {
             prefs.panelMode = if (m == "half") "float" else "half"; rebuildPanel()
-        })
-        head.addView(imgBtn(if (m == "full") R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen, "Full screen", false) {
+        }
+        InfoMode.mark(halfBtn, "header_half")
+        val fullBtn = imgBtn(if (m == "full") R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen, "Full screen", false) {
             prefs.panelMode = if (m == "full") "float" else "full"; rebuildPanel()
-        })
-        head.addView(imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimize() })
+        }
+        InfoMode.mark(fullBtn, "header_full")
+        val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimize() }
+        InfoMode.mark(minBtn, "header_min")
+        head.addView(gearBtn); head.addView(halfBtn); head.addView(fullBtn); head.addView(minBtn)
         root.addView(head)
 
-        // Text size row: ▼ size ▲ and "Save size" tick
+        // Text size row: ▼ size ▲, then 'i' immediately left of Save size
         val sizeRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(GREEN_LIGHT)
             setPadding(dp(12), dp(2), dp(8), dp(2))
         }
-        sizeRow.addView(text("Text size", size() - 2f, MUTED, false))
-        sizeRow.addView(iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) })
+        val sizeLabel = text("Text size", size() - 2f, MUTED, false)
+        InfoMode.mark(sizeLabel, "text_size")
+        sizeRow.addView(sizeLabel)
+        val smaller = iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) }
+        val bigger = iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) }
+        InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
+        sizeRow.addView(smaller)
         sizeRow.addView(text(size().toInt().toString(), size(), INK, true))
-        sizeRow.addView(iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) })
+        sizeRow.addView(bigger)
         sizeRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        sizeRow.addView(CheckBox(ctx).apply {
+        val iBtn = InfoMode.infoButton(ctx, true) { applyInfoChrome() }
+        InfoMode.mark(iBtn, "info")
+        infoBtnView = iBtn
+        sizeRow.addView(iBtn)
+        val saveSize = CheckBox(ctx).apply {
             text = "Save size"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
             isChecked = prefs.savePanelSize
             setOnCheckedChangeListener { _, on -> prefs.savePanelSize = on; if (on) prefs.panelTextSize = size() }
-        })
+        }
+        InfoMode.mark(saveSize, "save_size")
+        sizeRow.addView(saveSize)
         root.addView(sizeRow)
+        val banner = TextView(ctx).apply {
+            text = "Info mode: tap any button to see what it does"
+            setTextColor(0xFF075E54.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
+            setBackgroundColor(0x33128C7E)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            visibility = if (InfoMode.on) View.VISIBLE else View.GONE
+        }
+        infoBanner = banner
+        root.addView(banner)
 
         val scroll = ScrollView(ctx)
         val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll.addView(b)
+        scroll.setOnScrollChangeListener { _, _, y, _, old -> if (y != old) SwipeRevealRow.closeOpen() }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         body = b
         renderBody()
@@ -388,10 +420,37 @@ class FloatingBubble(private val svc: WaListenerService) {
             contentDescription = "Drag to resize"
             setPadding(dp(6), dp(2), dp(6), dp(4))
         }
+        InfoMode.mark(grip, "resize")
         if (m == "float") {
             val gripRow = LinearLayout(ctx).apply { gravity = Gravity.END; addView(grip, LinearLayout.LayoutParams(dp(36), dp(28))) }
             root.addView(gripRow)
         }
+        val shell = FrameLayout(ctx)
+        shell.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val intercept = object : View(ctx) {
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                if (!InfoMode.on) return false
+                val btn = infoBtnView
+                if (ev.action == MotionEvent.ACTION_DOWN) return true
+                if (ev.action == MotionEvent.ACTION_UP) {
+                    if (btn != null && InfoMode.inView(btn, ev)) {
+                        InfoMode.toggle(); applyInfoChrome(); return true
+                    }
+                    val hit = InfoMode.findAt(root, ev.rawX, ev.rawY)
+                    val key = hit?.let { InfoMode.keyOf(it) }
+                    if (key != null) InfoMode.showHelp(ctx, key, true)
+                    else { InfoMode.exit(); applyInfoChrome() }
+                    return true
+                }
+                return true
+            }
+        }
+        shell.addView(intercept, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        applyInfoChrome()
+        infoListener?.let { InfoMode.removeOnChange(it) }
+        infoListener = { applyInfoChrome() }
+        InfoMode.addOnChange(infoListener!!)
+
 
         // Window size and place for each layout
         val defW = minOf(dp(340), dm.widthPixels - dp(16))
@@ -407,14 +466,14 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
         when (m) {
             "float" -> {
-                dragOrTap(handle, lp, onTap = null, onDrop = null, window = root)
-                resizeWith(grip, lp, root, widthToo = true) { prefs.panelW = lp.width; prefs.panelH = lp.height }
+                dragOrTap(handle, lp, onTap = null, onDrop = null, window = shell)
+                resizeWith(grip, lp, shell, widthToo = true) { prefs.panelW = lp.width; prefs.panelH = lp.height }
             }
-            "half" -> resizeWith(handle, lp, root, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
+            "half" -> resizeWith(handle, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
         }
         try {
-            wm.addView(root, lp)
-            panelView = root; panelParams = lp
+            wm.addView(shell, lp)
+            panelView = shell; panelParams = lp
         } catch (_: Exception) {
             panelView = null; panelParams = null; body = null
             promptOverlayMissing()
@@ -471,43 +530,61 @@ class FloatingBubble(private val svc: WaListenerService) {
 
         val off = store.officerList()
         val wait = store.waiting()
+        val waitRed = store.waitingUnanswered()
         val tabRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(8))
         }
         val tabs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("quick" to "⚡ Quick actions", "officer" to "Officer (${off.size})", "waiting" to "Waiting (${wait.size})")
-            .forEach { (id, label) ->
-                tabs.addView(chip(label, prefs.panelTab == id) { prefs.panelTab = id; renderBody() },
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-            }
+        listOf(
+            "quick" to ("⚡ Quick actions" to "tab_quick"),
+            "officer" to ("Officer (${off.size})" to "tab_officer"),
+            "waiting" to ("Waiting (${waitRed.size})" to "tab_waiting")
+        ).forEach { (id, pair) ->
+            val (label, help) = pair
+            val c = chip(label, prefs.panelTab == id) { prefs.panelTab = id; listGearOpen = false; SwipeRevealRow.closeOpen(); renderBody() }
+            InfoMode.mark(c, help)
+            tabs.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
         tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        tabRow.addView(tinyGear("Tab options") { SettingsActivity.open(svc, "chats"); toast("Which chats and groups: Settings") })
+        val tabGear = tinyGear("List options") { listGearOpen = !listGearOpen; renderBody() }
+        InfoMode.mark(tabGear, "tab_gear")
+        tabRow.addView(tabGear)
         b.addView(tabRow)
+        if (listGearOpen) b.addView(listOptionsCard())
         when (prefs.panelTab) {
             "officer" -> {
                 if (off.isEmpty()) b.addView(text("Nothing for the Officer.", size(), MUTED, false))
                 off.forEach { o ->
                     val joined = store.isJoined(prefs.groupCheckName, o.number, o.name)
-                    b.addView(rowWithDone("🧑‍💼 " + o.name + if (joined) "  ✓ Joined" else "",
+                    val unanswered = store.isUnanswered(o.key)
+                    b.addView(swipeClearRow(
+                        unanswered,
+                        "🧑‍💼 " + o.name + if (joined) "  joined" else "",
                         o.question.ifBlank { o.aiReply },
                         onOpen = { WaOpen.open(svc, o.number, o.pkg, null) },
-                        onDone = { store.officerDone(o.key); renderBody() }))
+                        onClear = { store.officerDone(o.key); renderBody() }
+                    ))
                 }
             }
             "waiting" -> {
                 if (wait.isEmpty()) b.addView(text("Nobody is waiting.", size(), MUTED, false))
                 wait.forEach { ch ->
                     val joined = store.isJoined(prefs.groupCheckName, ch.number, ch.name)
-                    b.addView(rowWithDone((if (ch.isNew) "🆕 " else "💬 ") + ch.name + if (joined) "  ✓ Joined" else "",
+                    val unanswered = store.isUnanswered(ch.key)
+                    b.addView(swipeClearRow(
+                        unanswered,
+                        (if (ch.isNew) "🆕 " else "") + ch.name + if (joined) "  joined" else "",
                         (ch.pending.lastOrNull()?.text ?: "") + " · " + ch.reason,
                         onOpen = { WaOpen.open(svc, ch.number, ch.pkg, null) },
-                        onDone = { store.noteAnswered(ch.key); renderBody() }))
+                        onClear = { store.noteAnswered(ch.key); renderBody() }
+                    ))
                 }
             }
             else -> renderQuick(b)
         }
+        applyInfoChrome()
     }
 
     // [P011] Quick actions on the chat that is open in WhatsApp
@@ -554,8 +631,11 @@ class FloatingBubble(private val svc: WaListenerService) {
             reply.alpha = if (chatOpen) 1f else 0.4f
             reply.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(0, 0, dp(4), 0) }
+            InfoMode.mark(reply, "reply")
             replyRow.addView(reply)
-            replyRow.addView(tinyGear("Send mode") { sendModeOpen = !sendModeOpen; renderBody() })
+            val smGear = tinyGear("Send mode") { sendModeOpen = !sendModeOpen; renderBody() }
+            InfoMode.mark(smGear, "send_mode")
+            replyRow.addView(smGear)
             b.addView(replyRow)
             if (!chatOpen) b.addView(text("Open a chat to use this", size() - 2f, MUTED, false)
                 .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
@@ -565,52 +645,65 @@ class FloatingBubble(private val svc: WaListenerService) {
             pill("🔗  Send course link", false) { if (open != null) screenReply(courseOnly = true) }.also {
                 val on = open != null
                 it.isEnabled = on; it.isClickable = on; it.alpha = if (on) 1f else 0.4f
-            }, "Send mode") { sendModeOpen = !sendModeOpen; renderBody() })
+                InfoMode.mark(it, "course")
+            }, "Send mode", gearHelp = "send_mode") { sendModeOpen = !sendModeOpen; renderBody() })
         if (prefs.quickAction("pause")) {
             val mins = PauseLen.minutesNow(prefs)
-            b.addView(withTinyGear(
-                pill("⏸  " + PauseLen.buttonLabel(prefs), false) {
+            val pauseBtn = pill("⏸  " + PauseLen.buttonLabel(prefs), false) {
                     val name = openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
                     svc.pauseByName(name, mins)
                     quickStatus = "AI paused ${PauseLen.label(prefs.pauseChatMinutes)} for $name"
                     renderBody()
-                }, "Pause length") { pauseGearOpen = !pauseGearOpen; renderBody() })
+                }
+            InfoMode.mark(pauseBtn, "pause")
+            b.addView(withTinyGear(pauseBtn, "Pause length", gearHelp = "pause_gear") { pauseGearOpen = !pauseGearOpen; renderBody() })
             if (pauseGearOpen) b.addView(pausePicker())
         }
         if (SleepSchedule.overrideActive(prefs)) {
-            b.addView(pill("☀  Wake now", false) {
+            val wake = pill("☀  Wake now", false) {
                 prefs.sleepOverrideUntil = 0L
                 sleepNowOpen = false
                 setPanelFocusable(false)
                 toast("Woken – the one-off sleep is cleared")
                 renderBody()
-            })
+            }
+            InfoMode.mark(wake, "wake_now")
+            b.addView(wake)
         } else {
-            b.addView(pill("😴  Sleep now until…", false) {
+            val slp = pill("😴  Sleep now until…", false) {
                 sleepNowOpen = !sleepNowOpen
                 setPanelFocusable(sleepNowOpen)
                 renderBody()
-            })
+            }
+            InfoMode.mark(slp, "sleep_now")
+            b.addView(slp)
         }
         if (sleepNowOpen && !SleepSchedule.overrideActive(prefs)) b.addView(sleepNowPicker())
         b.addView(withTinyGear(
             text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
                 size() - 1f, if (SleepSchedule.isSleeping(prefs)) RED else MUTED, SleepSchedule.isSleeping(prefs)),
-            "Sleep schedule") { sleepGearOpen = !sleepGearOpen; renderBody() })
+            "Sleep schedule", gearHelp = "sleep_gear") { sleepGearOpen = !sleepGearOpen; renderBody() })
         if (sleepGearOpen) b.addView(sleepPicker())
-        if (prefs.quickAction("officer")) b.addView(pill("🧑‍💼  Send to Officer list", false) {
-            val chat = WaAccessibilityService.instance?.readOpenChat()
-            val name = chat?.name ?: openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
-            val pkg = chat?.pkg ?: WaListenerService.WAB
-            val q = chat?.messages?.lastOrNull { !it.first }?.second ?: ""
-            store.noteOfficer(store.keyForName(name, pkg), name, pkg, q, "Marked by you from the floating icon")
-            quickStatus = "$name added to Officer to respond"; renderBody()
-        })
+        if (prefs.quickAction("officer")) {
+            val offBtn = pill("🧑‍💼  Send to Officer list", false) {
+                val chat = WaAccessibilityService.instance?.readOpenChat()
+                val name = chat?.name ?: openChatName() ?: return@pill toast("Open a chat in WhatsApp first")
+                val pkg = chat?.pkg ?: WaListenerService.WAB
+                val q = chat?.messages?.lastOrNull { !it.first }?.second ?: ""
+                store.noteOfficer(store.keyForName(name, pkg), name, pkg, q, "Marked by you from the floating icon")
+                quickStatus = "$name added to Officer to respond"; renderBody()
+            }
+            InfoMode.mark(offBtn, "officer_send")
+            b.addView(offBtn)
+        }
         // Check WhatsApp group
-        b.addView(withTinyGear(
-            pill(if (groupCheck?.running == true) "👥  Checking group…" else "👥  Check WhatsApp group", false) {
+        val groupBtn = pill(if (groupCheck?.running == true) "👥  Checking group…" else "👥  Check WhatsApp group", false) {
                 startGroupCheck()
-            }, "Group check options") { groupGearOpen = !groupGearOpen; setPanelFocusable(groupGearOpen); renderBody() })
+            }
+        InfoMode.mark(groupBtn, "group_check")
+        b.addView(withTinyGear(groupBtn, "Group check options", gearHelp = "group_gear") {
+            groupGearOpen = !groupGearOpen; setPanelFocusable(groupGearOpen); renderBody()
+        })
         if (groupGearOpen) b.addView(groupPicker())
         groupProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         if (groupCheck?.running == true) b.addView(pill("■  Stop", false) { groupCheck?.requestStop(); groupProgress = "Stopping…" ; renderBody() })
@@ -627,7 +720,8 @@ class FloatingBubble(private val svc: WaListenerService) {
                 typeface = Typeface.DEFAULT_BOLD
                 setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
             }
-            box.addView(withTinyGear(sw, "Auto-reply options") { SettingsActivity.open(svc, "chats") })
+            InfoMode.mark(sw, "auto_reply")
+            box.addView(withTinyGear(sw, "Auto-reply options", gearHelp = "auto_reply_gear") { SettingsActivity.open(svc, "chats") })
             b.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(0, dp(8), 0, 0) })
         }
@@ -837,22 +931,88 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
     }
 
-    private fun rowWithDone(title: String, sub: String, onOpen: () -> Unit, onDone: () -> Unit) =
-        LinearLayout(ctx).apply {
+    private fun listOptionsCard(): LinearLayout {
+        val box = card()
+        box.addView(section("List options", GREEN_DARK))
+        val conf = Switch(ctx).apply {
+            text = "Confirm before clearing"
+            isChecked = prefs.confirmClear
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            setOnCheckedChangeListener { _, on -> prefs.confirmClear = on }
+        }
+        InfoMode.mark(conf, "confirm_clear")
+        box.addView(conf)
+        box.addView(text("Keep answered chats", size() - 2f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
+        listOf(24 to "24 hours", 0 to "Until cleared").forEach { (h, label) ->
+            val on = prefs.keepAnsweredHours == h
+            val b = pill((if (on) "●  " else "○  ") + label, on) {
+                prefs.keepAnsweredHours = h
+                renderBody()
+            }
+            InfoMode.mark(b, "keep_answered")
+            box.addView(b)
+        }
+        box.addView(text("A green ✓ chat stays on the list until you clear it, or for 24 hours if you chose that. A new message from the customer turns it red and moves it to the top.",
+            size() - 2f, MUTED, false))
+        return box
+    }
+
+    // Status on the left (red ✖ / green ✓), Clear on the right; left-swipe reveals Delete
+    private fun swipeClearRow(
+        unanswered: Boolean, title: String, sub: String, onOpen: () -> Unit, onClear: () -> Unit
+    ): View {
+        val front = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(0, dp(3), 0, dp(3)) }
-            addView(row(title, sub, onOpen), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(ctx).apply {
-                text = "✓ Done"
-                setTextColor(GREEN_DARK)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(10), dp(10), dp(4), dp(10))
-                setOnClickListener { onDone() }
-            })
+            setPadding(0, dp(4), 0, dp(4))
+            setBackgroundColor(Color.WHITE)
         }
+        val status = TextView(ctx).apply {
+            text = if (unanswered) "✖" else "✓"
+            setTextColor(if (unanswered) RED else GREEN)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() + 2f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            width = dp(28)
+            contentDescription = if (unanswered) "Not answered" else "Already answered"
+        }
+        InfoMode.mark(status, if (unanswered) "status_unanswered" else "status_answered")
+        front.addView(status)
+        front.addView(row(title, sub, onOpen), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val clear = TextView(ctx).apply {
+            text = "Clear"
+            setTextColor(GREEN_DARK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10), dp(10), dp(8), dp(10))
+        }
+        ConfirmClear.bind(clear, prefs, "Clear", overlayHint = true) { onClear() }
+        front.addView(clear)
+        val swipe = SwipeRevealRow(ctx)
+        swipe.setFront(front)
+        swipe.onOpenChat = onOpen
+        swipe.canSwipe = { !InfoMode.on }
+        var armed = false
+        var revert: Runnable? = null
+        swipe.setOnDelete {
+            if (!prefs.confirmClear) {
+                onClear()
+                toast("Cleared")
+            } else if (!armed) {
+                armed = true
+                toast("Tap Delete again to clear")
+                revert?.let { swipe.removeCallbacks(it) }
+                val r = Runnable { armed = false }
+                revert = r
+                swipe.postDelayed(r, 3000)
+            } else {
+                armed = false
+                onClear()
+                toast("Cleared")
+            }
+        }
+        return swipe
+    }
 
     private fun imgBtn(icon: Int, desc: String, active: Boolean, onClick: () -> Unit) = ImageView(ctx).apply {
         setImageResource(icon)
@@ -1065,7 +1225,7 @@ class FloatingBubble(private val svc: WaListenerService) {
         setOnClickListener { onClick() }
     }
 
-    private fun withTinyGear(control: View, desc: String, onGear: () -> Unit): LinearLayout =
+    private fun withTinyGear(control: View, desc: String, gearHelp: String? = null, onGear: () -> Unit): LinearLayout =
         LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1074,7 +1234,9 @@ class FloatingBubble(private val svc: WaListenerService) {
             ).apply { setMargins(0, dp(6), 0, 0) }
             addView(control, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(0, 0, dp(4), 0) })
-            addView(tinyGear(desc, onGear))
+            val g = tinyGear(desc, onGear)
+            if (gearHelp != null) InfoMode.mark(g, gearHelp)
+            addView(g)
         }
 
     private fun setPanelFocusable(on: Boolean) {
@@ -1380,6 +1542,13 @@ class FloatingBubble(private val svc: WaListenerService) {
             renderBody()
         })
         return box
+    }
+
+    private fun applyInfoChrome() {
+        infoBtnView?.let { if (it is TextView) InfoMode.paintInfoButton(it) }
+        infoBanner?.visibility = if (InfoMode.on) View.VISIBLE else View.GONE
+        panelView?.let { InfoMode.outlineTree(it, InfoMode.on) }
+        if (!InfoMode.on) SwipeRevealRow.closeOpen()
     }
 
     private fun openOverlaySettings() {

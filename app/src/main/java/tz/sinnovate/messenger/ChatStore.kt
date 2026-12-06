@@ -31,7 +31,8 @@ class ChatStore(ctx: Context) {
     data class Chat(
         val key: String, val name: String, val pkg: String, val number: String?,
         val group: Boolean, val firstSeen: Long, val lastInAt: Long, val answeredEver: Boolean,
-        val reason: String, val imported: Boolean, val pending: List<WaitMsg>
+        val reason: String, val imported: Boolean, val pending: List<WaitMsg>,
+        val answeredAt: Long = 0L
     ) {
         val isNew: Boolean get() = !answeredEver
     }
@@ -110,7 +111,7 @@ class ChatStore(ctx: Context) {
         return Chat(o.getString("key"), o.optString("name"), o.optString("pkg"),
             o.optString("number").ifEmpty { null }, o.optBoolean("group"), o.optLong("firstSeen"),
             o.optLong("lastInAt"), o.optBoolean("answeredEver"), o.optString("reason"),
-            o.optBoolean("imported"), list)
+            o.optBoolean("imported"), list, o.optLong("answeredAt"))
     }
 
     private fun record(all: JSONObject, chatKey: String, name: String, pkg: String, group: Boolean): JSONObject {
@@ -151,8 +152,27 @@ class ChatStore(ctx: Context) {
         val all = loadAll()
         val o = all.optJSONObject(chatKey) ?: return
         deleteImages(o)
-        o.put("pending", JSONArray()).put("answeredEver", true).put("reason", "")
+        o.put("pending", JSONArray()).put("answeredEver", true).put("reason", "").put("answeredAt", 0L)
         saveAll(all)
+    }
+
+    // A reply was sent (SINNO or a manual WhatsApp reply): stay on the Waiting list as green ✓
+    @Synchronized
+    fun markReplied(chatKey: String) {
+        val all = loadAll()
+        val o = all.optJSONObject(chatKey) ?: return
+        o.put("answeredAt", System.currentTimeMillis())
+            .put("answeredEver", true)
+            .put("reason", "replied – clear when you've finished")
+        saveAll(all)
+    }
+
+    // Last history line is the customer (or there is no reply recorded) → still unanswered
+    fun isUnanswered(chatKey: String): Boolean {
+        val h = history(chatKey)
+        if (h.isNotEmpty()) return h.last().role == "user"
+        val c = chat(chatKey) ?: return false
+        return c.pending.isNotEmpty() && c.answeredAt == 0L
     }
 
     // [P008] Save a chat brought in from WhatsApp "Export chat"
@@ -183,13 +203,45 @@ class ChatStore(ctx: Context) {
     // [P009] Chats waiting for a reply, newest first
     @Synchronized
     fun waiting(): List<Chat> {
+        pruneAnswered()
         val all = loadAll()
         val out = mutableListOf<Chat>()
         all.keys().forEach { k ->
             val c = toChat(all.getJSONObject(k))
             if (c.pending.isNotEmpty()) out.add(c)
         }
-        return out.sortedByDescending { it.lastInAt }
+        return sortWaiting(out)
+    }
+
+    // Unanswered (red) chats only — used for badges and "Waiting (N)"
+    fun waitingUnanswered(): List<Chat> = waiting().filter { isUnanswered(it.key) }
+
+    fun sortWaiting(list: List<Chat>): List<Chat> {
+        val red = list.filter { isUnanswered(it.key) }.sortedByDescending { it.lastInAt }
+        val green = list.filter { !isUnanswered(it.key) }.sortedByDescending { it.lastInAt }
+        return red + green
+    }
+
+    // Drop green chats older than the keep window (24h), unless "until cleared" (0)
+    @Synchronized
+    fun pruneAnswered() {
+        val hours = Prefs(app).keepAnsweredHours
+        if (hours <= 0) return
+        val cutoff = System.currentTimeMillis() - hours * 3_600_000L
+        val all = loadAll()
+        var changed = false
+        all.keys().toList().forEach { k ->
+            val o = all.optJSONObject(k) ?: return@forEach
+            if ((o.optJSONArray("pending")?.length() ?: 0) == 0) return@forEach
+            if (isUnanswered(k)) return@forEach
+            val at = o.optLong("answeredAt")
+            if (at in 1 until cutoff) {
+                deleteImages(o)
+                o.put("pending", JSONArray()).put("reason", "").put("answeredAt", 0L).put("answeredEver", true)
+                changed = true
+            }
+        }
+        if (changed) saveAll(all)
     }
 
     @Synchronized
@@ -197,13 +249,13 @@ class ChatStore(ctx: Context) {
 
     // Pair(total waiting, of which new customers)
     fun waitingCounts(): Pair<Int, Int> {
-        val w = waiting()
+        val w = waitingUnanswered()
         return Pair(w.size, w.count { it.isNew })
     }
 
     // [P012] ver005: chats with this name are answered (SINNO replied on the open chat)
     fun answeredByName(name: String) {
-        waiting().filter { it.name == name }.forEach { noteAnswered(it.key) }
+        waiting().filter { it.name == name }.forEach { markReplied(it.key) }
     }
 
     // ver005: the stored key for a chat name (live chats first), or a key made from the name

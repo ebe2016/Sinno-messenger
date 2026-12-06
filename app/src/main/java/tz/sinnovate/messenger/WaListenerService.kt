@@ -172,8 +172,8 @@ class WaListenerService : NotificationListenerService() {
                     val ours = now - (sentByUsAt[chatKey] ?: 0L) < 30_000 || now - (sentByName[chatName] ?: 0L) < 60_000
                     if (!ours) {
                         userTookOver(chatKey, chatName, "you replied yourself")
-                        store.noteAnswered(chatKey)
-                        store.officerDone(chatKey)
+                        store.add(chatKey, "assistant", m.text, prefs.historySize)
+                        store.markReplied(chatKey)
                     }
                     incoming.clear()                       // anything before your reply is answered
                 } else {
@@ -403,7 +403,7 @@ class WaListenerService : NotificationListenerService() {
             sentTimes.getOrPut(p.chatKey) { mutableListOf() }.add(System.currentTimeMillis())
             store.add(p.chatKey, "assistant", text, prefs.historySize)
             store.log(p.chatName, "OUT", "[${AiClient.label(provider)}] $text")
-            store.noteAnswered(p.chatKey)
+            store.markReplied(p.chatKey)
             p.onDone?.invoke("Sent: $text")
         } catch (e: PendingIntent.CanceledException) {
             store.log(p.chatName, "ERR", "Reply button expired (notification was cleared)")

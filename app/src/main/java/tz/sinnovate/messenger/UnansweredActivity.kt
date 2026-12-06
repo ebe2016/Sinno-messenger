@@ -16,6 +16,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
 import java.io.File
@@ -28,6 +29,11 @@ class UnansweredActivity : Activity() {
     private lateinit var prefs: Prefs
     private var newOnly = false
     private var officerTab = false
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!InfoMode.consumeBack()) super.onBackPressed()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,22 +61,31 @@ class UnansweredActivity : Activity() {
             c.addView(rc)
         }
         val all = store.waiting()
+        val red = store.waitingUnanswered()
         val officers = store.officerList()
 
-        // [P006] Tabs: Waiting | Officer to respond
+        // [P006] Tabs: Waiting | Officer to respond  (Waiting number counts only unanswered / red)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(UiKit.button(this, "Waiting (${all.size})", primary = !officerTab) { officerTab = false; build() },
+        val waitTab = UiKit.button(this, "Waiting (${red.size})", primary = !officerTab) { officerTab = false; SwipeRevealRow.closeOpen(); build() }
+        InfoMode.mark(waitTab, "tab_waiting")
+        tabs.addView(waitTab,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), UiKit.dp(this@UnansweredActivity, 10)) })
-        tabs.addView(UiKit.button(this, "Officer to respond (${officers.size})", primary = officerTab) { officerTab = true; build() },
+        val offTab = UiKit.button(this, "Officer to respond (${officers.size})", primary = officerTab) { officerTab = true; SwipeRevealRow.closeOpen(); build() }
+        InfoMode.mark(offTab, "tab_officer")
+        tabs.addView(offTab,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(0, 0, 0, UiKit.dp(this@UnansweredActivity, 10)) })
         c.addView(tabs)
         if (officerTab) { buildOfficer(c, officers); return }
 
         val list = if (newOnly) all.filter { it.isNew } else all
+        val greenN = all.size - red.size
         val top = UiKit.card(this)
-        top.addView(UiKit.label(this, "${all.size} chat(s) waiting · ${all.count { it.isNew }} new customer(s)", 1f, true))
+        top.addView(UiKit.label(this,
+            if (red.isEmpty() && greenN == 0) "Nobody is waiting."
+            else "${red.size} not answered · ${all.count { it.isNew && store.isUnanswered(it.key) }} new · ${greenN} already answered still listed",
+            1f, true))
         top.addView(UiKit.switch(this, "New customers only", newOnly) { newOnly = it; build() })
         top.addView(UiKit.withGear(this, UiKit.button(this, "Import a WhatsApp chat", primary = false) {
             startActivity(Intent(this, ImportActivity::class.java))
@@ -84,7 +99,7 @@ class UnansweredActivity : Activity() {
                 addView(UiKit.label(this@UnansweredActivity, "Nobody is waiting. 🎉", 1f, false, UiKit.MUTED))
             })
         }
-        list.forEach { c.addView(chatCard(it)) }
+        list.forEach { c.addView(swipeWrap(chatCard(it), { WaOpen.open(this, it.number, it.pkg, null) }, { store.noteAnswered(it.key); build() })) }
     }
 
     // [P002] One waiting chat
@@ -95,7 +110,14 @@ class UnansweredActivity : Activity() {
             if (ch.group) "Group" else null,
             if (store.isJoined(prefs.groupCheckName, ch.number, ch.name)) "Joined" else null
         ).joinToString(" · ")
+        val unanswered = store.isUnanswered(ch.key)
         val card = UiKit.card(this, ch.name + if (tags.isNotEmpty()) "   [$tags]" else "")
+        val status = UiKit.label(this,
+            if (unanswered) "✖  Not answered" else "✓  Already answered",
+            0.95f, true, if (unanswered) UiKit.RED else UiKit.GREEN)
+        InfoMode.mark(status, if (unanswered) "status_unanswered" else "status_answered")
+        // Insert status just under the title
+        card.addView(status, 1)
         tapToOpen(card, ch.number, ch.pkg)
         if (store.isJoined(prefs.groupCheckName, ch.number, ch.name)) {
             card.addView(UiKit.label(this, "✓ Joined " + prefs.groupCheckName, 0.9f, true, UiKit.GREEN))
@@ -121,9 +143,9 @@ class UnansweredActivity : Activity() {
             WaOpen.open(this, ch.number, ch.pkg, null)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), 0) })
-        row.addView(UiKit.button(this, "Mark handled", primary = false) {
-            store.noteAnswered(ch.key); build()
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val handled = UiKit.button(this, "Clear", primary = false) {}
+        ConfirmClear.bind(handled, prefs, "Clear") { store.noteAnswered(ch.key); build() }
+        row.addView(handled, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(row)
         return card
     }
@@ -193,7 +215,7 @@ class UnansweredActivity : Activity() {
             .setPositiveButton("Open in WhatsApp") { _, _ ->
                 val t = box.text.toString()
                 store.add(ch.key, "assistant", t, prefs.historySize)
-                store.noteAnswered(ch.key)
+                store.markReplied(ch.key)
                 store.log(ch.name, "OUT", "[draft, sent from WhatsApp] $t")
                 WaOpen.open(this, ch.number, ch.pkg, t)
             }
@@ -228,10 +250,17 @@ class UnansweredActivity : Activity() {
             row.addView(UiKit.button(this, "Open in WhatsApp") { WaOpen.open(this, o.number, o.pkg, null) },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), 0) })
-            row.addView(UiKit.button(this, "Done", primary = false) { store.officerDone(o.key); build() },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val done = UiKit.button(this, "Clear", primary = false) {}
+            ConfirmClear.bind(done, prefs, "Clear") { store.officerDone(o.key); build() }
+            row.addView(done, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             card.addView(row)
-            c.addView(card)
+            val unanswered = store.isUnanswered(o.key)
+            val status = UiKit.label(this,
+                if (unanswered) "✖  Not answered" else "✓  Already answered",
+                0.95f, true, if (unanswered) UiKit.RED else UiKit.GREEN)
+            InfoMode.mark(status, if (unanswered) "status_unanswered" else "status_answered")
+            card.addView(status, 1)
+            c.addView(swipeWrap(card, { WaOpen.open(this, o.number, o.pkg, null) }, { store.officerDone(o.key); build() }))
         }
     }
 
@@ -241,6 +270,36 @@ class UnansweredActivity : Activity() {
         title.setOnClickListener { WaOpen.open(this, number, pkg, null) }
         (title as? android.widget.TextView)?.paintFlags =
             (title as android.widget.TextView).paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+    }
+
+    private fun swipeWrap(front: View, onOpen: () -> Unit, onClear: () -> Unit): View {
+        val swipe = SwipeRevealRow(this)
+        swipe.setFront(front)
+        swipe.onOpenChat = onOpen
+        swipe.canSwipe = { !InfoMode.on }
+        var armed = false
+        var revert: Runnable? = null
+        swipe.setOnDelete {
+            if (!prefs.confirmClear) {
+                onClear()
+                Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show()
+            } else if (!armed) {
+                armed = true
+                Toast.makeText(this, "Tap Delete again to clear", Toast.LENGTH_SHORT).show()
+                revert?.let { swipe.removeCallbacks(it) }
+                val r = Runnable { armed = false }
+                revert = r
+                swipe.postDelayed(r, 3000)
+            } else {
+                armed = false
+                onClear()
+                Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show()
+            }
+        }
+        swipe.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, UiKit.dp(this@UnansweredActivity, 12)) }
+        return swipe
     }
 
     // "5 min ago", "3 h ago", "2 days ago"

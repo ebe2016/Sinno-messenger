@@ -25,6 +25,11 @@ class LockPanelActivity : Activity() {
     private lateinit var store: ChatStore
     private val io = Executors.newSingleThreadExecutor()
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!InfoMode.consumeBack()) super.onBackPressed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) {
@@ -62,7 +67,7 @@ class LockPanelActivity : Activity() {
         status.addView(UiKit.label(this, LockNotify.publicStatus(this), 1f, true,
             if (SleepSchedule.isSleeping(prefs) || prefs.pauseAllUntil > System.currentTimeMillis() || !prefs.enabled)
                 UiKit.RED else UiKit.GREEN_DARK))
-        val waitN = store.waiting().size
+        val waitN = store.waitingUnanswered().size
         val offN = store.officerList().size
         status.addView(UiKit.label(this, "Waiting: $waitN    Officer: $offN", 0.95f, false, UiKit.INK))
         c.addView(status)

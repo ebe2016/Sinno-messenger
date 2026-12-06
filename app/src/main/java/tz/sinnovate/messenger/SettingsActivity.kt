@@ -61,6 +61,11 @@ class SettingsActivity : Activity() {
     private var pendingCheck = false
     private var pendingSection: String? = null
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!InfoMode.consumeBack()) super.onBackPressed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -117,6 +122,7 @@ class SettingsActivity : Activity() {
         // [P011] App updates from the public releases repo
         val upd = UiKit.card(this, "App updates")
         upd.tag = "updates"
+        InfoMode.mark(upd, "updates")
         upd.addView(UiKit.label(this, "Installed: SINNO MESSENGER " + Updater.installedVersion(this), 0.9f))
         val status = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
         updateStatusView = status
@@ -127,6 +133,7 @@ class SettingsActivity : Activity() {
         // [P002] AI choice
         val ai = UiKit.card(this, "AI")
         ai.tag = "ai"
+        InfoMode.mark(ai, "settings_ai")
         ai.addView(UiKit.label(this, "Main AI", 0.9f, true))
         val provider = Spinner(this).apply {
             adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -170,6 +177,7 @@ class SettingsActivity : Activity() {
         // [P005] Which chats
         val chats = UiKit.card(this, "Which chats")
         chats.tag = "chats"
+        InfoMode.mark(chats, "settings_chats")
         val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) {}
         val wa = UiKit.switch(this, "Watch WhatsApp", prefs.watchWhatsApp) {}
         val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) {}
@@ -184,9 +192,41 @@ class SettingsActivity : Activity() {
         chats.addView(only)
         c.addView(chats)
 
+        val lists = UiKit.card(this, "Waiting and Officer lists")
+        lists.tag = "lists"
+        val confirmSw = UiKit.switch(this, "Confirm before clearing", prefs.confirmClear) { on ->
+            prefs.confirmClear = on
+        }
+        InfoMode.mark(confirmSw, "confirm_clear")
+        lists.addView(confirmSw)
+        lists.addView(UiKit.label(this,
+            "When this is on, Clear and the swipe delete icon ask for a second tap. When it is off, one tap removes the row.",
+            0.85f, false, UiKit.MUTED))
+        lists.addView(UiKit.label(this, "Keep answered chats", 0.85f, false, UiKit.MUTED).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
+        })
+        var keepH = prefs.keepAnsweredHours
+        val keep24 = UiKit.button(this, "24 hours" + if (keepH == 24) "  ●" else "", primary = keepH == 24) {}
+        val keepUntil = UiKit.button(this, "Until cleared" + if (keepH == 0) "  ●" else "", primary = keepH == 0) {}
+        fun refreshKeep() {
+            keep24.text = "24 hours" + if (keepH == 24) "  ●" else ""
+            keepUntil.text = "Until cleared" + if (keepH == 0) "  ●" else ""
+        }
+        keep24.setOnClickListener { keepH = 24; prefs.keepAnsweredHours = 24; refreshKeep() }
+        keepUntil.setOnClickListener { keepH = 0; prefs.keepAnsweredHours = 0; refreshKeep() }
+        InfoMode.mark(keep24, "keep_answered")
+        InfoMode.mark(keepUntil, "keep_answered")
+        lists.addView(keep24)
+        lists.addView(keepUntil)
+        lists.addView(UiKit.label(this,
+            "A green ✓ chat stays on the Waiting list until you clear it, or for 24 hours if you chose that. A new message from the customer turns it red and moves it to the top. The Waiting count only includes unanswered (red) chats.",
+            0.85f, false, UiKit.MUTED))
+        c.addView(lists)
+
         // [P006] Backup mode for the Cloud API bot on the same number
         val backup = UiKit.card(this, "Backup mode (Cloud API bot)")
         backup.tag = "backup"
+        InfoMode.mark(backup, "settings_backup")
         backup.addView(UiKit.label(this,
             "Turn this ON while coexistence is active and the Cloud API bot is answering this " +
             "number. The app then stays silent and only logs. Turn it OFF to let the app reply.",
@@ -198,6 +238,7 @@ class SettingsActivity : Activity() {
         // [P014] Photos (ver003): let the AI look at photos customers send
         val photosCard = UiKit.card(this, "Photos")
         photosCard.tag = "photos"
+        InfoMode.mark(photosCard, "settings_photos")
         photosCard.addView(UiKit.label(this,
             "Imported chats: the AI sees the photos when you export with \"Include media\".\n" +
             "Live messages: the app takes the photo WhatsApp auto-downloads, so turn on photo " +
@@ -217,6 +258,7 @@ class SettingsActivity : Activity() {
         // [P015] Course information (ver004): live list from svt.ac.tz + your own notes
         val courses = UiKit.card(this, "Knowledge for the AI")
         courses.tag = "knowledge"
+        InfoMode.mark(courses, "settings_knowledge")
         val cStatus = UiKit.label(this, CourseData.status(prefs), 0.9f, true)
         courses.addView(cStatus)
         courses.addView(UiKit.label(this,
@@ -254,6 +296,7 @@ class SettingsActivity : Activity() {
         // [P016] Floating SINNO-MSG icon over WhatsApp (ver004)
         val fl = UiKit.card(this, "Floating icon over WhatsApp")
         fl.tag = "floating"
+        InfoMode.mark(fl, "floating")
         val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) {}
         fl.addView(bubbleOn)
         fl.addView(UiKit.label(this, "Floating icon: Show on all apps / WhatsApp only", 0.85f, false, UiKit.MUTED))
@@ -281,6 +324,7 @@ class SettingsActivity : Activity() {
             }
             LockNotify.sync(this)
         }
+        InfoMode.mark(lockSw, "lock_screen")
         fl.addView(lockSw)
         fl.addView(UiKit.label(this,
             "Android will not draw the floating icon over the lock screen on this phone. When this is on, a notification on the lock screen opens a SINNO panel there (status, pause, sleep, auto-reply). Anyone holding the phone could pause or wake the AI. Customer messages are never shown on the lock screen.",
@@ -313,6 +357,7 @@ class SettingsActivity : Activity() {
         // [P007] Human-like timing and limits
         val timing = UiKit.card(this, "Timing and limits")
         timing.tag = "timing"
+        InfoMode.mark(timing, "settings_timing")
         val readMin = UiKit.input(this, "seconds", prefs.readMin.toString(), number = true)
         val readMax = UiKit.input(this, "seconds", prefs.readMax.toString(), number = true)
         val cpsMin = UiKit.input(this, "chars/second", prefs.cpsMin.toString(), number = true)
@@ -337,6 +382,7 @@ class SettingsActivity : Activity() {
         // [P017] Overnight sleep schedule (ver010)
         val sleep = UiKit.card(this, "Sleep schedule")
         sleep.tag = "sleep"
+        InfoMode.mark(sleep, "settings_sleep")
         sleep.addView(UiKit.label(this,
             "During these hours the account stays silent (no automatic replies or group checks). " +
             "Messages that arrive are left as Waiting and are not auto-replied when the window ends. " +
@@ -418,6 +464,7 @@ class SettingsActivity : Activity() {
         // [P008] Quiet hours
         val quiet = UiKit.card(this, "Quiet hours")
         quiet.tag = "quiet"
+        InfoMode.mark(quiet, "settings_quiet")
         val quietOn: Switch = UiKit.switch(this, "No replies during quiet hours", prefs.quietOn) {}
         val qs = UiKit.input(this, "0–23", prefs.quietStart.toString(), number = true)
         val qe = UiKit.input(this, "0–23", prefs.quietEnd.toString(), number = true)
@@ -448,6 +495,8 @@ class SettingsActivity : Activity() {
             prefs.bubbleOn = bubbleOn.isChecked
             prefs.bubbleMode = chosenMode
             prefs.bubbleLockScreen = lockSw.isChecked
+            prefs.confirmClear = confirmSw.isChecked
+            prefs.keepAnsweredHours = keepH
             LockNotify.sync(this)
             val rMin = num(readMin, 20)
             val rMax = num(readMax, 90)

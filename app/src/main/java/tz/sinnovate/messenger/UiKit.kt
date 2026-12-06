@@ -20,6 +20,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -31,6 +32,8 @@ import android.widget.Switch
 import android.widget.TextView
 
 object UiKit {
+
+    private val infoListeners = java.util.WeakHashMap<Activity, () -> Unit>()
 
     const val GREEN = 0xFF128C7E.toInt()
     const val GREEN_DARK = 0xFF075E54.toInt()
@@ -58,8 +61,12 @@ object UiKit {
             setBackgroundColor(GREEN_DARK)
             setPadding(dp(act, 12), dp(act, 12), dp(act, 8), dp(act, 12))
         }
-        if (onBack != null) {
-            bar.addView(iconButton(act, R.drawable.ic_back, "Back", onBack))
+        val goBack = onBack
+        val backClick: (() -> Unit)? = if (goBack == null) null else ({
+            if (!InfoMode.consumeBack()) goBack()
+        })
+        if (backClick != null) {
+            bar.addView(iconButton(act, R.drawable.ic_back, "Back", backClick))
         }
         bar.addView(TextView(act).apply {
             text = title
@@ -72,9 +79,23 @@ object UiKit {
             bar.addView(iconButton(act, R.drawable.ic_gear, "Settings", onGear))
         }
         root.addView(bar, full())
-        root.addView(textSizeBar(act), full())
+        val sizeBar = textSizeBar(act) { applyInfoChrome(act, root) }
+        root.addView(sizeBar, full())
+        val banner = TextView(act).apply {
+            tag = "sinno_info_banner"
+            text = "Info mode: tap any button to see what it does"
+            setTextColor(GREEN_DARK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(act) * 0.85f)
+            setBackgroundColor(0x33128C7E)
+            setPadding(dp(act, 12), dp(act, 6), dp(act, 12), dp(act, 6))
+            visibility = if (InfoMode.on) View.VISIBLE else View.GONE
+        }
+        root.addView(banner, full())
 
-        val scroll = ScrollView(act).apply { tag = "sinno_scroll" }
+        val scroll = ScrollView(act).apply {
+            tag = "sinno_scroll"
+            setOnScrollChangeListener { _, _, y, _, oldY -> if (y != oldY) SwipeRevealRow.closeOpen() }
+        }
         val content = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(act, 16), dp(act, 12), dp(act, 16), dp(act, 24))
@@ -82,8 +103,29 @@ object UiKit {
         }
         scroll.addView(content, full())
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        act.setContentView(root)
+        val host = InfoHost(act)
+        host.contentRoot = root
+        host.overlay = false
+        host.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        act.setContentView(host)
+        bindInfoChrome(act) { applyInfoChrome(act, root) }
         return content
+    }
+
+    private fun bindInfoChrome(act: Activity, chrome: () -> Unit) {
+        infoListeners.remove(act)?.let { InfoMode.removeOnChange(it) }
+        infoListeners[act] = chrome
+        InfoMode.addOnChange(chrome)
+        chrome()
+    }
+
+    private fun applyInfoChrome(act: Activity, root: View) {
+        val btn = root.findViewWithTag<TextView>("sinno_info_btn")
+        (root.parent as? InfoHost)?.infoBtn = btn
+        btn?.let { InfoMode.paintInfoButton(it) }
+        root.findViewWithTag<View>("sinno_info_banner")?.visibility =
+            if (InfoMode.on) View.VISIBLE else View.GONE
+        InfoMode.outlineTree(root, InfoMode.on)
     }
 
     private fun iconButton(ctx: Context, icon: Int, desc: String, onClick: () -> Unit): ImageButton =
@@ -98,7 +140,7 @@ object UiKit {
         }
 
     // [P002] Text size control: ▼ value ▲ and a tick to keep the size
-    private fun textSizeBar(act: Activity): LinearLayout {
+    private fun textSizeBar(act: Activity, refresh: () -> Unit): LinearLayout {
         val prefs = Prefs(act)
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -107,20 +149,30 @@ object UiKit {
             setPadding(dp(act, 16), dp(act, 2), dp(act, 16), dp(act, 2))
         }
         val size = textSize(act)
-        row.addView(label(act, "Text size", 0.85f, false, MUTED))
+        val sizeLab = label(act, "Text size", 0.85f, false, MUTED)
+        InfoMode.mark(sizeLab, "text_size")
+        row.addView(sizeLab)
         fun change(delta: Float) {
             val v = (textSize(act) + delta).coerceIn(12f, 28f)
             sessionTextSize = v
             if (prefs.saveTextSize) prefs.textSize = v
             act.recreate()
         }
-        row.addView(smallButton(act, "▼") { change(-1f) })
+        val smaller = smallButton(act, "▼") { change(-1f) }
+        val bigger = smallButton(act, "▲") { change(1f) }
+        InfoMode.mark(smaller, "text_size")
+        InfoMode.mark(bigger, "text_size")
+        row.addView(smaller)
         row.addView(label(act, size.toInt().toString(), 0.95f, true, INK).apply {
             setPadding(dp(act, 6), 0, dp(act, 6), 0)
         })
-        row.addView(smallButton(act, "▲") { change(1f) })
+        row.addView(bigger)
         row.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
-        row.addView(CheckBox(act).apply {
+        val iBtn = InfoMode.infoButton(act, false, refresh)
+        iBtn.tag = "sinno_info_btn"
+        InfoMode.mark(iBtn, "info")
+        row.addView(iBtn)
+        val save = CheckBox(act).apply {
             text = "Save size"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.85f)
             isChecked = prefs.saveTextSize
@@ -128,8 +180,10 @@ object UiKit {
                 prefs.saveTextSize = on
                 if (on) prefs.textSize = textSize(act)
             }
-        })
-        row.addView(gear(act, "Text size options") {
+        }
+        InfoMode.mark(save, "save_size")
+        row.addView(save)
+        val sizeGear = gear(act, "Text size options") {
             android.app.AlertDialog.Builder(act)
                 .setTitle("Text size")
                 .setItems(arrayOf("Reset to 16", "Save this size")) { _, which ->
@@ -140,7 +194,9 @@ object UiKit {
                 }
                 .setNegativeButton("Close", null)
                 .show()
-        })
+        }
+        InfoMode.mark(sizeGear, "text_size_gear")
+        row.addView(sizeGear)
         return row
     }
 

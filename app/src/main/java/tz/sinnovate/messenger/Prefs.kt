@@ -266,6 +266,15 @@ class Prefs(ctx: Context) {
             return v
         }
         set(v) = put("pause_all_until", if (v <= 0L) 0L else v)
+
+    // ver015: ask for a second tap before Clear / swipe-delete. Default on.
+    var confirmClear: Boolean
+        get() = bool("confirm_clear", true)
+        set(v) = put("confirm_clear", v)
+    // Hours to keep answered (green) chats on the Waiting list. 0 = until cleared. Default 24.
+    var keepAnsweredHours: Int
+        get() = int("keep_answered_h", 24).let { if (it <= 0) 0 else 24 }
+        set(v) = put("keep_answered_h", if (v <= 0) 0 else 24)
     var bubbleX: Int
         get() = int("bubble_x", -1)
         set(v) = put("bubble_x", v)

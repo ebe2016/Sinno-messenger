@@ -34,6 +34,11 @@ class ImportActivity : Activity() {
     companion object { private const val PICK = 41 }
 
     // [P001] Screen and where the files come from
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!InfoMode.consumeBack()) super.onBackPressed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = ChatStore(this)
