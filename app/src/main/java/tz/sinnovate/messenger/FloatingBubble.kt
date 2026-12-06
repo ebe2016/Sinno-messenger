@@ -111,6 +111,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var lastOpenChatName: String? = "__unset__"
     private var pauseGearOpen = false
     private var sleepGearOpen = false
+    private var sleepNowOpen = false
     private var groupGearOpen = false
     private var groupCheck: GroupCheck? = null
     private var groupProgress: String? = null
@@ -487,7 +488,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                 size() - 2f, MUTED, false))
         }
         SleepSchedule.statusLine(prefs)?.let { line ->
-            head.addView(text(line, size() - 1f, if (SleepSchedule.asleep(prefs)) RED else MUTED, true)
+            head.addView(text(line, size() - 1f, if (SleepSchedule.isSleeping(prefs)) RED else MUTED, true)
                 .apply { setPadding(0, dp(6), 0, 0) })
         }
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
@@ -533,9 +534,25 @@ class FloatingBubble(private val svc: WaListenerService) {
                 }, "Pause length") { pauseGearOpen = !pauseGearOpen; renderBody() })
             if (pauseGearOpen) b.addView(pausePicker())
         }
+        if (SleepSchedule.overrideActive(prefs)) {
+            b.addView(pill("☀  Wake now", false) {
+                prefs.sleepOverrideUntil = 0L
+                sleepNowOpen = false
+                setPanelFocusable(false)
+                toast("Woken – the one-off sleep is cleared")
+                renderBody()
+            })
+        } else {
+            b.addView(pill("😴  Sleep now until…", false) {
+                sleepNowOpen = !sleepNowOpen
+                setPanelFocusable(sleepNowOpen)
+                renderBody()
+            })
+        }
+        if (sleepNowOpen && !SleepSchedule.overrideActive(prefs)) b.addView(sleepNowPicker())
         b.addView(withTinyGear(
             text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
-                size() - 1f, if (SleepSchedule.asleep(prefs)) RED else MUTED, SleepSchedule.asleep(prefs)),
+                size() - 1f, if (SleepSchedule.isSleeping(prefs)) RED else MUTED, SleepSchedule.isSleeping(prefs)),
             "Sleep schedule") { sleepGearOpen = !sleepGearOpen; renderBody() })
         if (sleepGearOpen) b.addView(sleepPicker())
         if (prefs.quickAction("officer")) b.addView(pill("🧑‍💼  Send to Officer list", false) {
@@ -1183,6 +1200,57 @@ class FloatingBubble(private val svc: WaListenerService) {
         dlg.show()
     }
 
+
+    private fun startSleepUntil(until: Long, how: String) {
+        if (until <= System.currentTimeMillis()) {
+            toast("Pick a time later than now")
+            return
+        }
+        prefs.sleepOverrideUntil = until
+        sleepNowOpen = false
+        setPanelFocusable(false)
+        toast("$how – ${SleepSchedule.skipNote(prefs) ?: "Sleeping until " + SleepSchedule.clock(until)}")
+        renderBody()
+    }
+
+    private fun sleepNowPicker(): LinearLayout {
+        val box = card()
+        box.addView(section("Sleep now until…", GREEN_DARK))
+        box.addView(text("Starts sleep immediately, until the time you pick. The regular schedule (start and end hours) is left as it is. A clock time that has already passed today is taken as tomorrow.",
+            size() - 2f, MUTED, false))
+        fun chip(label: String, until: () -> Long) {
+            box.addView(pill(label, false) { startSleepUntil(until(), label) })
+        }
+        chip("1 hour") { SleepSchedule.plusHours(1) }
+        chip("2 hours") { SleepSchedule.plusHours(2) }
+        chip("4 hours") { SleepSchedule.plusHours(4) }
+        chip("8 hours") { SleepSchedule.plusHours(8) }
+        chip("Until 05:00") { SleepSchedule.todayOrTomorrow("05:00") }
+        chip("Until tomorrow 08:00") { SleepSchedule.tomorrowAt("08:00") }
+        box.addView(pill("Pick a time…", false) {
+            val now = java.util.Calendar.getInstance()
+            val dlg = android.app.TimePickerDialog(ctx, { _, h, m ->
+                startSleepUntil(SleepSchedule.todayOrTomorrow("%02d:%02d".format(h, m)), "Until " + SleepSchedule.format(h * 60 + m))
+            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true)
+            dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            dlg.show()
+        })
+        val typed = EditText(ctx).apply {
+            hint = "Or type a time, e.g. 08:00"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
+            inputType = InputType.TYPE_CLASS_DATETIME
+        }
+        box.addView(typed)
+        box.addView(pill("Sleep until that time", true) {
+            val raw = typed.text.toString().trim()
+            if (raw.isEmpty() || !raw.contains(":")) {
+                toast("Type a time such as 08:00")
+                return@pill
+            }
+            startSleepUntil(SleepSchedule.todayOrTomorrow(raw), "Until " + SleepSchedule.normalize(raw))
+        })
+        return box
+    }
 
     private fun sleepPicker(): LinearLayout {
         val box = card()

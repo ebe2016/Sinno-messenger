@@ -6,7 +6,7 @@
  *               runs stay off. Messages that arrive in the window are left as Waiting and are
  *               not replied to automatically when the window ends. A window that starts later
  *               than it ends (e.g. 22:30–05:00) is treated as crossing midnight.
- * Created: 2026-12-05 (ver010); default start 00:30 from ver011
+ * Created: 2026-12-05 (ver010); default start 00:30 from ver011; Sleep now until… in ver013
  */
 package tz.sinnovate.messenger
 
@@ -43,13 +43,93 @@ object SleepSchedule {
         return if (start < end) now >= start && now < end else now >= start || now < end
     }
 
-    // "Sleeping until 05:00" when inside the window, otherwise null
-    fun skipNote(prefs: Prefs): String? =
-        if (asleep(prefs)) "Sleeping until ${normalize(prefs.sleepEnd)}" else null
+    // One-off "Sleep now until…" still running (the stored time is in the future)
+    fun overrideActive(prefs: Prefs, now: Long = System.currentTimeMillis()): Boolean =
+        prefs.sleepOverrideUntil > now
 
-    // Status for the panel: in-window note, or the scheduled hours when enabled
+    // Scheduled window or a one-off override. This is what silences auto activity.
+    fun isSleeping(prefs: Prefs, cal: Calendar = Calendar.getInstance()): Boolean =
+        asleep(prefs, cal) || overrideActive(prefs, cal.timeInMillis)
+
+    fun clock(ms: Long): String {
+        val c = Calendar.getInstance()
+        c.timeInMillis = ms
+        return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    }
+
+    private fun atClock(day: Calendar, mins: Int): Long {
+        val c = day.clone() as Calendar
+        c.set(Calendar.HOUR_OF_DAY, mins / 60)
+        c.set(Calendar.MINUTE, mins % 60)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    // A clock time today if it is still ahead, otherwise the same time tomorrow
+    fun todayOrTomorrow(hhmm: String, now: Long = System.currentTimeMillis()): Long {
+        val c = Calendar.getInstance(); c.timeInMillis = now
+        val t = atClock(c, minutes(hhmm))
+        if (t > now) return t
+        c.add(Calendar.DATE, 1)
+        return atClock(c, minutes(hhmm))
+    }
+
+    fun tomorrowAt(hhmm: String, now: Long = System.currentTimeMillis()): Long {
+        val c = Calendar.getInstance(); c.timeInMillis = now
+        c.add(Calendar.DATE, 1)
+        return atClock(c, minutes(hhmm))
+    }
+
+    fun plusHours(hours: Int, now: Long = System.currentTimeMillis()): Long =
+        now + hours.coerceAtLeast(0) * 3_600_000L
+
+    // End of the scheduled window that covers, or starts at, `now`
+    fun scheduledEnd(prefs: Prefs, now: Long = System.currentTimeMillis()): Long {
+        val start = minutes(prefs.sleepStart)
+        val end = minutes(prefs.sleepEnd)
+        val c = Calendar.getInstance(); c.timeInMillis = now
+        val todayEnd = atClock(c, end)
+        if (start == end) return now
+        return if (start < end) {
+            if (todayEnd > now) todayEnd else { c.add(Calendar.DATE, 1); atClock(c, end) }
+        } else {
+            val nowM = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+            if (nowM >= start) { c.add(Calendar.DATE, 1); atClock(c, end) }
+            else if (todayEnd > now) todayEnd
+            else { c.add(Calendar.DATE, 1); atClock(c, end) }
+        }
+    }
+
+    // When automatic activity would start again, or null if not sleeping
+    fun silentUntil(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? {
+        val cal = Calendar.getInstance().also { it.timeInMillis = now }
+        val overrideEnd = prefs.sleepOverrideUntil.let { if (it > now) it else 0L }
+        val inSched = asleep(prefs, cal)
+        if (!inSched && overrideEnd == 0L) return null
+        var until = overrideEnd
+        if (prefs.sleepEnabled) {
+            val start = minutes(prefs.sleepStart)
+            val end = minutes(prefs.sleepEnd)
+            if (start != end) {
+                val schedEnd = if (inSched) scheduledEnd(prefs, now) else {
+                    val nextStart = todayOrTomorrow(prefs.sleepStart, now)
+                    if (overrideEnd > 0L && nextStart < overrideEnd) scheduledEnd(prefs, nextStart) else 0L
+                }
+                if (schedEnd > until) until = schedEnd
+            }
+        }
+        return until.takeIf { it > now }
+    }
+
+    // "Sleeping until 05:00" while silenced, otherwise null
+    fun skipNote(prefs: Prefs): String? =
+        silentUntil(prefs)?.let { "Sleeping until ${clock(it)}" }
+
+    // Status for the panel: in-sleep note, or the scheduled hours when that is on
     fun statusLine(prefs: Prefs): String? {
+        skipNote(prefs)?.let { return it }
         if (!prefs.sleepEnabled) return null
-        return skipNote(prefs) ?: "Sleep schedule ${normalize(prefs.sleepStart)}–${normalize(prefs.sleepEnd)}"
+        return "Sleep schedule ${normalize(prefs.sleepStart)}–${normalize(prefs.sleepEnd)}"
     }
 }

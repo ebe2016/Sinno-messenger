@@ -320,6 +320,60 @@ class SettingsActivity : Activity() {
         sleepEndBtn.setOnClickListener { pickSleep("End", sleepEndAt, { sleepEndAt = it }, sleepEndBtn) }
         sleep.addView(sleepStartBtn)
         sleep.addView(sleepEndBtn)
+        sleep.addView(UiKit.label(this,
+            "Sleep now until… starts silence immediately, without changing the hours above. " +
+            "A time that has already passed today is taken as tomorrow.",
+            0.85f, false, UiKit.MUTED))
+        val sleepNowStatus = UiKit.label(this, SleepSchedule.statusLine(prefs) ?: "Not sleeping now.",
+            0.9f, true, if (SleepSchedule.isSleeping(prefs)) UiKit.RED else UiKit.MUTED)
+        sleep.addView(sleepNowStatus)
+        fun applySleepNow(until: Long, how: String) {
+            if (until <= System.currentTimeMillis()) {
+                Toast.makeText(this, "Pick a time later than now", Toast.LENGTH_SHORT).show()
+                return
+            }
+            prefs.sleepOverrideUntil = until
+            val note = SleepSchedule.skipNote(prefs) ?: ("Sleeping until " + SleepSchedule.clock(until))
+            sleepNowStatus.text = note
+            sleepNowStatus.setTextColor(UiKit.RED)
+            Toast.makeText(this, "$how – $note", Toast.LENGTH_LONG).show()
+        }
+        sleep.addView(UiKit.button(this, "Wake now", primary = false) {
+            if (!SleepSchedule.overrideActive(prefs)) {
+                Toast.makeText(this, "No one-off sleep to clear", Toast.LENGTH_SHORT).show()
+                return@button
+            }
+            prefs.sleepOverrideUntil = 0L
+            Toast.makeText(this, "Woken – the one-off sleep is cleared", Toast.LENGTH_SHORT).show()
+            sleepNowStatus.text = SleepSchedule.statusLine(prefs) ?: "Not sleeping now."
+            sleepNowStatus.setTextColor(if (SleepSchedule.isSleeping(prefs)) UiKit.RED else UiKit.MUTED)
+        })
+        listOf(
+            "1 hour" to { SleepSchedule.plusHours(1) },
+            "2 hours" to { SleepSchedule.plusHours(2) },
+            "4 hours" to { SleepSchedule.plusHours(4) },
+            "8 hours" to { SleepSchedule.plusHours(8) },
+            "Until 05:00" to { SleepSchedule.todayOrTomorrow("05:00") },
+            "Until tomorrow 08:00" to { SleepSchedule.tomorrowAt("08:00") }
+        ).forEach { (label, until) ->
+            sleep.addView(UiKit.button(this, label, primary = false) { applySleepNow(until(), label) })
+        }
+        sleep.addView(UiKit.button(this, "Pick a time…", primary = false) {
+            val now = java.util.Calendar.getInstance()
+            TimePickerDialog(this, { _, h, m ->
+                applySleepNow(SleepSchedule.todayOrTomorrow("%02d:%02d".format(h, m)), "Until " + SleepSchedule.format(h * 60 + m))
+            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true).show()
+        })
+        val typed = UiKit.input(this, "Or type a time, e.g. 08:00", "")
+        sleep.addView(typed)
+        sleep.addView(UiKit.button(this, "Sleep until that time") {
+            val raw = typed.text.toString().trim()
+            if (raw.isEmpty() || !raw.contains(":")) {
+                Toast.makeText(this, "Type a time such as 08:00", Toast.LENGTH_SHORT).show()
+                return@button
+            }
+            applySleepNow(SleepSchedule.todayOrTomorrow(raw), "Until " + SleepSchedule.normalize(raw))
+        })
         c.addView(sleep)
 
         // [P008] Quiet hours

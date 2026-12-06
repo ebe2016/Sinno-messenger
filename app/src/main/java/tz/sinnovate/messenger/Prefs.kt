@@ -28,6 +28,8 @@ class Prefs(ctx: Context) {
     private fun put(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
     private fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
     private fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
+    private fun long(k: String, d: Long) = sp.getLong(k, d)
+    private fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
 
     init { migrateSleepStartDefault() }
 
@@ -123,6 +125,19 @@ class Prefs(ctx: Context) {
         }
         put("sleep_start_migrated_v11", true)
     }
+
+    // ver013: one-off "Sleep now until…" end, epoch milliseconds. 0 = none. Auto-clears once past.
+    // Does not change sleepEnabled / sleepStart / sleepEnd.
+    var sleepOverrideUntil: Long
+        get() {
+            val v = long("sleep_override_until", 0L)
+            if (v > 0L && v <= System.currentTimeMillis()) {
+                put("sleep_override_until", 0L)
+                return 0L
+            }
+            return v
+        }
+        set(v) = put("sleep_override_until", if (v <= 0L) 0L else v)
 
     // Quiet hours (24-hour clock): no replies between start and end
     var quietOn: Boolean

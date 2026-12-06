@@ -1,1 +1,1 @@
-Check WhatsApp group reworked for WhatsApp Business: header tap, contact info scroll, Joined detection via Groups in common, Add to groups with exact group pick (default SINNOVATE INSTITUTE GROUP 2, change in the gear), step-by-step failure reasons.
+Sleep now until…: a one-off sleep starts immediately until a time you pick (1h, 2h, 4h, 8h, 05:00, tomorrow 08:00, or a custom time). The regular 00:30–05:00 schedule is unchanged. While it is on, the button becomes Wake now.
