@@ -37,16 +37,6 @@ class Prefs(ctx: Context) {
     private fun long(k: String, d: Long) = spFor(k).getLong(k, d)
     private fun put(k: String, v: Long) = spFor(k).edit().putLong(k, v).apply()
 
-    companion object {
-        const val MAIN_FILE = "sinno_messenger"
-        const val SECURE_FILE = "sinno_secure"
-        @Volatile private var secretsMigrated = false
-
-        // Keys that must never leave the phone (backup rules + backup file exclude them)
-        fun isSecretKey(k: String): Boolean =
-            k.startsWith("key_") || k.startsWith("keyok_") || k.startsWith("pin_") || k == "locked"
-    }
-
     init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019() }
 
     // A031: one-time move of secrets out of sinno_messenger into sinno_secure (first run).
@@ -656,6 +646,15 @@ class Prefs(ctx: Context) {
         set(v) = put("save_text_size", v)
 
     companion object {
+        // A031: main settings file and the secrets file (never backed up)
+        const val MAIN_FILE = "sinno_messenger"
+        const val SECURE_FILE = "sinno_secure"
+        @Volatile private var secretsMigrated = false
+
+        // Keys that must never leave the phone (backup rules + backup file exclude them)
+        fun isSecretKey(k: String): Boolean =
+            k.startsWith("key_") || k.startsWith("keyok_") || k.startsWith("pin_") || k == "locked"
+
         // Default persona; editable in Settings
         const val DEFAULT_INVITE =
             "Hello {name}, please join our SINNOVATE INSTITUTE WhatsApp group: {link}"
