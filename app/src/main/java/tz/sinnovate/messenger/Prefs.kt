@@ -36,7 +36,7 @@ class Prefs(ctx: Context) {
     // Master on/off for auto-replying
     var enabled: Boolean
         get() = bool("enabled", false)
-        set(v) = put("enabled", v)
+        set(v) { put("enabled", v); ReplyStatus.notifyChanged() }
 
     // Backup mode: when the Cloud API bot (coexistence) is active on this number,
     // the app stays silent and only logs messages
@@ -101,13 +101,13 @@ class Prefs(ctx: Context) {
     // ver010/ver011: overnight sleep window (phone local time). Default 00:30–05:00, on.
     var sleepEnabled: Boolean
         get() = bool("sleep_enabled", true)
-        set(v) = put("sleep_enabled", v)
+        set(v) { put("sleep_enabled", v); ReplyStatus.notifyChanged() }
     var sleepStart: String
         get() { migrateSleepStartDefault(); return SleepSchedule.normalize(str("sleep_start", SleepSchedule.DEFAULT_START)) }
-        set(v) = put("sleep_start", SleepSchedule.normalize(v))
+        set(v) { put("sleep_start", SleepSchedule.normalize(v)); ReplyStatus.notifyChanged() }
     var sleepEnd: String
         get() = SleepSchedule.normalize(str("sleep_end", SleepSchedule.DEFAULT_END))
-        set(v) = put("sleep_end", SleepSchedule.normalize(v))
+        set(v) { put("sleep_end", SleepSchedule.normalize(v)); ReplyStatus.notifyChanged() }
     // True after the user taps Save on the sleep schedule (do not migrate a chosen time)
     var sleepUserSet: Boolean
         get() = bool("sleep_user_set", false)
@@ -150,18 +150,18 @@ class Prefs(ctx: Context) {
             }
             return v
         }
-        set(v) = put("sleep_override_until", if (v <= 0L) 0L else v)
+        set(v) { put("sleep_override_until", if (v <= 0L) 0L else v); ReplyStatus.notifyChanged() }
 
     // Quiet hours (24-hour clock): no replies between start and end
     var quietOn: Boolean
         get() = bool("quiet_on", true)
-        set(v) = put("quiet_on", v)
+        set(v) { put("quiet_on", v); ReplyStatus.notifyChanged() }
     var quietStart: Int
         get() = int("quiet_start", 22)
-        set(v) = put("quiet_start", v.coerceIn(0, 23))
+        set(v) { put("quiet_start", v.coerceIn(0, 23)); ReplyStatus.notifyChanged() }
     var quietEnd: Int
         get() = int("quiet_end", 7)
-        set(v) = put("quiet_end", v.coerceIn(0, 23))
+        set(v) { put("quiet_end", v.coerceIn(0, 23)); ReplyStatus.notifyChanged() }
 
     // Pause a chat for this many minutes after you reply or open it yourself
     var pauseMinutes: Int

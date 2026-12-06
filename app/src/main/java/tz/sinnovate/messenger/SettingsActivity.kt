@@ -46,7 +46,7 @@ class SettingsActivity : Activity() {
         }
 
         // Open Settings, optionally scrolled to a section tag (updates, ai, persona, chats,
-        // photos, knowledge, floating, timing, quiet)
+        // photos, knowledge, floating, timing, sleep, quiet)
         fun open(ctx: Context, section: String? = null) {
             val i = Intent(ctx, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

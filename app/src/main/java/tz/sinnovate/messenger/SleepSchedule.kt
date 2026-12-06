@@ -179,6 +179,15 @@ object SleepSchedule {
     fun isSleeping(prefs: Prefs, cal: Calendar = Calendar.getInstance()): Boolean =
         asleep(prefs, cal) || overrideActive(prefs, cal.timeInMillis)
 
+    // Older "Quiet hours" setting (hour of day only). Same rule WaListenerService uses to skip replies.
+    fun inQuietHours(prefs: Prefs, cal: Calendar = Calendar.getInstance()): Boolean {
+        if (!prefs.quietOn) return false
+        val h = cal.get(Calendar.HOUR_OF_DAY)
+        val s = prefs.quietStart
+        val e = prefs.quietEnd
+        return if (s == e) false else if (s < e) h in s until e else (h >= s || h < e)
+    }
+
     private fun atClock(day: Calendar, mins: Int): Long {
         val c = day.clone() as Calendar
         c.set(Calendar.HOUR_OF_DAY, mins / 60)

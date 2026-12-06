@@ -28,7 +28,6 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import java.util.Calendar
 import java.util.concurrent.Executors
 import kotlin.random.Random
 
@@ -300,13 +299,7 @@ class WaListenerService : NotificationListenerService() {
         this.flatMap { it.split(",") }.map { it.trim().lowercase() }
             .any { it.isNotEmpty() && name.contains(it) }
 
-    private fun inQuietHours(): Boolean {
-        if (!prefs.quietOn) return false
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val s = prefs.quietStart
-        val e = prefs.quietEnd
-        return if (s == e) false else if (s < e) h in s until e else (h >= s || h < e)
-    }
+    private fun inQuietHours(): Boolean = SleepSchedule.inQuietHours(prefs)
 
     private fun recentSends(chatKey: String): Int {
         val list = sentTimes.getOrPut(chatKey) { mutableListOf() }

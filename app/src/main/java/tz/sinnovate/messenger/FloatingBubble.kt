@@ -24,6 +24,8 @@
  *               ver014: default is show on all apps; gear/Settings choose all vs WhatsApp only.
  *               A018: ☰ modules drawer, profile menu, ⋮ window layout, version at the top right, sleep gear on
  *               the top card, reply delay, automatic update prompt, and it steps aside for other windows.
+ *               A019: a live Sleeping / Quiet hours / Auto off badge in the title bar, and a small
+ *               moon on the floating icon while asleep.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -108,6 +110,9 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var lastQuery = 0L
     private var bubbleView: View? = null
     private var badge: TextView? = null
+    private var bubbleCircle: ImageView? = null
+    private var bubbleMoon: ImageView? = null
+    private var statusChip: View? = null
     private var panelView: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var body: LinearLayout? = null
@@ -287,10 +292,17 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun attentionCount(): Int = store.officerList().size + store.waitingUnanswered().size
 
     private fun refreshBadge() {
-        val b = badge ?: return
-        val n = attentionCount()
-        b.text = if (n > 99) "99+" else n.toString()
-        b.visibility = if (n > 0) View.VISIBLE else View.GONE
+        val b = badge
+        if (b != null) {
+            val n = attentionCount()
+            b.text = if (n > 99) "99+" else n.toString()
+            b.visibility = if (n > 0) View.VISIBLE else View.GONE
+        }
+        val sleeping = SleepSchedule.isSleeping(prefs)
+        bubbleMoon?.visibility = if (sleeping) View.VISIBLE else View.GONE
+        (bubbleCircle?.background as? GradientDrawable)?.setColor(
+            if (sleeping) 0xFF1B3A4B.toInt() else GREEN_DARK)
+        ReplyStatus.refresh(statusChip)
     }
 
     // [P004] The round icon
@@ -308,6 +320,17 @@ class FloatingBubble(private val svc: WaListenerService) {
             contentDescription = "SINNO-MSG"
         }
         box.addView(circle, FrameLayout.LayoutParams(dp(48), dp(48)).apply { setMargins(dp(3), dp(5), dp(5), dp(3)) })
+        bubbleCircle = circle
+        val moon = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_moon)
+            setColorFilter(0xFFFFE082.toInt())
+            contentDescription = "Sleeping"
+            visibility = View.GONE
+            elevation = dp(9).toFloat()
+        }
+        box.addView(moon, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.BOTTOM or Gravity.END)
+            .apply { setMargins(0, 0, dp(1), dp(1)) })
+        bubbleMoon = moon
         val b = TextView(ctx).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -373,7 +396,7 @@ class FloatingBubble(private val svc: WaListenerService) {
     // [P005] The panel
     private fun openPanel() {
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
-        bubbleView = null; badge = null
+        bubbleView = null; badge = null; bubbleCircle = null; bubbleMoon = null
         buildPanel()
     }
 
@@ -387,12 +410,14 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun dropShell() {
         shellView = null; headView = null; updateHost = null
         sheetView = null; sheetScrim = null; sheetKind = null
+        statusChip = null
     }
 
     private fun hideAll() {
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         bubbleView = null; panelView = null; panelParams = null; body = null; badge = null
+        bubbleCircle = null; bubbleMoon = null
         dropShell()
     }
 
@@ -436,6 +461,18 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
         InfoMode.mark(title, "header_drag")
         head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val status = ReplyStatus.badge(ctx, compact = true) { kind ->
+            closeSheet()
+            when (kind) {
+                ReplyStatus.Kind.SLEEPING -> openPage("sleep")
+                ReplyStatus.Kind.QUIET -> openApp { SettingsActivity.open(svc, "quiet") }
+                ReplyStatus.Kind.AUTO_OFF -> goTab("quick")
+                ReplyStatus.Kind.AWAKE -> { }
+            }
+        }
+        statusChip = status
+        head.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { rightMargin = dp(4); leftMargin = dp(2) })
         val iBtn = InfoMode.infoButton(ctx, true, onDark = true) { applyInfoChrome() }
         (iBtn.layoutParams as? ViewGroup.MarginLayoutParams)?.rightMargin = dp(2)
         InfoMode.mark(iBtn, "info")
