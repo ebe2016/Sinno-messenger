@@ -27,6 +27,8 @@
  *               A019: a live Sleeping / Quiet hours / Auto off badge in the title bar, and a small
  *               moon on the floating icon while asleep. One title-bar gear holds every setting
  *               (with a search bar and clearly divided sections); the small standalone gears are gone.
+ *               A019 also restores the icon once a blocking window is gone, and ignores stale
+ *               usage-stats / SystemUI transients that used to hide it for good.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -37,7 +39,9 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Outline
@@ -111,6 +115,9 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var running = false
     private var fgPkg: String? = null
     private var lastQuery = 0L
+    private var fgPkgAt = 0L
+    private var hiddenSince = 0L
+    private var screenReceiver: BroadcastReceiver? = null
     private var bubbleView: View? = null
     private var badge: TextView? = null
     private var bubbleCircle: ImageView? = null
@@ -165,24 +172,28 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
 
-    // [P002] Start / stop the 1.5-second check
+    // [P002] Start / stop the visibility check
     fun start() {
         if (running) return
         running = true
-        lastQuery = System.currentTimeMillis() - 10 * 60_000
-        // A018: step aside the moment another app or system window (screenshot preview,
-        // installer, share sheet…) comes to the front, not only at the next 1.5 s check
+        // A019: do not look back 10 minutes (that kept a stale packageinstaller "foreground")
+        lastQuery = System.currentTimeMillis() - 2_000
+        fgPkg = null
+        fgPkgAt = 0L
+        hiddenSince = 0L
+        suppressUntil = 0L
         WaAccessibilityService.onWindowChange = {
             main.post { if (running) try { update() } catch (_: Exception) { } }
         }
-        // A018: quietly check for a newer version when the floating icon starts (Automatic mode)
         UpdateCheck.auto(svc) { main.post { refreshUpdateBanner() } }
+        registerScreen()
         main.post(tick)
     }
 
     fun stop() {
         running = false
         main.removeCallbacks(tick)
+        unregisterScreen()
         WaAccessibilityService.onWindowChange = null
         hideAll()
     }
@@ -191,8 +202,45 @@ class FloatingBubble(private val svc: WaListenerService) {
         override fun run() {
             if (!running) return
             try { update() } catch (_: Exception) { }
-            main.postDelayed(this, 1500)
+            val hidden = bubbleView == null && panelView == null
+            main.postDelayed(this, if (hidden) 2000 else 1500)
         }
+    }
+
+    // A019: tapping the app or the lock notification, and screen-on / unlock, must bring the icon back
+    fun restoreNow() {
+        hiddenSince = 0L
+        suppressUntil = 0L
+        if (!running) start() else update()
+    }
+
+    private fun registerScreen() {
+        if (screenReceiver != null) return
+        screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                if (!running) return
+                hiddenSince = 0L
+                if (i?.action == Intent.ACTION_SCREEN_OFF) return
+                main.post { if (running) try { update() } catch (_: Exception) { } }
+            }
+        }
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33)
+                svc.registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("DEPRECATION")
+                svc.registerReceiver(screenReceiver, f)
+        } catch (_: Exception) { screenReceiver = null }
+    }
+
+    private fun unregisterScreen() {
+        val r = screenReceiver ?: return
+        try { svc.unregisterReceiver(r) } catch (_: Exception) { }
+        screenReceiver = null
     }
 
     // [P003] Show the icon: on all apps (default), or only while WhatsApp is in front
@@ -204,11 +252,27 @@ class FloatingBubble(private val svc: WaListenerService) {
             return
         }
         if (hasUsageAccess(svc)) readForeground()
-        if (blockedByLockOrSystem()) { hideAll(); return }
-        if (prefs.bubbleMode == "whatsapp" && !whatsAppInFront()) { hideAll(); return }
-        when (fit()) {
-            Fit.NONE -> { hideAll(); return }
-            Fit.BUBBLE -> if (panelView != null) minimize()   // panel folds into the small icon
+        val lockedOrOff = screenLockedOrOff()
+        val waOnlyHide = prefs.bubbleMode == "whatsapp" && !whatsAppInFront()
+        val f = fit()
+        var hide = lockedOrOff || waOnlyHide || f == Fit.NONE
+        val now = System.currentTimeMillis()
+        if (hide) {
+            if (hiddenSince == 0L) hiddenSince = now
+            // Hard fallback: after 15 s, restore unless a real blocking dialog or (in WhatsApp-only
+            // mode) a real other app is clearly still in front.
+            if (now - hiddenSince >= 15_000L && !clearlyOccupied()) {
+                hide = false
+                hiddenSince = 0L
+                if (now < suppressUntil) suppressUntil = 0L
+            }
+        } else {
+            hiddenSince = 0L
+        }
+        if (hide) { hideAll(); return }
+        when (f) {
+            Fit.NONE -> { } // fallback already decided to show
+            Fit.BUBBLE -> if (panelView != null) minimize()
             Fit.FULL -> { }
         }
         if (bubbleView == null && panelView == null) showBubble()
@@ -222,48 +286,76 @@ class FloatingBubble(private val svc: WaListenerService) {
         if (prefs.bubbleLockScreen) LockNotify.sync(svc)
     }
 
-    // A018: what may SINNO draw right now?
+    // What may SINNO draw right now?
     //   FULL   – WhatsApp or SINNO itself is in front: icon or panel
     //   BUBBLE – another normal app is in front and the icon is set to show on all apps: only the
     //            small draggable icon (an open panel folds into it so it cannot block that app)
-    //   NONE   – the installer, a permission dialog, the share sheet, the screenshot preview or
-    //            another system window is up (or an update is installing): draw nothing at all
+    //   NONE   – a real installer, permission dialog or share sheet is in front
     private enum class Fit { FULL, BUBBLE, NONE }
 
     private fun fit(): Fit {
-        if (System.currentTimeMillis() < suppressUntil) return Fit.NONE
         val a11y = WaAccessibilityService.instance
-        val pkg = (a11y?.currentPkg() ?: fgPkg)?.lowercase()
+        // Prefer the accessibility window (live). Usage-stats older than a few seconds are ignored.
+        val a11yPkg = a11y?.currentPkg()?.lowercase()
         val cls = a11y?.currentClass() ?: ""
+        val usage = freshUsagePkg()
+        val pkg = a11yPkg ?: usage
+        if (System.currentTimeMillis() < suppressUntil) {
+            val blockedNow = (pkg != null && isBlockedWindow(pkg, cls)) ||
+                (a11yPkg == null && usage != null && isBlockedWindow(usage, ""))
+            if (blockedNow) return Fit.NONE
+            // installer already gone: do not keep hiding just because suppressUntil has not expired
+        }
         if (pkg != null && isBlockedWindow(pkg, cls)) return Fit.NONE
-        if (a11y?.systemUiBlocking() == true) return Fit.NONE
-        val usage = fgPkg?.lowercase()
-        if (usage != null && isBlockedWindow(usage, "")) return Fit.NONE
         if (pkg == null) return Fit.FULL
         val mine = pkg == WaListenerService.WA || pkg == WaListenerService.WAB || pkg == svc.packageName.lowercase()
         if (mine) return Fit.FULL
         return if (prefs.bubbleMode == "all") Fit.BUBBLE else Fit.NONE
     }
 
-    private fun isBlockedWindow(pkg: String, cls: String): Boolean =
-        pkg.contains("packageinstaller") || pkg.contains("permissioncontroller") ||
-            pkg.contains("intentresolver") ||
-            cls.contains("ChooserActivity") || cls.contains("ResolverActivity") ||
-            cls.contains("Screenshot", ignoreCase = true)
-
-    private fun whatsAppInFront(): Boolean {
-        if (fgPkg == WaListenerService.WA || fgPkg == WaListenerService.WAB) return true
-        return WaAccessibilityService.instance?.whatsAppInFront() == true
+    private fun isBlockedWindow(pkg: String, cls: String): Boolean {
+        val p = pkg.lowercase()
+        if (p.contains("systemui")) return false
+        return p.contains("packageinstaller") || p.contains("permissioncontroller") ||
+            p.contains("intentresolver") ||
+            cls.contains("ChooserActivity") || cls.contains("ResolverActivity")
     }
 
-    // Do not draw over the lock screen, a screen that is off, or a system permission dialog
-    private fun blockedByLockOrSystem(): Boolean {
+    private fun freshUsagePkg(): String? {
+        val p = fgPkg ?: return null
+        if (System.currentTimeMillis() - fgPkgAt > 4_000L) return null
+        return p.lowercase()
+    }
+
+    // True when we must stay hidden: lock screen, screen off, a real installer/permission/share
+    // dialog, or (WhatsApp-only mode) another real app clearly in front.
+    private fun clearlyOccupied(): Boolean {
+        if (screenLockedOrOff()) return true
+        val a11y = WaAccessibilityService.instance
+        val a11yPkg = a11y?.currentPkg()?.lowercase()
+        val cls = a11y?.currentClass() ?: ""
+        if (a11yPkg != null && isBlockedWindow(a11yPkg, cls)) return true
+        val usage = freshUsagePkg()
+        if (a11yPkg == null && usage != null && isBlockedWindow(usage, "")) return true
+        if (prefs.bubbleMode == "whatsapp") {
+            val p = a11yPkg ?: usage
+            if (p != null && p != WaListenerService.WA && p != WaListenerService.WAB &&
+                p != svc.packageName.lowercase() && !p.contains("systemui")) return true
+        }
+        return false
+    }
+
+    private fun whatsAppInFront(): Boolean {
+        if (WaAccessibilityService.instance?.whatsAppInFront() == true) return true
+        val usage = freshUsagePkg()
+        return usage == WaListenerService.WA || usage == WaListenerService.WAB
+    }
+
+    private fun screenLockedOrOff(): Boolean {
         val km = svc.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         if (km.isKeyguardLocked) return true
         val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isInteractive) return true
-        val pkg = (fgPkg ?: return false).lowercase()
-        return pkg.contains("permissioncontroller") || pkg.contains("packageinstaller")
+        return !pm.isInteractive
     }
 
     // Tell the user (once per start) how to grant "Display over other apps" — never crash
@@ -290,7 +382,10 @@ class FloatingBubble(private val svc: WaListenerService) {
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) fgPkg = e.packageName
+            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                fgPkg = e.packageName
+                fgPkgAt = if (e.timeStamp > 0L) e.timeStamp else now
+            }
         }
         lastQuery = now - 500
     }

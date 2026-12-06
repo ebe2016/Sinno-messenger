@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         build()
+        WaListenerService.instance?.ensureBubble()
     }
 
     // [P001] Build the whole screen

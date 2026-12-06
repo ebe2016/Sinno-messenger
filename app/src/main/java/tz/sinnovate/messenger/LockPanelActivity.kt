@@ -53,6 +53,7 @@ class LockPanelActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        WaListenerService.instance?.ensureBubble()
         if (::prefs.isInitialized) build()
     }
 

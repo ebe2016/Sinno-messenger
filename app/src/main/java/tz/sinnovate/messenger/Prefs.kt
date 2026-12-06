@@ -31,7 +31,7 @@ class Prefs(ctx: Context) {
     private fun long(k: String, d: Long) = sp.getLong(k, d)
     private fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
 
-    init { migrateSleepStartDefault() }
+    init { migrateSleepStartDefault(); migrateLongSleepWindowA019() }
 
     // Master on/off for auto-replying
     var enabled: Boolean
@@ -137,6 +137,21 @@ class Prefs(ctx: Context) {
             }
         }
         put("sleep_start_migrated_v11", true)
+    }
+
+    // A019: one-time fix for a daytime-long sleep window (e.g. 06:29–05:00, 22.5 h) that
+    // blocked auto-replies all day. Start becomes 00:30; End and every other setting stay as they are.
+    private fun migrateLongSleepWindowA019() {
+        if (bool("sleep_start_migrated_a019", false)) return
+        val start = SleepSchedule.normalize(str("sleep_start", SleepSchedule.DEFAULT_START))
+        val end = SleepSchedule.normalize(str("sleep_end", SleepSchedule.DEFAULT_END))
+        val len = SleepSchedule.windowMinutes(SleepSchedule.minutes(start), SleepSchedule.minutes(end))
+        val longKnown = start == "06:29" && end == "05:00"
+        if (longKnown || len > 20 * 60) {
+            put("sleep_start", SleepSchedule.DEFAULT_START)
+            ReplyStatus.notifyChanged()
+        }
+        put("sleep_start_migrated_a019", true)
     }
 
     // ver013: one-off "Sleep now until…" end, epoch milliseconds. 0 = none. Auto-clears once past.

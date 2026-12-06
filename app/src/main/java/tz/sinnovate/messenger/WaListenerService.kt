@@ -517,6 +517,14 @@ class WaListenerService : NotificationListenerService() {
         }
     }
 
+    // A019: launcher, notification tap, or a wake must always bring the floating icon back
+    fun ensureBubble() {
+        main.post {
+            if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
+            bubble?.restoreNow()
+        }
+    }
+
     fun pkgOf(chatKey: String): String = chatPkg[chatKey] ?: WAB
 
     // [P020] Pause the AI for one chat (floating icon button)
