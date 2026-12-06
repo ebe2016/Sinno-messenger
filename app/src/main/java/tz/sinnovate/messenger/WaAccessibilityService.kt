@@ -615,4 +615,45 @@ class WaAccessibilityService : AccessibilityService() {
         }
         return walk(root)
     }
+
+    // A044: the chats list as rows (name, preview, date, unread badge, delivery tick); null when
+    // WhatsApp is not showing its chats list
+    fun readChatRows(): List<ChatScan.Row>? {
+        val root = waRoot() ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        val names = byId(root, pkg, "conversations_row_contact_name")
+        if (names.isEmpty()) return null
+        val ticks = setOf("read", "delivered", "sent", "pending", "imesomwa", "imewasilishwa", "imetumwa")
+        val out = mutableListOf<ChatScan.Row>()
+        for (nameNode in names) {
+            val name = nameNode.text?.toString()?.trim().orEmpty()
+            if (name.isEmpty()) continue
+            var row: AccessibilityNodeInfo = nameNode
+            for (i in 0 until 6) {
+                val par = row.parent ?: break
+                row = par
+                if (row.isClickable) break
+            }
+            val bits = ArrayList<Triple<String, String, String>>()
+            fun collect(n: AccessibilityNodeInfo, depth: Int) {
+                bits.add(Triple(n.viewIdResourceName?.substringAfter(":id/") ?: "", n.text?.toString() ?: "", n.contentDescription?.toString() ?: ""))
+                if (depth < 6) for (i in 0 until n.childCount) n.getChild(i)?.let { collect(it, depth + 1) }
+            }
+            collect(row, 0)
+            fun text(id: String) = bits.firstOrNull { it.first == id && it.second.isNotBlank() }?.second?.trim() ?: ""
+            val preview = text("single_msg_tv")
+            val date = text("conversations_row_date")
+            val badge = bits.firstOrNull { it.first == "conversations_row_message_count" }
+            var unread = (badge?.second ?: "").filter { it.isDigit() }.toIntOrNull()
+                ?: (badge?.third ?: "").filter { it.isDigit() }.toIntOrNull() ?: 0
+            if (unread == 0) {
+                val d = (row.contentDescription?.toString() ?: "") + " " + bits.joinToString(" ") { it.third }
+                Regex("(\\d+)\\s+unread", RegexOption.IGNORE_CASE).find(d)?.let { unread = it.groupValues[1].toInt() }
+            }
+            val tick = bits.firstOrNull { it.first == "status_indicator" && it.third.isNotBlank() }?.third
+                ?: bits.firstOrNull { it.third.trim().lowercase() in ticks }?.third
+            out.add(ChatScan.Row(name, preview, date, unread, tick))
+        }
+        return out
+    }
 }

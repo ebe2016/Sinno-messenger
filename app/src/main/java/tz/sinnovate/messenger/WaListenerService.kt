@@ -162,8 +162,11 @@ class WaListenerService : NotificationListenerService() {
 
         val n = sbn.notification
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        val action = findReplyAction(n) ?: return       // only real chat notifications have Reply
         val ex = n.extras
+        // A044: a chat notification without a Reply button (some ad / business chats) is still a
+        // customer message that must reach Waiting; only the Reply route is missing then.
+        val action = findReplyAction(n)
+        if (action == null && !(n.category == Notification.CATEGORY_MESSAGE && readMessages(ex).isNotEmpty())) return
 
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
         val convTitle = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
@@ -176,7 +179,7 @@ class WaListenerService : NotificationListenerService() {
         chatNames[chatKey] = chatName
         chatGroup[chatKey] = isGroup
         chatPkg[chatKey] = pkg
-        latestAction[chatKey] = action
+        if (action != null) latestAction[chatKey] = action
 
         val msgs = msgsEarly
         val incoming = mutableListOf<Pair<String, Long>>()
@@ -184,12 +187,26 @@ class WaListenerService : NotificationListenerService() {
             // [P005] Messaging-style notification: take only messages newer than last time
             val since = lastSeen[chatKey] ?: (startedAt - 60_000)
             var newest = since
+            // A044: first customer message of a new chat; an outgoing message right after it is the
+            // WhatsApp Business auto-greeting, not a reply, so it must not clear the customer's message
+            val stored = store.chat(chatKey)
+            val newChat = stored?.answeredEver != true
+            val firstIn = listOfNotNull(
+                msgs.filter { !it.self }.minOfOrNull { it.time },
+                stored?.pending?.minOfOrNull { it.time }
+            ).minOrNull()
+            val learned = AutoGreeting.learned(this)
             for (m in msgs) {
                 if (m.time <= since) continue
                 if (m.time > newest) newest = m.time
                 if (m.self) {
                     val now = System.currentTimeMillis()
                     val ours = now - (sentByUsAt[chatKey] ?: 0L) < 30_000 || now - (sentByName[chatName] ?: 0L) < 60_000
+                    if (!ours && AutoGreeting.isGreeting(m.text, m.time, firstIn, newChat, learned)) {
+                        if (!AutoGreeting.matchesKnown(m.text, learned)) AutoGreeting.noteCandidate(this, chatKey, m.text)
+                        store.log(chatName, "INFO", "Ignored a WhatsApp auto-greeting (not a reply): ${m.text.take(60)}")
+                        continue
+                    }
                     if (!ours) {
                         userTookOver(chatKey, chatName, "you replied yourself")
                         store.add(chatKey, "assistant", m.text, prefs.historySize)
@@ -264,7 +281,10 @@ class WaListenerService : NotificationListenerService() {
         val why = skipReason(chatKey, chatName, isGroup)
         if (why != null) {
             store.log(chatName, "SKIP", why)
-            store.noteReason(chatKey, why)
+            // A044: quiet hours / sleep / pause HOLD the reply (queued for when they end) instead of
+            // leaving it with only a reason and no job
+            val hold = why.lowercase().let { it.contains("quiet") || it.contains("sleep") || it.startsWith("paused until") }
+            if (hold) deferStored(chatKey, chatName, isGroup, pkg, why) else store.noteReason(chatKey, why)
             return
         }
         val now = System.currentTimeMillis()
@@ -943,6 +963,7 @@ class WaListenerService : NotificationListenerService() {
     // A027: the open WhatsApp chat changed — if it is a waiting unanswered chat and the
     // notification Reply action is gone, engage through the accessibility path.
     fun onOpenChatMaybeChanged() {
+        if (ChatScan.busy) return
         val now = System.currentTimeMillis()
         if (now - lastOpenCheck < 700L) return
         lastOpenCheck = now
@@ -1000,6 +1021,7 @@ class WaListenerService : NotificationListenerService() {
         working.containsKey(chatKey) || waiting.containsKey(chatKey) || sending.contains(chatKey)
 
     fun engageOpenWaiting() {
+        if (ChatScan.busy) return
         val open = WaAccessibilityService.instance?.readOpenChat() ?: return
         val ch = store.waitingUnanswered().firstOrNull { it.name.equals(open.name, true) } ?: return
         if (replyInFlight(ch.key)) return

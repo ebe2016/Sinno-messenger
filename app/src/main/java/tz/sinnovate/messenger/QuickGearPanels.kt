@@ -43,7 +43,8 @@ class QuickGearPanels(
             "sleep" to ("Sleep and quiet hours" to "sleep"),
             "officer" to ("Officer list settings" to "lists"),
             "group" to ("Group check settings" to "group"),
-            "auto" to ("Auto-reply settings" to "send")
+            "auto" to ("Auto-reply settings" to "send"),
+            "scan" to ("Scan unanswered chats settings" to "lists")
         )
 
         // Panels that contain typed fields (the bubble must be focusable while one is open)
@@ -110,6 +111,7 @@ class QuickGearPanels(
         "tab_quick" -> quickTab()
         "group" -> group()
         "auto" -> auto()
+        "scan" -> scan()
         else -> frame(id).also { footer(it, id) }
     }
 
@@ -253,7 +255,7 @@ class QuickGearPanels(
         box.addView(UiKit.sectionHeading(ctx, "Show these quick actions"))
         listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link",
             "pause" to "Pause AI for this chat", "officer" to "Send to Officer list",
-            "toggle" to "Auto-reply ON/OFF").forEach { (qid, label) ->
+            "scan" to "Scan unanswered chats", "toggle" to "Auto-reply ON/OFF").forEach { (qid, label) ->
             box.addView(UiKit.switch(ctx, label, prefs.quickAction(qid)) { on ->
                 prefs.setQuickAction(qid, on)
                 rerender()
@@ -324,6 +326,25 @@ class QuickGearPanels(
         box.addView(per)
         val btn = save.button { prefs.maxPerHour = num(per, 6); true }
         footer(box, "auto", btn, save)
+        return box
+    }
+
+    // ---- Scan unanswered chats: how far back, auto-greeting chats, opening to confirm ----
+    private fun scan(): LinearLayout {
+        val box = frame("scan")
+        box.addView(UiKit.sectionHeading(ctx, "How far back to scan"))
+        val cur = prefs.scanHours.toString()
+        val opts = ChatScan.WINDOW_OPTIONS.toMutableList()
+        if (opts.none { it.first == cur }) opts.add(cur to "Last $cur hours")
+        box.addView(UiKit.dropdown(ctx, opts, cur) { v -> prefs.scanHours = v.toIntOrNull() ?: 24 })
+        box.addView(UiKit.switch(ctx, "Include chats where only an auto-greeting followed", prefs.scanIncludeGreeting) { on ->
+            prefs.scanIncludeGreeting = on
+        })
+        box.addView(UiKit.switch(ctx, "Open a chat to confirm when the list is unclear", prefs.scanConfirmOpen) { on ->
+            prefs.scanConfirmOpen = on
+        })
+        box.addView(lbl("Group chats are skipped unless “Reply in group chats” is on. In quiet hours found chats are held, not sent."))
+        footer(box, "scan")
         return box
     }
 }

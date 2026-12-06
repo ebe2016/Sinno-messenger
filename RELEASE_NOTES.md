@@ -1,3 +1,19 @@
+A044 – A customer's first message is no longer lost to WhatsApp Business's auto-greeting; new "Scan unanswered chats" button; quiet-hours banner.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Why the 11:11 PM "Hello" never reached Waiting: when WhatsApp Business sends its automatic greeting ("Please pay a visit to our website…" and the course blurb) the notification lists those outgoing messages too. SINNOGRAM treated every outgoing message as "you replied yourself": it threw away the customer's message that came before it, marked the chat answered and paused it. So the chat was in neither Waiting nor the status. Fixed: an outgoing message sent within 60 seconds of the customer's first message in a new chat, or with the same text as a known greeting, is an auto-greeting. It is logged ("Ignored a WhatsApp auto-greeting") and never counts as a reply, so the customer's message stays unanswered in Waiting. A text that goes out as the first message in two different chats is learned as a greeting from then on.
+
+Also fixed so every unanswered message shows in Waiting with its reason:
+• Customer messages that arrive in quiet hours, sleep or a pause are now queued to be answered when it ends (before, they were only given a reason).
+• A WhatsApp chat notification with no Reply button (some ad chats) is now read and listed in Waiting instead of being skipped.
+
+New Quick action "🔎 Scan unanswered chats" (with its ⚙ panel): opens WhatsApp's chats list through accessibility, scrolls it, and adds every chat in the time window whose last message is from the customer (unread badge, or no delivery tick) to Waiting with the reason "found by scan". Unclear rows are opened to confirm. Then it shows "Scan: 3 unanswered found, queued" as a toast and status line. In quiet hours the chats are held and never sent; otherwise SINNO's normal rules decide, and Reply now always works. Group chats are skipped unless "Reply in group chats" is on. The ⚙ panel sets how far back to scan (6 h to 7 days, 24 h by default), whether chats where only an auto-greeting followed count as unanswered (on), and whether unclear rows are opened to confirm (on). A Stop scan button appears while it runs. Limits: up to 25 chats are opened per scan; it needs accessibility on and the screen on; WhatsApp's own screen layout decides what can be read, so please try it and tell us if rows are missed.
+
+Quiet hours are now obvious on the main screen: "Quiet hours 10 PM–7 AM – replies held" (red while active) with a Turn off / Turn on link. Your stored start and end hours are not changed.
+
+Also: the private README title now shows the current version. Tests: tools/test_auto_greeting.py, tools/test_chat_scan.py. Package id and signing key unchanged, so this installs over A043. The release file is SINNOGRAM_A044.apk (exactly one APK).
+
 A043 – A ⚙ settings gear beside each Quick actions button and each tab heading.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

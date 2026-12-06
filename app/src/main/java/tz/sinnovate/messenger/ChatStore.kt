@@ -37,6 +37,8 @@ class ChatStore(ctx: Context) {
         val isNew: Boolean get() = !answeredEver
     }
 
+    companion object { const val SCAN_TAG = "found by scan" }
+
     private fun key(chatKey: String) = "h_" + chatKey.hashCode()
 
     // [P001] Recent messages of one chat, oldest first
@@ -144,8 +146,26 @@ class ChatStore(ctx: Context) {
         val all = loadAll()
         val o = all.optJSONObject(chatKey) ?: return
         if ((o.optJSONArray("pending")?.length() ?: 0) == 0) return
-        o.put("reason", reason)
+        // A044: a chat found by the scan keeps saying so, with the newest reason after it
+        val old = o.optString("reason")
+        o.put("reason", if (old.startsWith(SCAN_TAG) && !reason.startsWith(SCAN_TAG)) "$SCAN_TAG · $reason" else reason)
         saveAll(all)
+    }
+
+    // A044: the scan found a customer message nobody answered: put it on Waiting, reason "found by scan"
+    @Synchronized
+    fun noteScanFound(chatKey: String, name: String, pkg: String, text: String, greetingOnly: Boolean) {
+        val all = loadAll()
+        val o = record(all, chatKey, name, pkg, false)
+        val p = o.getJSONArray("pending")
+        val last = if (p.length() > 0) p.getJSONObject(p.length() - 1).optString("text") else null
+        if (last != text) p.put(JSONObject().put("text", text).put("time", System.currentTimeMillis()))
+        while (p.length() > 30) p.remove(0)
+        o.put("lastInAt", System.currentTimeMillis()).put("answeredAt", 0L)
+            .put("reason", SCAN_TAG + (if (greetingOnly) " (only an auto-greeting followed)" else ""))
+        saveAll(all)
+        val h = history(chatKey)
+        if (h.isEmpty() || h.last().role != "user") add(chatKey, "user", text, 30)
     }
 
     // [P007] You or the app replied (or you marked it handled): the chat is no longer waiting

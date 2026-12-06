@@ -231,6 +231,8 @@ class FloatingBubble(
     private var sleepGearOpen = false
     private var sleepNowOpen = false
     private var groupGearOpen = false
+    private var scanRun: ChatScan? = null
+    private var scanProgress: String? = null
     private var groupCheck: GroupCheck? = null
     private var groupProgress: String? = null
     private var groupReport: String? = null
@@ -1434,6 +1436,7 @@ class FloatingBubble(
                 "Send mode: Manual  -  SINNO writes the reply; you tap Send",
                 size() - 2f, MUTED, false))
         }
+        addQuietBanner(head)
         // A018: the ONE place that says whether SINNO is sleeping (it used to repeat in three places)
         val sleepingNow = SleepSchedule.skipNote(prefs) != null
         val sleepLine = text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
@@ -1457,6 +1460,12 @@ class FloatingBubble(
             InfoMode.mark(gl, "group_check_status")
             gl.setOnClickListener { openGear("group") }
             head.addView(gl)
+        }
+        prefs.lastScanLine.takeIf { it.isNotBlank() }?.let { line ->
+            val sl = text(line + " · " + SleepSchedule.dateTime(prefs.lastScanAt, prefs), size() - 2f,
+                if (line.contains("failed") || line.contains("couldn't")) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
+            InfoMode.mark(sl, "scan_chats")
+            head.addView(sl)
         }
         addPostCheckViews(head)
         b.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1557,6 +1566,15 @@ class FloatingBubble(
             InfoMode.mark(offBtn, "officer_send")
             b.addView(gearRow(offBtn, "officer", "Officer list settings"))
             addGearPanel(b, "officer")
+        }
+        if (prefs.quickAction("scan")) {
+            val scanning = ChatScan.busy
+            val scanBtn = pill(if (scanning) "🔎  Scanning chats…" else "🔎  Scan unanswered chats", false) { startScan() }
+            InfoMode.mark(scanBtn, "scan_chats")
+            b.addView(gearRow(scanBtn, "scan", "Scan unanswered chats settings"))
+            addGearPanel(b, "scan")
+            scanProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
+            if (scanning) b.addView(pill("■  Stop scan", false) { scanRun?.requestStop(); scanProgress = "Stopping…"; renderBody() })
         }
         // Check WhatsApp group
         val groupBtn = pill(if (groupCheck?.running == true) "👥  Checking group…" else "👥  Check WhatsApp group", false) {
@@ -2253,6 +2271,7 @@ class FloatingBubble(
             body.addView(text("Show these quick actions:", size() - 1f, MUTED, false))
             listOf("reply" to "SINNO, reply to this chat", "course" to "Send course link",
                 "pause" to "Pause AI for this chat", "officer" to "Send to Officer list",
+                "scan" to "Scan unanswered chats",
                 "toggle" to "Auto-reply ON/OFF").forEach { (id, label) ->
                 body.addView(CheckBox(ctx).apply {
                     text = label
@@ -2946,6 +2965,52 @@ class FloatingBubble(
             renderBody()
         })
         return box
+    }
+
+    // A044: "Scan unanswered chats" – opens WhatsApp's chats list and queues what nobody answered
+    private fun startScan() {
+        if (ChatScan.busy) return
+        if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
+        scanProgress = "Starting…"
+        val run = ChatScan(host, prefs, store,
+            onProgress = { scanProgress = it; renderBody() },
+            onDone = { line -> scanProgress = null; scanRun = null; quickStatus = line; toast(line); setPanelFocusable(false); renderBody() }
+        )
+        scanRun = run
+        renderBody()
+        run.start()
+    }
+
+    // A044: quiet hours are shown on the main screen: when replies are held, with a toggle link.
+    // The stored start/end hours are never changed here.
+    private fun quietWindow(): String =
+        listOf(prefs.quietStart, prefs.quietEnd).joinToString("–") { SleepSchedule.display(it * 60, prefs).replace(":00 ", " ") }
+
+    private fun addQuietBanner(head: LinearLayout) {
+        val on = prefs.quietOn
+        val holding = SleepSchedule.inQuietHours(prefs)
+        val label = when {
+            holding -> "🌙  Quiet hours ${quietWindow()} – replies held"
+            on -> "🌙  Quiet hours ${quietWindow()} are on – replies are held then"
+            else -> "Quiet hours are off – replies are sent any time"
+        }
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
+        val msg = text(label, size() - 1f, if (holding) RED else MUTED, holding)
+        InfoMode.mark(msg, "quiet_banner")
+        row.addView(msg, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val link = text(if (on) "Turn off" else "Turn on", size() - 1f, GREEN_DARK, true).apply {
+            minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, 0, 0)
+            contentDescription = if (on) "Turn quiet hours off" else "Turn quiet hours on"
+            setOnClickListener {
+                prefs.quietOn = !prefs.quietOn
+                toast(if (prefs.quietOn) "Quiet hours on" else "Quiet hours off")
+                svc?.catchUpWaiting("quiet hours toggled")
+                renderBody()
+            }
+        }
+        InfoMode.mark(link, "quiet_banner")
+        row.addView(link)
+        head.addView(row)
     }
 
     private fun startGroupCheck() {

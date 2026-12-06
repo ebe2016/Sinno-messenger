@@ -508,6 +508,22 @@ class Prefs(ctx: Context) {
         get() = bool("quote_not_latest", true)
         set(v) = put("quote_not_latest", v)
 
+    // A044: "Scan unanswered chats" settings and what the last scan found
+    var scanHours: Int
+        get() = int("scan_hours", 24)
+        set(v) = put("scan_hours", v.coerceIn(1, 24 * 14))
+    var scanIncludeGreeting: Boolean
+        get() = bool("scan_include_greeting", true)
+        set(v) = put("scan_include_greeting", v)
+    var scanConfirmOpen: Boolean
+        get() = bool("scan_confirm_open", true)
+        set(v) = put("scan_confirm_open", v)
+    var lastScanLine: String
+        get() = str("last_scan_line", "")
+        set(v) { put("last_scan_line", v); put("last_scan_at", System.currentTimeMillis()) }
+    val lastScanAt: Long
+        get() = spFor("last_scan_at").getLong("last_scan_at", 0L)
+
     // A041: what the after-reply group check last did ("Group check: Asha – invited"), and when
     var lastGroupCheckLine: String
         get() = str("last_group_check_line", "")

@@ -35,7 +35,8 @@ object ManualReplyWatch {
                     val neu = outs.lastOrNull { it.isNotEmpty() && it !in already }
                     val entry = a11y.entryText()?.trim() ?: ""
                     val svc = WaListenerService.instance
-                    if (neu != null && entry != neu && svc?.justSent(chatKey, name) != true) {
+                    if (neu != null && entry != neu && svc?.justSent(chatKey, name) != true &&
+                        !AutoGreeting.matchesKnown(neu, AutoGreeting.learned(app))) {
                         val prefs = Prefs(app)
                         val store = ChatStore(app)
                         store.add(chatKey, "assistant", neu, prefs.historySize)
