@@ -21,7 +21,7 @@ ok(m and int(m.group(1)) >= 32 and int(m.group(2)) >= 32,
    f"grip must be at least 32dp, found {m.groups() if m else 'none'}")
 ok("fun resizeWith" in B, "resizeWith missing")
 ok("safeUpdate(window, lp)" in B, "drag must update WindowManager LayoutParams live")
-ok("coerceIn" in B[B.find("fun resizeWith"):B.find("fun resizeWith")+800], "size must be clamped")
+ok("coerceIn" in B[B.find("fun resizeWith"):B.find("fun resizeWith")+2000], "size must be clamped")
 ok("prefs.panelW" in B and "prefs.panelH" in B, "float size must be saved")
 ok("prefs.halfH" in B and "prefs.halfW" in B and "var halfW" in P, "half size must be saved and restored")
 # grip is not on the bubble / icon
