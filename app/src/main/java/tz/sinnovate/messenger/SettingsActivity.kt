@@ -407,7 +407,10 @@ class SettingsActivity : Activity() {
         val fl = UiKit.card(this, "Floating icon over WhatsApp", "◉")
         fl.tag = "floating"
         InfoMode.mark(fl, "floating")
-        val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) { on -> prefs.bubbleOn = on }
+        val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) { on ->
+            FloatingBubble.setUserVisible(this, on)
+            if (on && !FloatingBubble.canOverlay(this)) FloatingBubble.requestOverlayPermission(this)
+        }
         fl.addView(bubbleOn)
         fl.addView(UiKit.label(this, "Floating icon: Show on all apps / WhatsApp only", 0.85f, false, UiKit.MUTED))
         val modeAll = UiKit.button(this, "Show on all apps" + if (prefs.bubbleMode != "whatsapp") "  ●" else "",
@@ -672,7 +675,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun extraKeywords(tag: Any?): String = when (tag?.toString()) {
-        "display" -> "text size font display zoom save size window layout half full floating card"
+        "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
         "updates" -> "update version automatic manual check for update"
         "send" -> "send mode automatic manual draft auto-reply auto reply after replying"
         "profile" -> "profile pin lock backup restore export signature photo security"
@@ -698,6 +701,18 @@ class SettingsActivity : Activity() {
         val card = UiKit.card(this, "Text size & display", "Aa")
         card.tag = "display"
         InfoMode.mark(card, "text_size")
+        val showSw = UiKit.switch(this, "Show floating icon", prefs.bubbleOn) { on ->
+            FloatingBubble.setUserVisible(this, on)
+            if (on && !FloatingBubble.canOverlay(this)) {
+                Toast.makeText(this, "Allow Display over other apps to show the icon", Toast.LENGTH_LONG).show()
+                FloatingBubble.requestOverlayPermission(this)
+            }
+        }
+        InfoMode.mark(showSw, "floater_toggle")
+        card.addView(showSw)
+        card.addView(UiKit.label(this,
+            "When this is off, the floating icon is hidden (the same as dragging it onto the close target at the bottom of the screen). Auto-replies keep running. Turn it on, or open SINNO and tap Open floating icon, to show it again.",
+            0.85f, false, UiKit.MUTED))
         card.addView(UiKit.label(this,
             "Makes the text on SINNO screens larger or smaller. Tap Save to keep the size (and, if you ticked Save size, to remember it after a restart).",
             0.85f, false, UiKit.MUTED))

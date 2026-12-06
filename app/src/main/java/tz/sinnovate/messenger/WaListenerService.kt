@@ -517,12 +517,21 @@ class WaListenerService : NotificationListenerService() {
         }
     }
 
-    // A019: launcher, notification tap, or a wake must always bring the floating icon back
+    // A019: launcher, notification tap, or a wake bring the icon back, unless the user
+    // closed it by dragging to the close target (A021, prefs.bubbleOn = false).
     fun ensureBubble() {
         main.post {
+            if (!prefs.bubbleOn) {
+                bubble?.dismiss()
+                return@post
+            }
             if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
             bubble?.restoreNow()
         }
+    }
+
+    fun dismissFloater() {
+        main.post { bubble?.dismiss() }
     }
 
     fun pkgOf(chatKey: String): String = chatPkg[chatKey] ?: WAB

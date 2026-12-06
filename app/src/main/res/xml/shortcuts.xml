@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_floater"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_floater"
+        android:shortcutLongLabel="@string/shortcut_open_floater_long">
+        <intent
+            android:action="tz.sinnovate.messenger.OPEN_FLOATER"
+            android:targetPackage="tz.sinnovate.messenger"
+            android:targetClass="tz.sinnovate.messenger.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -31,6 +31,8 @@
  *               usage-stats / SystemUI transients that used to hide it for good.
  *               A020: the title-bar gear opens the complete Settings screen in one tap;
  *               window layout (Half/Full/card) lives in Text size & display; the ⋮ button is gone.
+ *               A021: drag the icon onto a close target at the bottom to hide it; it stays
+ *               hidden until the user opens it again from the app (bubbleOn = false).
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -63,6 +65,8 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.ViewConfiguration
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -79,12 +83,30 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.hypot
 
 class FloatingBubble(private val svc: WaListenerService) {
 
     companion object {
         // [P001] Permission checks used by Settings and by the icon itself
         fun canOverlay(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
+
+        const val ACTION_OPEN_FLOATER = "tz.sinnovate.messenger.OPEN_FLOATER"
+
+        // A021: turn the floater on or off (same flag as drag-to-close and the Settings switch)
+        fun setUserVisible(ctx: Context, on: Boolean) {
+            Prefs(ctx).bubbleOn = on
+            val svc = WaListenerService.instance
+            if (on) svc?.ensureBubble() else svc?.dismissFloater()
+        }
+
+        fun requestOverlayPermission(ctx: Context) {
+            try {
+                ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) { }
+        }
 
         // A018: while Android's installer is on screen (set by Updater) SINNO keeps its icon away
         @Volatile
@@ -120,6 +142,11 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var fgPkgAt = 0L
     private var hiddenSince = 0L
     private var screenReceiver: BroadcastReceiver? = null
+    private var closeTarget: View? = null
+    private var closeTargetLp: WindowManager.LayoutParams? = null
+    private var closeCircle: GradientDrawable? = null
+    private var closeArmed = false
+    private var closeVibrated = false
     private var bubbleView: View? = null
     private var badge: TextView? = null
     private var bubbleCircle: ImageView? = null
@@ -452,12 +479,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             x = if (prefs.bubbleX < 0) screenW - dp(58) else prefs.bubbleX
             y = prefs.bubbleY
         }
-        dragOrTap(box, lp, onTap = { openPanel() }, onDrop = {
-            // Snap to the nearest side and remember the place
-            lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
-            safeUpdate(box, lp)
-            prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
-        })
+        dragBubble(box, lp, screenW)
         try {
             wm.addView(box, lp)
             bubbleView = box
@@ -496,6 +518,124 @@ class FloatingBubble(private val svc: WaListenerService) {
         }
     }
 
+
+    // A021: Messenger-style drag-to-close for the floating icon only (not the panel)
+    private fun dragBubble(handle: View, lp: WindowManager.LayoutParams, screenW: Int) {
+        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
+        val slop = maxOf(ViewConfiguration.get(ctx).scaledTouchSlop, dp(6))
+        handle.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y
+                    moved = false; closeArmed = false; closeVibrated = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - sx; val dy = ev.rawY - sy
+                    if (abs(dx) > slop || abs(dy) > slop) {
+                        if (!moved) { moved = true; showCloseTarget() }
+                    }
+                    if (moved) {
+                        lp.x = ox + dx.toInt()
+                        lp.y = (oy + dy.toInt()).coerceAtLeast(0)
+                        val over = magnetizeIfNearClose(lp, handle)
+                        safeUpdate(handle, lp)
+                        if (over && !closeVibrated) {
+                            closeVibrated = true
+                            handle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val dropOnClose = moved && closeArmed
+                    hideCloseTarget()
+                    if (dropOnClose) closeByUser()
+                    else if (moved) {
+                        lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
+                        lp.y = lp.y.coerceAtLeast(0)
+                        safeUpdate(handle, lp)
+                        prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        openPanel()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun showCloseTarget() {
+        if (closeTarget != null) return
+        val dm = svc.resources.displayMetrics
+        val size = dp(64)
+        val circle = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xE6C62828.toInt())
+            setStroke(dp(3), Color.WHITE)
+        }
+        closeCircle = circle
+        val box = FrameLayout(ctx)
+        val icon = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(Color.WHITE)
+            contentDescription = "Close floating icon"
+        }
+        box.background = circle
+        box.addView(icon, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+        val lp = overlayParams(size, size).apply {
+            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            x = (dm.widthPixels - size) / 2
+            y = dm.heightPixels - size - dp(72)
+        }
+        try {
+            wm.addView(box, lp)
+            closeTarget = box
+            closeTargetLp = lp
+        } catch (_: Exception) {
+            closeTarget = null; closeTargetLp = null; closeCircle = null
+        }
+    }
+
+    // True when the bubble is over the close target (within ~80 dp); then snap to it and enlarge it
+    private fun magnetizeIfNearClose(bubbleLp: WindowManager.LayoutParams, bubble: View): Boolean {
+        val target = closeTarget ?: return false
+        val tLp = closeTargetLp ?: return false
+        val dm = svc.resources.displayMetrics
+        val bw = bubble.width.takeIf { it > 0 } ?: dp(56)
+        val bh = bubble.height.takeIf { it > 0 } ?: dp(56)
+        val bx = bubbleLp.x + bw / 2f
+        val by = bubbleLp.y + bh / 2f
+        val rest = dp(64)
+        val tx = tLp.x + tLp.width / 2f
+        val ty = tLp.y + tLp.height / 2f
+        val near = hypot((bx - tx).toDouble(), (by - ty).toDouble()) <= dp(80)
+        if (near) {
+            bubbleLp.x = (tx - bw / 2f).toInt()
+            bubbleLp.y = (ty - bh / 2f).toInt().coerceAtLeast(0)
+        }
+        if (near != closeArmed) {
+            closeArmed = near
+            val size = if (near) dp(88) else rest
+            tLp.width = size
+            tLp.height = size
+            tLp.x = (dm.widthPixels - size) / 2
+            tLp.y = dm.heightPixels - size - dp(72)
+            closeCircle?.setColor(if (near) 0xFFB71C1C.toInt() else 0xE6C62828.toInt())
+            try { wm.updateViewLayout(target, tLp) } catch (_: Exception) { }
+        }
+        return near
+    }
+
+    private fun hideCloseTarget() {
+        closeTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        closeTarget = null; closeTargetLp = null; closeCircle = null
+        closeArmed = false; closeVibrated = false
+    }
+
     // [P005] The panel
     private fun openPanel() {
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
@@ -517,11 +657,22 @@ class FloatingBubble(private val svc: WaListenerService) {
     }
 
     private fun hideAll() {
+        hideCloseTarget()
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         bubbleView = null; panelView = null; panelParams = null; body = null; badge = null
         bubbleCircle = null; bubbleMoon = null
         dropShell()
+    }
+
+    fun dismiss() { hideAll() }
+
+    // A021: the user dragged the icon onto the close target — stay hidden until they open it again
+    fun closeByUser() {
+        prefs.bubbleOn = false
+        hideCloseTarget()
+        hideAll()
+        toast("Floating icon closed. Open SINNO to show it again.")
     }
 
     // [P008] Panel layout: "float" (movable card), "half" (bottom half, squeezable) or "full"

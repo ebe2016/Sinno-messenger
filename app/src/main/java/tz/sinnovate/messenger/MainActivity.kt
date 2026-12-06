@@ -7,6 +7,8 @@
  *               the rules, and the activity log. The gear icon opens Settings.
  *               ver003: "Customers waiting" card with the Unanswered list and chat import.
  *               ver004: "Officer to respond" button; tap a log line to open that chat in WhatsApp.
+ *               A021: if the user closed the floating icon, a card at the top offers to open it
+ *               again; the launcher long-press shortcut does the same.
  * Created: 2026-12-05 (ver003 changes 2026-12-05)
  */
 package tz.sinnovate.messenger
@@ -38,8 +40,15 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         store = ChatStore(this)
+        if (isOpenFloater(intent)) openFloater(rebuild = false)
         // A018: on app start, quietly look for a newer version (Automatic mode only)
         UpdateCheck.auto(this) { runOnUiThread { if (!isFinishing) build() } }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isOpenFloater(intent)) openFloater(rebuild = true)
     }
 
     // Rebuild every time the screen shows, so settings changes appear at once
@@ -49,10 +58,40 @@ class MainActivity : Activity() {
         WaListenerService.instance?.ensureBubble()
     }
 
+    private fun isOpenFloater(i: Intent?): Boolean =
+        i?.action == FloatingBubble.ACTION_OPEN_FLOATER
+
+    fun openFloater(rebuild: Boolean = true) {
+        prefs.bubbleOn = true
+        if (!FloatingBubble.canOverlay(this)) {
+            Toast.makeText(this, "Allow Display over other apps, then tap Open floating icon again",
+                Toast.LENGTH_LONG).show()
+            FloatingBubble.requestOverlayPermission(this)
+        }
+        val svc = WaListenerService.instance
+        if (svc != null) svc.ensureBubble()
+        else Toast.makeText(this,
+            "Grant notification access so SINNO can show the floating icon", Toast.LENGTH_LONG).show()
+        if (rebuild && !isFinishing) build()
+    }
+
     // [P001] Build the whole screen
     private fun build() {
         val c = UiKit.screen(this, "SINNO MESSENGER",
             onGear = { startActivity(Intent(this, SettingsActivity::class.java)) }, onBack = null)
+
+        // A021: if the user closed the floater, offer to open it again (clears the flag)
+        if (!prefs.bubbleOn) {
+            val open = UiKit.card(this, "Floating icon", "◉")
+            InfoMode.mark(open, "floater_open")
+            open.addView(UiKit.label(this,
+                "The floating icon is closed. Open it to put the SINNO icon back over your apps. Auto-replies keep running while it is closed.",
+                0.9f, false, UiKit.MUTED))
+            val btn = UiKit.button(this, "Open floating icon") { openFloater() }
+            InfoMode.mark(btn, "floater_open")
+            open.addView(btn)
+            c.addView(open)
+        }
 
         // A018: non-blocking prompt when the automatic check found a newer version
         UpdateCheck.pending(this)?.let { tag ->

@@ -103,6 +103,10 @@ object HelpTexts {
         "resize" to "Drag this corner to make the floating panel larger or smaller.",
         "section_save" to "This Save button is grey and cannot be tapped until you change a value in this section. After a successful save it goes grey again. It stores only this section. Switches still apply as soon as you flip them.",
         "window_layout" to "Choose how the floating panel is shown: a movable floating card, half the screen (pinned at the bottom), or full screen. Tap Save in this section to apply it. The ⋮ button on the panel no longer changes this.",
+        "floater_close" to "Drag the floating icon (past a short slide) and a round close target appears at the bottom of the screen. Move the icon onto it — it snaps closer, the target grows, and the phone buzzes briefly — then let go to hide the icon and the panel. Auto-replies keep running. Open SINNO and tap Open floating icon to bring it back. Releasing anywhere else just drops the icon and hides the target.",
+        "floater_open" to "Shows the floating SINNO icon again after you closed it by dragging it to the close target, or by turning off Show floating icon. If Display over other apps is not allowed, you will be asked to allow it first.",
+        "floater_toggle" to "Shows or hides the floating icon. This is the same as dragging the icon onto the close target (off) or tapping Open floating icon (on). Auto-replies keep running when it is hidden. You can also long-press the SINNO MESSENGER launcher icon and choose Open floating icon.",
+        "floater_shortcut" to "Long-press the SINNO MESSENGER app icon on the home screen and choose Open floating icon to show the floater again, without hunting for the button on the home screen.",
     )
 
     operator fun get(key: String): String? = all[key]

@@ -270,7 +270,9 @@ class Prefs(ctx: Context) {
         get() = str("course_notes", "")
         set(v) = put("course_notes", v)
 
-    // ver004: floating SINNO-MSG icon over WhatsApp
+    // ver004: floating SINNO-MSG icon. A021: also the "closed by user" flag — drag-to-close
+    // sets this false, and A019 restore / screen-on / service restart must not show the
+    // icon again until the user taps Open floating icon (or turns this switch back on).
     var bubbleOn: Boolean
         get() = bool("bubble_on", true)
         set(v) = put("bubble_on", v)
