@@ -80,6 +80,10 @@
             android:name=".LockActionReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".CatchUpReceiver"
+            android:exported="false" />
+
         <!-- ver005: reads/replies to the WhatsApp chat open on screen (floating icon quick actions) -->
         <service
             android:name=".WaAccessibilityService"

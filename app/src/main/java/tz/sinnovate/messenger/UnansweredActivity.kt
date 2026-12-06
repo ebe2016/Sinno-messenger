@@ -35,8 +35,14 @@ class UnansweredActivity : Activity() {
         if (!InfoMode.consumeBack()) super.onBackPressed()
     }
 
+    override fun onDestroy() {
+        TextScale.removeListener(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TextScale.bind(this) { if (!isFinishing) build() }
         store = ChatStore(this)
         prefs = Prefs(this)
         officerTab = intent?.getBooleanExtra("officer", false) ?: false
@@ -86,6 +92,17 @@ class UnansweredActivity : Activity() {
             if (red.isEmpty() && greenN == 0) "Nobody is waiting."
             else "${red.size} not answered · ${all.count { it.isNew && store.isUnanswered(it.key) }} new · ${greenN} already answered still listed",
             1f, true))
+        top.addView(UiKit.label(this, AutoReplyLog.statusLine(this, prefs, store), 0.9f, false, UiKit.MUTED))
+        top.addView(UiKit.button(this, "Answer all waiting") {
+            val n = WaListenerService.instance?.answerAllWaiting { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            } ?: 0
+            if (WaListenerService.instance == null)
+                Toast.makeText(this, "Grant notification access first", Toast.LENGTH_LONG).show()
+            else if (n == 0) Toast.makeText(this, "No live WhatsApp notification to reply through", Toast.LENGTH_LONG).show()
+            else Toast.makeText(this, "Answering $n chat(s) now", Toast.LENGTH_SHORT).show()
+            build()
+        })
         top.addView(UiKit.switch(this, "New customers only", newOnly) { newOnly = it; build() })
         top.addView(UiKit.withGear(this, UiKit.button(this, "Import a WhatsApp chat", primary = false) {
             startActivity(Intent(this, ImportActivity::class.java))
@@ -122,9 +139,11 @@ class UnansweredActivity : Activity() {
         if (store.isJoined(prefs.groupCheckName, ch.number, ch.name)) {
             card.addView(UiKit.label(this, "✓ Joined " + prefs.groupCheckName, 0.9f, true, UiKit.GREEN))
         }
+        val reason = ch.reason.ifBlank { if (unanswered) "not answered" else "replied" }
+        card.addView(UiKit.label(this, "Reason: $reason", 0.95f, true,
+            if (unanswered) UiKit.RED else UiKit.GREEN))
         card.addView(UiKit.label(this,
-            "Waiting ${ago(ch.lastInAt)} · ${ch.reason.ifBlank { "not answered" }}" +
-                (ch.number?.let { "\n+$it" } ?: ""),
+            "Waiting ${ago(ch.lastInAt)}" + (ch.number?.let { "\n+$it" } ?: ""),
             0.85f, false, if (ch.isNew) UiKit.RED else UiKit.MUTED))
         ch.pending.takeLast(4).forEach {
             card.addView(UiKit.label(this, "• " + it.text.take(300) + if (it.img != null) "  (photo ready)" else "", 0.92f).apply {

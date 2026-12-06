@@ -167,7 +167,6 @@ class FloatingBubble(
     private var sendModeOpen = false
     private var quickBusy = false
     private var quickStatus: String? = null
-    private var sessionSize: Float? = null
     private var draftText: String? = null
     private var draftBusy = false
     private var updateBusy = false
@@ -224,6 +223,7 @@ class FloatingBubble(
     // A022: the same panel, shown full-screen as the launcher app
     fun attachTo(act: Activity) {
         embedAct = act
+        TextScale.addListener(this) { main.post { rebuildFromScale() } }
         buildPanel()
     }
 
@@ -231,7 +231,7 @@ class FloatingBubble(
         if (!embedded) return
         try { refreshUpdateBanner(); renderBody(); refreshBadge() } catch (_: Exception) { }
     }
-    private fun size(): Float = sessionSize ?: prefs.panelTextSize
+    private fun size(): Float = TextScale.size(ctx)
 
     // [P002] Start / stop the visibility check
     fun start() {
@@ -249,6 +249,7 @@ class FloatingBubble(
         }
         UpdateCheck.auto(host) { main.post { refreshUpdateBanner() } }
         registerScreen()
+        TextScale.addListener(this) { main.post { rebuildFromScale() } }
         main.post(tick)
     }
 
@@ -257,6 +258,7 @@ class FloatingBubble(
         main.removeCallbacks(tick)
         unregisterScreen()
         WaAccessibilityService.onWindowChange = null
+        TextScale.removeListener(this)
         hideAll()
     }
 
@@ -496,7 +498,7 @@ class FloatingBubble(
         bubbleMoon = moon
         val b = TextView(ctx).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, 11f))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             minWidth = dp(20)
@@ -555,18 +557,31 @@ class FloatingBubble(
     // A021: Messenger-style drag-to-close for the floating icon only (not the panel)
     private fun dragBubble(handle: View, lp: WindowManager.LayoutParams, screenW: Int) {
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
-        val slop = maxOf(ViewConfiguration.get(ctx).scaledTouchSlop, dp(6))
+        var downAt = 0L
+        val slop = BubbleTap.slopPx(ViewConfiguration.get(ctx).scaledTouchSlop, dp(6))
         handle.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y
                     moved = false; closeArmed = false; closeVibrated = false
+                    downAt = ev.eventTime
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - sx; val dy = ev.rawY - sy
+                    val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    val held = ev.eventTime - downAt
                     if (abs(dx) > slop || abs(dy) > slop) {
-                        if (!moved) { moved = true; showCloseTarget() }
+                        // Do not treat short jitter as a drag (and do not show the close target yet)
+                        if (!moved && !BubbleTap.isTap(true, held, dist, slop)) {
+                            moved = true
+                            showCloseTarget()
+                        } else if (moved) {
+                            // already dragging
+                        } else if (held >= BubbleTap.TAP_MAX_MS) {
+                            moved = true
+                            showCloseTarget()
+                        }
                     }
                     if (moved) {
                         lp.x = ox + dx.toInt()
@@ -581,22 +596,32 @@ class FloatingBubble(
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dropOnClose = moved && closeArmed
+                    val dx = ev.rawX - sx; val dy = ev.rawY - sy
+                    val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    val held = ev.eventTime - downAt
+                    val tap = ev.actionMasked == MotionEvent.ACTION_UP &&
+                        BubbleTap.isTap(moved, held, dist, slop)
+                    val dropOnClose = moved && closeArmed && !tap
                     hideCloseTarget()
                     if (dropOnClose) closeByUser()
-                    else if (moved) {
+                    else if (tap) {
+                        // A023: a short tap opens the same full-screen activity as the launcher icon
+                        openHomeScreen()
+                    } else if (moved) {
                         lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
                         lp.y = lp.y.coerceAtLeast(0)
                         safeUpdate(handle, lp)
                         prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
-                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                        openPanel()
                     }
                     true
                 }
                 else -> false
             }
         }
+    }
+
+    private fun openHomeScreen() {
+        try { MainActivity.openHome(host) } catch (_: Exception) { toast("Could not open SINNOGRAM") }
     }
 
     private fun showCloseTarget() {
@@ -677,6 +702,7 @@ class FloatingBubble(
     }
 
     private fun minimize() {
+        // Fold the overlay panel into the icon (or send the app back). Does not touch auto-reply.
         if (embedded) {
             embedAct?.moveTaskToBack(true)
             return
@@ -704,7 +730,8 @@ class FloatingBubble(
 
     fun dismiss() { hideAll() }
 
-    // A021: the user dragged the icon onto the close target — stay hidden until they open it again
+    // A021/A023: hide the overlay only. Never stop the listener, cancel reply timers,
+    // clear waiting chats, or reset sleep/quiet/delay state — those live on WaListenerService.
     fun closeByUser() {
         prefs.bubbleOn = false
         hideCloseTarget()
@@ -930,10 +957,27 @@ class FloatingBubble(
     }
 
     private fun changeSize(d: Float) {
-        val v = (size() + d).coerceIn(11f, 22f)
-        sessionSize = v
-        if (prefs.savePanelSize) prefs.panelTextSize = v
-        rebuildPanel()
+        val v = TextScale.clamp(size() + d)
+        if (prefs.saveTextSize || prefs.savePanelSize) TextScale.commit(ctx, v, persist = true)
+        else TextScale.preview(ctx, v)
+    }
+
+    fun rebuildFromScale() {
+        if (embedded) {
+            try { refreshUpdateBanner(); renderBody(); refreshBadge() } catch (_: Exception) {
+                rebuildPanel()
+            }
+            // Full rebuild so paddings and the header follow the new size
+            rebuildPanel()
+        } else if (panelView != null) {
+            rebuildPanel()
+        } else if (bubbleView != null) {
+            refreshBadge()
+        }
+    }
+
+    fun applyWindowMode() {
+        if (panelView != null || embedded) rebuildPanel()
     }
 
     // [P010] Main area: gear view, or the tabs Quick actions · Officer · Waiting
@@ -1026,6 +1070,13 @@ class FloatingBubble(
         InfoMode.mark(sleepLine, "sleep_card_gear")
         sleepLine.setOnClickListener { openGear("sleep") }
         head.addView(sleepLine)
+        val st = AutoReplyLog.statusLine(ctx, prefs, store)
+        val stLine = text(st, size() - 1f,
+            if (st.contains("Error:")) RED else if (st.contains("Paused") || st.contains("Off")) MUTED else GREEN_DARK,
+            false).apply { setPadding(0, dp(6), 0, 0) }
+        InfoMode.mark(stLine, "auto_reply_status")
+        stLine.setOnClickListener { openGear("send") }
+        head.addView(stLine)
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         addPostCheckViews(head)
         b.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1128,7 +1179,7 @@ class FloatingBubble(
                 isChecked = prefs.enabled
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
                 typeface = Typeface.DEFAULT_BOLD
-                setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
+                setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF"); svc?.onAutoReplyToggled() }
             }
             InfoMode.mark(sw, "auto_reply")
             box.addView(sw)
@@ -1585,7 +1636,7 @@ class FloatingBubble(
                 isChecked = prefs.enabled
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
                 typeface = Typeface.DEFAULT_BOLD
-                setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
+                setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF"); svc?.onAutoReplyToggled() }
             })
             if (prefs.coexistActive) body.addView(text("Backup mode: Cloud API bot is active", size() - 2f, RED, false))
             val chips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
@@ -1683,9 +1734,9 @@ class FloatingBubble(
             body.addView(listOptionsCard())
         }
 
-        add("display", "Aa", "Text size & display", "text_size",
-            "text size font display zoom save size floating icon overlay bubble lock screen") { body ->
-            body.addView(text("Makes the text in this panel larger or smaller. Tick Save size to keep it after a restart.",
+        add("text", "Aa", "Text size", "text_size",
+            "text size font zoom save size small medium large extra large presets preview") { body ->
+            body.addView(text("Makes the text on every SINNOGRAM screen and on this panel larger or smaller. The number is the size in sp, scaled from the default of 16.",
                 size() - 2f, MUTED, false))
             val sizeRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1693,7 +1744,7 @@ class FloatingBubble(
             }
             val sizeLabel = text("Text size", size() - 1f, MUTED, false)
             InfoMode.mark(sizeLabel, "text_size")
-            sizeRow.addView(sizeLabel)
+            sizeRow.addView(sizeLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val smaller = iconBtn("▼", "Smaller", GREEN_DARK) { changeSize(-1f) }
             val bigger = iconBtn("▲", "Bigger", GREEN_DARK) { changeSize(1f) }
             InfoMode.mark(smaller, "text_size"); InfoMode.mark(bigger, "text_size")
@@ -1701,20 +1752,54 @@ class FloatingBubble(
             sizeRow.addView(text(size().toInt().toString(), size(), INK, true))
             sizeRow.addView(bigger)
             body.addView(sizeRow)
+            val preRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            TextScale.PRESETS.forEach { pre ->
+                val on = kotlin.math.abs(size() - pre.size) < 0.4f
+                val b = pill(pre.label, on) { changeSize(pre.size - size()) }
+                InfoMode.mark(b, "text_size_presets")
+                preRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { setMargins(0, 0, dp(4), 0) })
+            }
+            body.addView(preRow)
+            body.addView(text("Preview at ${size().toInt()} sp (scale ${"%.2f".format(size() / TextScale.DEFAULT)}×).",
+                size() - 2f, MUTED, false))
             val saveSize = CheckBox(ctx).apply {
                 text = "Save size"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
-                isChecked = prefs.savePanelSize
-                setOnCheckedChangeListener { _, on -> prefs.savePanelSize = on; if (on) prefs.panelTextSize = size() }
+                isChecked = prefs.saveTextSize
+                setOnCheckedChangeListener { _, on ->
+                    prefs.saveTextSize = on
+                    prefs.savePanelSize = on
+                    if (on) TextScale.commit(ctx, size(), persist = true)
+                }
             }
             InfoMode.mark(saveSize, "save_size")
             body.addView(saveSize)
-            body.addView(pill("Reset size to 16", false) {
-                sessionSize = 16f
-                if (prefs.savePanelSize) prefs.panelTextSize = 16f
-                rebuildPanel()
-            }.also { InfoMode.mark(it, "text_size_gear") })
-            body.addView(text("Floating icon", size(), GREEN_DARK, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+            body.addView(pill("Reset to Medium (16)", false) {
+                if (prefs.saveTextSize) TextScale.commit(ctx, TextScale.DEFAULT, persist = true)
+                else TextScale.preview(ctx, TextScale.DEFAULT)
+            }.also { InfoMode.mark(it, "text_size") })
+        }
+
+        add("window", "▢", "Window size", "window_layout",
+            "window size layout half full floating card panel resize") { body ->
+            body.addView(text("How the floating panel over other apps is sized. The full-screen view inside the app is unchanged.",
+                size() - 2f, MUTED, false))
+            listOf(
+                "float" to "Floating card",
+                "half" to "Half screen",
+                "full" to "Full screen"
+            ).forEach { (id, label) ->
+                val on = prefs.panelMode == id
+                body.addView(pill((if (on) "●  " else "○  ") + label, on) {
+                    prefs.panelMode = id
+                    applyWindowMode()
+                })
+            }
+        }
+
+        add("floating", "◉", "Floating icon", "floater_toggle",
+            "floating icon overlay bubble lock screen accessibility display over other apps") { body ->
             body.addView(text("Show on all apps (default), or only while WhatsApp is open.", size() - 2f, MUTED, false))
             listOf("all" to "Show on all apps", "whatsapp" to "WhatsApp only").forEach { (id, label) ->
                 val on = prefs.bubbleMode == id
@@ -1827,7 +1912,7 @@ class FloatingBubble(
             })
             body.addView(pill("About", false) { openPage("about") })
             if (!embedded) body.addView(pill("Open SINNOGRAM", false) {
-                startAct(Intent(host, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                openHomeScreen()
             })
         }
 
@@ -2006,7 +2091,7 @@ class FloatingBubble(
             isChecked = prefs.enabled
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size())
             typeface = Typeface.DEFAULT_BOLD
-            setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF") }
+            setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF"); svc?.onAutoReplyToggled() }
         })
         if (prefs.coexistActive) ctl.addView(text("Backup mode: Cloud API bot is active", size() - 2f, RED, false))
         val chips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
@@ -2090,7 +2175,7 @@ class FloatingBubble(
         b.addView(rc)
 
         if (!embedded) b.addView(pill("Open SINNOGRAM", false) {
-            startAct(Intent(host, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            openHomeScreen()
         })
     }
 
@@ -2127,9 +2212,9 @@ class FloatingBubble(
         text = s
         contentDescription = desc
         setTextColor(color)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, 18f))
         gravity = Gravity.CENTER
-        minWidth = dp(40); minHeight = dp(36)
+        minWidth = TextScale.space(ctx, 40); minHeight = TextScale.space(ctx, 36)
         setOnClickListener { onClick() }
     }
 
@@ -2682,6 +2767,8 @@ class FloatingBubble(
             return@openSheet
         }
         box.addView(menuItem("🔎  Search settings", "settings_search") { openGear("search", focusSearch = true) })
+        box.addView(menuItem("Aa  Text size", "text_size") { openGear("text") })
+        box.addView(menuItem("▢  Window size", "window_layout") { openGear("window") })
         box.addView(menuItem("⚡  Quick actions", "drawer_quick") { goTab("quick") })
         box.addView(menuItem("🧑‍💼  Officer list", "drawer_officer") { goTab("officer") })
         box.addView(menuItem("⏳  Waiting", "drawer_waiting") { goTab("waiting") })

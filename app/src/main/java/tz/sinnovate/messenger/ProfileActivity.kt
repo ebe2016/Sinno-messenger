@@ -51,8 +51,14 @@ class ProfileActivity : Activity() {
         if (!InfoMode.consumeBack()) super.onBackPressed()
     }
 
+    override fun onDestroy() {
+        TextScale.removeListener(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TextScale.bind(this) { if (!isFinishing) try { build() } catch (_: Exception) { } }
         prefs = Prefs(this)
         pendingSection = intent?.getStringExtra(EXTRA_SECTION)
         build()

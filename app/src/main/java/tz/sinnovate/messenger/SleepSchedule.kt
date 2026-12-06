@@ -4,7 +4,7 @@
  * What it does: Uses the phone's local time and a start/end clock (default 00:30–05:00).
  *               During the window, automated replies, AI calls, typing delays and group-check
  *               runs stay off. Messages that arrive in the window are left as Waiting and are
- *               not replied to automatically when the window ends. A window that starts later
+ *               retried automatically when the window ends (A023). A window that starts later
  *               than it ends (e.g. 22:30–05:00) is treated as crossing midnight.
  *               ver017: clock times can be shown in 12-hour (with AM/PM) or 24-hour format.
  * Created: 2026-12-05 (ver010); default start 00:30 from ver011; Sleep now until… in ver013;
@@ -254,6 +254,27 @@ object SleepSchedule {
             }
         }
         return until.takeIf { it > now }
+    }
+
+    // When quiet hours end (start of the end hour), or null if not in quiet hours
+    fun quietEndAt(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? {
+        if (!inQuietHours(prefs)) return null
+        val c = Calendar.getInstance().also { it.timeInMillis = now }
+        c.set(Calendar.HOUR_OF_DAY, prefs.quietEnd)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        if (c.timeInMillis <= now) c.add(Calendar.DATE, 1)
+        return c.timeInMillis
+    }
+
+    // Soonest time auto-reply should run again after sleep, quiet hours or a pause-all
+    fun nextCatchUpAt(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? {
+        val opts = mutableListOf<Long>()
+        silentUntil(prefs, now)?.let { opts.add(it) }
+        quietEndAt(prefs, now)?.let { opts.add(it) }
+        if (prefs.pauseAllUntil > now) opts.add(prefs.pauseAllUntil)
+        return opts.filter { it > now }.minOrNull()
     }
 
     // "Sleeping until 5:00 AM" (or 05:00) while silenced, otherwise null

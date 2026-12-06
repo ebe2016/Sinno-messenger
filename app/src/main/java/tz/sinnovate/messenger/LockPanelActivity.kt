@@ -30,8 +30,14 @@ class LockPanelActivity : Activity() {
         if (!InfoMode.consumeBack()) super.onBackPressed()
     }
 
+    override fun onDestroy() {
+        TextScale.removeListener(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TextScale.bind(this) { if (!isFinishing) try { build() } catch (_: Exception) { } }
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -78,6 +84,7 @@ class LockPanelActivity : Activity() {
             prefs.enabled = on
             LockNotify.sync(this)
             toast(if (on) "Auto-reply ON" else "Auto-reply off")
+            WaListenerService.instance?.onAutoReplyToggled()
             build()
         })
         if (prefs.pauseAllUntil > System.currentTimeMillis()) {

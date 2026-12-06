@@ -128,9 +128,18 @@ object AppInfoCards {
         val wait = UiKit.card(act, "Customers waiting", "✉")
         wait.tag = "waiting"
         InfoMode.mark(wait, "customers_waiting")
+        wait.addView(UiKit.label(act, AutoReplyLog.statusLine(act, Prefs(act), store), 0.9f, false, UiKit.MUTED))
         wait.addView(UiKit.label(act,
             if (waitN == 0) "Nobody is waiting for a reply." else "$waitN chat(s) not answered · $newN new customer(s)",
             0.95f, waitN > 0, if (newN > 0) UiKit.RED else UiKit.INK))
+        wait.addView(UiKit.button(act, "Answer all waiting") {
+            val n = WaListenerService.instance?.answerAllWaiting { msg ->
+                Toast.makeText(act, msg, Toast.LENGTH_SHORT).show()
+            } ?: 0
+            if (WaListenerService.instance == null)
+                Toast.makeText(act, "Grant notification access first", Toast.LENGTH_LONG).show()
+            else if (n > 0) Toast.makeText(act, "Answering $n chat(s) now", Toast.LENGTH_SHORT).show()
+        })
         wait.addView(UiKit.button(act, "Unanswered ($waitN)") {
             act.startActivity(Intent(act, UnansweredActivity::class.java))
         })

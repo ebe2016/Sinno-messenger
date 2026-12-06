@@ -9,11 +9,27 @@
 package tz.sinnovate.messenger
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 
 class MainActivity : Activity() {
+
+    companion object {
+        // Shared by the launcher icon and a short tap on the floating icon (A023)
+        fun openHome(ctx: Context) {
+            val i = Intent(ctx, MainActivity::class.java)
+                .setAction(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            ctx.startActivity(i)
+        }
+    }
 
     private lateinit var prefs: Prefs
     private var home: FloatingBubble? = null
@@ -28,7 +44,13 @@ class MainActivity : Activity() {
         prefs = Prefs(this)
         if (isOpenFloater(intent)) openFloater(rebuild = false)
         attachHome()
+        TextScale.bind(this) { if (home == null) attachHome() else home?.rebuildFromScale() }
         UpdateCheck.auto(this) { runOnUiThread { if (!isFinishing) home?.refreshEmbedded() } }
+    }
+
+    override fun onDestroy() {
+        TextScale.removeListener(this)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent?) {

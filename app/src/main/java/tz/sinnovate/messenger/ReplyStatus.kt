@@ -117,7 +117,7 @@ object ReplyStatus {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
         }
         val lab = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, if (compact) 10f else 11f))
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         }

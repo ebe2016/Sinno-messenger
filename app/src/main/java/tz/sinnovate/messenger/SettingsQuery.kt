@@ -36,7 +36,10 @@ object SettingsQuery {
         listOf("permissions", "notification access", "battery", "background", "display over other apps", "overlay permission"),
         listOf("customers waiting", "unanswered", "waiting", "officer", "new customer"),
         listOf("current rules", "rules"),
-        listOf("activity log", "log", "history")
+        listOf("activity log", "log", "history"),
+        listOf("text size", "font", "presets", "small", "medium", "large", "extra large"),
+        listOf("window size", "window layout", "half screen", "full screen", "floating card"),
+        listOf("auto-reply status", "answer all", "attempts")
     )
 
     fun norm(s: String): String =

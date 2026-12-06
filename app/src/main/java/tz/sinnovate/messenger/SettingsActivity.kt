@@ -57,6 +57,7 @@ class SettingsActivity : Activity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val sec = when (section) {
                 "pause" -> "timing"
+                "display" -> "text"
                 "search" -> null
                 else -> section
             }
@@ -81,15 +82,31 @@ class SettingsActivity : Activity() {
     private var pendingSection: String? = null
     private var pendingSearch = false
     private var searchQuery = ""
+    private var draftTextSize: Float? = null
+    private var draftSaveSize: Boolean? = null
+    private var draftPanelMode: String? = null
+    private var previewingSize = false
+    private var savedScroll = 0
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (!InfoMode.consumeBack()) super.onBackPressed()
     }
 
+    override fun onDestroy() {
+        TextScale.removeListener(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        TextScale.bind(this) {
+            if (previewingSize) return@bind
+            savedScroll = findViewById<android.view.View>(android.R.id.content)
+                ?.findViewWithTag<android.widget.ScrollView>("sinno_scroll")?.scrollY ?: 0
+            build()
+        }
         build()
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
@@ -172,7 +189,8 @@ class SettingsActivity : Activity() {
         val c = UiKit.screen(this, "Settings", onGear = null, onBack = { finish() }, extraTop = searchBar, showGear = false)
 
         c.addView(empty)
-        addDisplayCard(c)
+        addTextSizeCard(c)
+        addWindowSizeCard(c)
 
         // [P011] App updates from the public releases repo
         val upd = UiKit.card(this, "App updates", "⬆")
@@ -188,6 +206,7 @@ class SettingsActivity : Activity() {
         c.addView(upd)
         AppInfoCards.addPermissions(this, c)
         addSendModeCard(c)
+        addAutoReplyStatusCard(c)
         AppInfoCards.addWaiting(this, c)
         AppInfoCards.addRules(this, prefs, c)
         AppInfoCards.addLog(this, prefs, c) { build() }
@@ -680,6 +699,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun extraKeywords(tag: Any?): String = when (tag?.toString()) {
+        "text" -> "text size font display zoom save size small medium large extra large presets preview"
+        "window" -> "window size layout half full floating card panel resize"
         "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
         "updates" -> "update version automatic manual check for update ready install later"
         "permissions" -> "phone permissions notification access battery background overlay display over other apps"
@@ -706,45 +727,79 @@ class SettingsActivity : Activity() {
     private fun choice(label: String, selected: Boolean, onClick: () -> Unit): android.widget.Button =
         UiKit.button(this, (if (selected) "●  " else "○  ") + label, primary = selected, onClick = onClick)
 
-    private fun addDisplayCard(c: android.widget.LinearLayout) {
-        val card = UiKit.card(this, "Text size & display", "Aa")
-        card.tag = "display"
-        InfoMode.mark(card, "text_size")
-        val showSw = UiKit.switch(this, "Show floating icon", prefs.bubbleOn) { on ->
-            FloatingBubble.setUserVisible(this, on)
-            if (on && !FloatingBubble.canOverlay(this)) {
-                Toast.makeText(this, "Allow Display over other apps to show the icon", Toast.LENGTH_LONG).show()
-                FloatingBubble.requestOverlayPermission(this)
+    private fun addAutoReplyStatusCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "Auto-reply status", "⏺")
+        card.tag = "auto_status"
+        InfoMode.mark(card, "auto_reply_status")
+        val store = ChatStore(this)
+        card.addView(UiKit.label(this, AutoReplyLog.statusLine(this, prefs, store), 0.95f, true,
+            if (AutoReplyLog.lastOutcome == "ERR") UiKit.RED else UiKit.INK))
+        card.addView(UiKit.button(this, "Answer all waiting") {
+            val n = WaListenerService.instance?.answerAllWaiting { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            } ?: 0
+            if (WaListenerService.instance == null)
+                Toast.makeText(this, "Grant notification access first", Toast.LENGTH_LONG).show()
+            else if (n > 0) Toast.makeText(this, "Answering $n chat(s) now", Toast.LENGTH_SHORT).show()
+        })
+        InfoMode.mark(card.getChildAt(card.childCount - 1), "answer_all_waiting")
+        card.addView(UiKit.label(this, "Recent attempts (API keys are never stored)", 0.9f, true, UiKit.GREEN_DARK)
+            .apply { setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0) })
+        val log = AutoReplyLog.load(this)
+        if (log.isEmpty()) card.addView(UiKit.label(this, "Nothing yet.", 0.85f, false, UiKit.MUTED))
+        for (e in log.take(50)) {
+            val col = when (e.outcome) {
+                "SENT" -> UiKit.GREEN
+                "ERR" -> UiKit.RED
+                "SKIP", "WAIT" -> UiKit.MUTED
+                else -> UiKit.INK
             }
+            card.addView(UiKit.label(this,
+                "${SleepSchedule.dateTime(e.time, prefs)}  ${e.outcome}  ${e.chat}\n${e.detail}",
+                0.85f, false, col).apply { setPadding(0, UiKit.dp(this@SettingsActivity, 6), 0, 0) })
         }
-        InfoMode.mark(showSw, "floater_toggle")
-        card.addView(showSw)
+        c.addView(card)
+    }
+
+    private fun addTextSizeCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "Text size", "Aa")
+        card.tag = "text"
+        InfoMode.mark(card, "text_size")
         card.addView(UiKit.label(this,
-            "When this is off, the floating icon is hidden (the same as dragging it onto the close target at the bottom of the screen). Auto-replies keep running. Turn it on, or open SINNOGRAM and tap Open floating icon, to show it again.",
-            0.85f, false, UiKit.MUTED))
-        card.addView(UiKit.label(this,
-            "Makes the text on SINNOGRAM screens larger or smaller. Tap Save to keep the size (and, if you ticked Save size, to remember it after a restart).",
+            "Makes the text on every SINNOGRAM screen and on the floating panel larger or smaller. The number is the size in sp. All text is scaled from the default of 16. Tap a preset or ▼ ▲ for a live preview, then Save to keep it.",
             0.85f, false, UiKit.MUTED))
         val track = SectionSave(this)
-        var appSize = UiKit.textSize(this)
-        var saveOn = prefs.saveTextSize
-        var mode = prefs.panelMode
-        track.track("size", appSize.toString())
-        track.track("save", saveOn.toString())
-        track.track("mode", mode)
-        val sizeLab = UiKit.label(this, appSize.toInt().toString(), 1.1f, true)
-        fun dirty() {
+        var appSize = draftTextSize ?: TextScale.size(this)
+        var saveOn = draftSaveSize ?: prefs.saveTextSize
+        track.track("size", TextScale.size(this).toString())
+        track.track("save", prefs.saveTextSize.toString())
+        val sizeLab = UiKit.label(this, appSize.toInt().toString(), 1.2f, true)
+        val preview = UiKit.label(this, "Preview: The quick brown fox jumps over the lazy dog.", 1f, false, UiKit.INK)
+        fun paintPreview() {
             sizeLab.text = appSize.toInt().toString()
+            preview.text = "Preview at ${appSize.toInt()} sp (scale ${"%.2f".format(appSize / TextScale.DEFAULT)}×): The quick brown fox jumps over the lazy dog."
             track.set("size", appSize.toString())
             track.set("save", saveOn.toString())
-            track.set("mode", mode)
+            draftTextSize = appSize
+            draftSaveSize = saveOn
         }
+        fun live() {
+            paintPreview()
+            previewingSize = true
+            TextScale.preview(this, appSize)
+            previewingSize = false
+        }
+        paintPreview()
         val row = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
-        val smaller = UiKit.button(this, "▼", primary = false) { appSize = (appSize - 1f).coerceIn(12f, 28f); dirty() }
-        val bigger = UiKit.button(this, "▲", primary = false) { appSize = (appSize + 1f).coerceIn(12f, 28f); dirty() }
+        val smaller = UiKit.button(this, "▼", primary = false) {
+            appSize = TextScale.clamp(appSize - 1f); live()
+        }
+        val bigger = UiKit.button(this, "▲", primary = false) {
+            appSize = TextScale.clamp(appSize + 1f); live()
+        }
         val stepLp = android.widget.LinearLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         smaller.layoutParams = stepLp; bigger.layoutParams = stepLp
@@ -755,44 +810,76 @@ class SettingsActivity : Activity() {
         row.addView(sizeLab)
         row.addView(bigger)
         card.addView(row)
+        val presets = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+        }
+        TextScale.PRESETS.forEach { pre ->
+            val on = kotlin.math.abs(appSize - pre.size) < 0.4f
+            val b = UiKit.button(this, pre.label, primary = on) { appSize = pre.size; live(); build() }
+            InfoMode.mark(b, "text_size_presets")
+            presets.addView(b, android.widget.LinearLayout.LayoutParams(0,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, UiKit.dp(this@SettingsActivity, 4), 0)
+            })
+        }
+        card.addView(presets)
+        card.addView(preview)
         val saveBox = android.widget.CheckBox(this).apply {
             text = "Save size"
             isChecked = saveOn
-            setOnCheckedChangeListener { _, on -> saveOn = on; dirty() }
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TextScale.size(this@SettingsActivity))
+            setOnCheckedChangeListener { _, on -> saveOn = on; paintPreview() }
         }
         InfoMode.mark(saveBox, "save_size")
         card.addView(saveBox)
-        card.addView(UiKit.button(this, "Reset size to 16", primary = false) {
-            appSize = 16f; dirty()
+        card.addView(UiKit.button(this, "Reset to Medium (16)", primary = false) {
+            appSize = TextScale.DEFAULT; live()
         })
-        val layoutLab = UiKit.label(this, "Window layout of the floating panel", 0.95f, true, UiKit.GREEN_DARK).apply {
-            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, UiKit.dp(this@SettingsActivity, 4))
-        }
-        InfoMode.mark(layoutLab, "window_layout")
-        card.addView(layoutLab)
+        card.addView(track.button {
+            TextScale.commit(this, appSize, persist = saveOn)
+            draftTextSize = null
+            draftSaveSize = null
+            WaListenerService.instance?.let { /* panel rebuilds via TextScale listeners */ }
+            true
+        })
+        c.addView(card)
+    }
+
+    private fun addWindowSizeCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "Window size", "▢")
+        card.tag = "window"
+        InfoMode.mark(card, "window_layout")
         card.addView(UiKit.label(this,
-            "Half screen pins the panel to the bottom. Full screen fills the display. Floating card is a movable window.",
+            "How the floating panel (the icon over other apps) is sized: a movable floating card, half the screen pinned at the bottom, or full screen. This does not change the full-screen view inside the app. Tap Save to apply and keep the choice.",
             0.85f, false, UiKit.MUTED))
-        data class Mode(val id: String, val label: String)
-        val modes = listOf(Mode("float", "Floating card"), Mode("half", "Half screen"), Mode("full", "Full screen"))
+        val track = SectionSave(this)
+        var mode = draftPanelMode ?: prefs.panelMode
+        track.track("mode", prefs.panelMode)
         val modeHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        data class Mode(val id: String, val label: String, val hint: String)
+        val modes = listOf(
+            Mode("float", "Floating card", "A movable window you can drag and resize."),
+            Mode("half", "Half screen", "Pinned to the bottom of the screen; drag the header to change the height."),
+            Mode("full", "Full screen", "Fills the display over the app underneath.")
+        )
         fun paintModes() {
             modeHost.removeAllViews()
             modes.forEach { m ->
-                modeHost.addView(choice(m.label, mode == m.id) { mode = m.id; dirty(); paintModes() })
+                modeHost.addView(choice(m.label + " — " + m.hint, mode == m.id) {
+                    mode = m.id
+                    draftPanelMode = mode
+                    track.set("mode", mode)
+                    paintModes()
+                })
             }
         }
         paintModes()
+        track.set("mode", mode)
         card.addView(modeHost)
         card.addView(track.button {
-            UiKit.sessionTextSize = appSize
-            prefs.saveTextSize = saveOn
-            if (saveOn) {
-                prefs.textSize = appSize
-                prefs.panelTextSize = appSize
-                prefs.savePanelSize = true
-            }
             prefs.panelMode = mode
+            draftPanelMode = null
+            WaListenerService.instance?.bubbleApplyWindow()
             true
         })
         c.addView(card)
@@ -805,6 +892,7 @@ class SettingsActivity : Activity() {
         card.addView(UiKit.switch(this, "Auto-reply ON", prefs.enabled) { on ->
             prefs.enabled = on
             Toast.makeText(this, if (on) "Auto-reply ON" else "Auto-reply OFF", Toast.LENGTH_SHORT).show()
+            WaListenerService.instance?.onAutoReplyToggled()
         })
         AppInfoCards.addCoexistAndProvider(this, prefs, card)
         if (prefs.coexistActive) {

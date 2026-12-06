@@ -162,9 +162,12 @@ class ChatStore(ctx: Context) {
     fun markReplied(chatKey: String) {
         val all = loadAll()
         val o = all.optJSONObject(chatKey) ?: return
-        o.put("answeredAt", System.currentTimeMillis())
+        deleteImages(o)
+        // A023: leave the Waiting list once a reply has actually been sent
+        o.put("pending", JSONArray())
+            .put("answeredAt", System.currentTimeMillis())
             .put("answeredEver", true)
-            .put("reason", "replied – clear when you've finished")
+            .put("reason", "")
         saveAll(all)
     }
 

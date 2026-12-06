@@ -17,8 +17,10 @@
  */
 package tz.sinnovate.messenger
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.Context
 import android.app.Person
 import android.app.RemoteInput
 import android.content.Intent
@@ -97,6 +99,10 @@ class WaListenerService : NotificationListenerService() {
         // Start the floating icon as soon as the service exists so it comes back after a restart
         if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
         LockNotify.sync(this)
+        main.post {
+            bindActionsFromActive()
+            catchUpWaiting("service-start")
+        }
     }
 
     override fun onDestroy() {
@@ -115,6 +121,13 @@ class WaListenerService : NotificationListenerService() {
         store.log("-", "INFO", "Listener connected")
         if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
         LockNotify.sync(this)
+        // A023: rebuild Reply actions from notifications still on the shade, then
+        // catch up Waiting chats (including ones older than startedAt).
+        main.post {
+            bindActionsFromActive()
+            rearmPersistedJobs()
+            catchUpWaiting("listener-connected")
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -315,8 +328,7 @@ class WaListenerService : NotificationListenerService() {
         if (!p.force) {
             val why = skipReason(p.chatKey, p.chatName, p.isGroup)
             if (why != null) {
-                store.log(p.chatName, "SKIP", why)
-                store.noteReason(p.chatKey, why)
+                deferSkip(p, why)
                 return
             }
         }
@@ -339,9 +351,12 @@ class WaListenerService : NotificationListenerService() {
             } catch (e: Exception) {
                 main.post {
                     if (working[p.chatKey] === p) working.remove(p.chatKey)
-                    store.log(p.chatName, "ERR", "AI failed: ${e.message}")
-                    store.noteReason(p.chatKey, "AI failed: ${e.message}")
-                    p.onDone?.invoke("AI failed: ${e.message}")
+                    val msg = AutoReplyLog.scrub(e.message ?: "AI failed")
+                    store.log(p.chatName, "ERR", "AI failed: $msg")
+                    store.noteReason(p.chatKey, "AI failed: $msg")
+                    AutoReplyLog.record(this, p.chatName, "ERR", "AI failed: $msg")
+                    p.onDone?.invoke("AI failed: $msg")
+                    scheduleRetry(p, "AI failed: $msg")
                 }
             }
         }
@@ -379,8 +394,8 @@ class WaListenerService : NotificationListenerService() {
         if (!p.force) {
             val why = skipReason(p.chatKey, p.chatName, p.isGroup)
             if (why != null) {
-                store.log(p.chatName, "SKIP", why)
-                store.noteReason(p.chatKey, why)
+                if (working[p.chatKey] === p) working.remove(p.chatKey)
+                deferSkip(p, why)
                 return
             }
         }
@@ -415,8 +430,7 @@ class WaListenerService : NotificationListenerService() {
         if (!p.force) {
             val why = skipReason(p.chatKey, p.chatName, p.isGroup)
             if (why != null) {
-                store.log(p.chatName, "SKIP", why)
-                store.noteReason(p.chatKey, why)
+                deferSkip(p, why)
                 return
             }
         }
@@ -425,7 +439,9 @@ class WaListenerService : NotificationListenerService() {
         if (action == null || inputs.isNullOrEmpty()) {
             store.log(p.chatName, "ERR", "Reply button no longer available")
             store.noteReason(p.chatKey, "notification gone – reply from WhatsApp")
+            AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – reply from WhatsApp")
             p.onDone?.invoke("Notification is gone – use Draft reply instead")
+            scheduleRetry(p, "notification gone")
             return
         }
         try {
@@ -444,15 +460,22 @@ class WaListenerService : NotificationListenerService() {
             store.add(p.chatKey, "assistant", text, prefs.historySize)
             store.log(p.chatName, "OUT", "[${AiClient.label(provider)}] $text")
             store.markReplied(p.chatKey)
+            ReplyQueue.remove(this, p.chatKey)
+            AutoReplyLog.record(this, p.chatName, "SENT", "Sent with ${AiClient.label(provider)}")
             p.onDone?.invoke("Sent: $text")
         } catch (e: PendingIntent.CanceledException) {
             store.log(p.chatName, "ERR", "Reply button expired (notification was cleared)")
             store.noteReason(p.chatKey, "notification gone – reply from WhatsApp")
+            AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – reply from WhatsApp")
             p.onDone?.invoke("Notification is gone – use Draft reply instead")
+            scheduleRetry(p, "notification gone")
         } catch (e: Exception) {
-            store.log(p.chatName, "ERR", "Send failed: ${e.message}")
-            store.noteReason(p.chatKey, "send failed: ${e.message}")
-            p.onDone?.invoke("Send failed: ${e.message}")
+            val msg = AutoReplyLog.scrub(e.message ?: "send failed")
+            store.log(p.chatName, "ERR", "Send failed: $msg")
+            store.noteReason(p.chatKey, "send failed: $msg")
+            AutoReplyLog.record(this, p.chatName, "ERR", "Send failed: $msg")
+            p.onDone?.invoke("Send failed: $msg")
+            scheduleRetry(p, "send failed: $msg")
         }
     }
 
@@ -567,6 +590,178 @@ class WaListenerService : NotificationListenerService() {
             sentTimes.getOrPut(k) { mutableListOf() }.add(System.currentTimeMillis())
         }
     }
+
+    // A023: public hook when Auto-reply is turned on, or a sleep/quiet window should be over
+    fun bubbleApplyWindow() {
+        main.post { bubble?.applyWindowMode() }
+    }
+
+    fun onAutoReplyToggled() {
+        main.post { catchUpWaiting("auto-reply toggled") }
+    }
+
+    fun answerAllWaiting(onDone: ((String) -> Unit)? = null): Int {
+        bindActionsFromActive()
+        var n = 0
+        for (ch in store.waitingUnanswered()) {
+            if (answerNow(ch.key) { msg -> onDone?.invoke("${ch.name}: $msg") }) n++
+        }
+        if (n == 0) onDone?.invoke("No live WhatsApp notification to reply through")
+        return n
+    }
+
+    fun catchUpWaiting(origin: String = "catch-up") {
+        if (!connected && instance !== this) return
+        bindActionsFromActive()
+        scheduleDeferredCatchUp()
+        var armed = 0
+        for (ch in store.waitingUnanswered()) {
+            val why = skipReason(ch.key, ch.name, ch.group)
+            if (why != null) {
+                deferStored(ch.key, ch.name, ch.group, ch.pkg, why)
+                continue
+            }
+            if (working.containsKey(ch.key) || waiting.containsKey(ch.key)) continue
+            if (latestAction[ch.key] == null) {
+                store.noteReason(ch.key, "waiting for a WhatsApp notification to reply through")
+                AutoReplyLog.record(this, ch.name, "WAIT", "No live Reply action ($origin)")
+                continue
+            }
+            scheduleStoreChat(ch.key, ch.name, ch.group, ch.pkg, System.currentTimeMillis() + 1500L, origin)
+            armed++
+        }
+        if (armed > 0) store.log("-", "INFO", "Catch-up ($origin): scheduled $armed waiting chat(s)")
+    }
+
+    private fun bindActionsFromActive() {
+        val list = try { activeNotifications } catch (_: Exception) { return }
+        for (sbn in list) {
+            val pkg = sbn.packageName
+            if (pkg != WA && pkg != WAB) continue
+            if (pkg == WA && !prefs.watchWhatsApp) continue
+            if (pkg == WAB && !prefs.watchBusiness) continue
+            val n = sbn.notification
+            if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
+            val action = findReplyAction(n) ?: continue
+            val ex = n.extras
+            val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: continue
+            val convTitle = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+            val chatName = if (!convTitle.isNullOrBlank()) convTitle else title
+            val chatKey = pkg + "|" + (sbn.tag ?: chatName)
+            val groupFlag = Build.VERSION.SDK_INT >= 28 &&
+                ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+            val isGroup = groupFlag || !convTitle.isNullOrBlank()
+            sbnToChat[sbn.key] = chatKey
+            chatNames[chatKey] = chatName
+            chatGroup[chatKey] = isGroup
+            chatPkg[chatKey] = pkg
+            latestAction[chatKey] = action
+            for (ch in store.waiting()) {
+                if (ch.name.equals(chatName, ignoreCase = true) &&
+                    (ch.pkg.isNullOrBlank() || ch.pkg == pkg)) {
+                    latestAction[ch.key] = action
+                    chatNames[ch.key] = chatName
+                    chatPkg[ch.key] = pkg
+                    chatGroup[ch.key] = ch.group
+                    sbnToChat[sbn.key] = ch.key
+                }
+            }
+        }
+    }
+
+    private fun rearmPersistedJobs() {
+        val now = System.currentTimeMillis()
+        for (job in ReplyQueue.load(this)) {
+            if (working.containsKey(job.chatKey) || waiting.containsKey(job.chatKey)) continue
+            if (store.waitingUnanswered().none { it.key == job.chatKey }) {
+                ReplyQueue.remove(this, job.chatKey)
+                continue
+            }
+            val whenAt = if (job.sendAt > now + 500L) job.sendAt else now + 1500L
+            scheduleStoreChat(job.chatKey, job.chatName, job.isGroup, job.pkg, whenAt, job.reason, job.attempts)
+        }
+    }
+
+    private fun scheduleStoreChat(chatKey: String, chatName: String, isGroup: Boolean, pkg: String,
+                                  sendAt: Long, reason: String, attempts: Int = 0) {
+        val p = waiting[chatKey] ?: Pending(chatKey, chatName, isGroup, pkg).also { waiting[chatKey] = it }
+        p.chatName = chatName
+        p.timer?.let { main.removeCallbacks(it) }
+        p.sendAt = sendAt
+        val delay = (sendAt - System.currentTimeMillis()).coerceAtLeast(400L)
+        val r = Runnable { think(p) }
+        p.timer = r
+        main.postDelayed(r, delay)
+        ReplyQueue.upsert(this, ReplyJob(chatKey, chatName, isGroup, pkg, sendAt, reason, attempts))
+        chatNames[chatKey] = chatName
+        chatGroup[chatKey] = isGroup
+        chatPkg[chatKey] = pkg
+    }
+
+    private fun deferSkip(p: Pending, why: String) {
+        store.log(p.chatName, "SKIP", why)
+        val deferred = deferReason(why)
+        store.noteReason(p.chatKey, deferred)
+        AutoReplyLog.record(this, p.chatName, "SKIP", deferred)
+        p.onDone?.invoke(deferred)
+        if (isTemporaryGate(why)) {
+            val at = SleepSchedule.nextCatchUpAt(prefs) ?: (System.currentTimeMillis() + 60_000L)
+            ReplyQueue.upsert(this, ReplyJob(p.chatKey, p.chatName, p.isGroup, p.pkg, at, deferReason(why), 0))
+            scheduleDeferredCatchUp()
+        } else scheduleRetry(p, why)
+    }
+
+    private fun deferStored(chatKey: String, chatName: String, isGroup: Boolean, pkg: String, why: String) {
+        val deferred = deferReason(why)
+        store.noteReason(chatKey, deferred)
+        if (isTemporaryGate(why)) {
+            val at = SleepSchedule.nextCatchUpAt(prefs) ?: (System.currentTimeMillis() + 60_000L)
+            ReplyQueue.upsert(this, ReplyJob(chatKey, chatName, isGroup, pkg, at, deferred, 0))
+            scheduleDeferredCatchUp()
+        }
+    }
+
+    private fun deferReason(why: String): String =
+        if (isTemporaryGate(why)) "deferred: $why" else why
+
+    private fun isTemporaryGate(why: String): Boolean {
+        val w = why.lowercase()
+        return w.contains("sleep") || w.contains("quiet") || w == "auto-reply is off" ||
+            w.startsWith("paused until") || w.contains("hourly reply limit")
+    }
+
+    private fun scheduleRetry(p: Pending, why: String) {
+        if (p.force) return
+        val prev = ReplyQueue.load(this).firstOrNull { it.chatKey == p.chatKey }
+        val attempts = (prev?.attempts ?: 0) + 1
+        val sendAt = System.currentTimeMillis() + ReplyQueue.backoffMs(attempts)
+        ReplyQueue.upsert(this, ReplyJob(p.chatKey, p.chatName, p.isGroup, p.pkg, sendAt, why, attempts))
+        store.noteReason(p.chatKey, "$why · retry ${SleepSchedule.clock(sendAt, prefs)}")
+        scheduleStoreChat(p.chatKey, p.chatName, p.isGroup, p.pkg, sendAt, why, attempts)
+        scheduleDeferredCatchUp()
+    }
+
+    private fun scheduleDeferredCatchUp() {
+        val at = SleepSchedule.nextCatchUpAt(prefs) ?: ReplyQueue.load(this).map { it.sendAt }.minOrNull() ?: return
+        if (at <= System.currentTimeMillis()) {
+            main.removeCallbacks(catchUpTick)
+            main.postDelayed(catchUpTick, 2_000L)
+            return
+        }
+        val delay = (at - System.currentTimeMillis() + 1_000L).coerceAtLeast(2_000L)
+        main.removeCallbacks(catchUpTick)
+        main.postDelayed(catchUpTick, delay)
+        try {
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pi = PendingIntent.getBroadcast(
+                this, 17, Intent(this, CatchUpReceiver::class.java).setAction(CatchUpReceiver.ACTION),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + 1_000L, pi)
+        } catch (_: Exception) { }
+    }
+
+    private val catchUpTick = Runnable { catchUpWaiting("timer") }
 
     // Random whole number between a and b (in any order)
     private fun rnd(a: Int, b: Int): Int {

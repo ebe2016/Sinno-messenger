@@ -66,7 +66,7 @@ object InfoMode {
         return TextView(ctx).apply {
             text = "i"
             gravity = android.view.Gravity.CENTER
-            textSize = 13f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, 13f))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             contentDescription = "Info"
             tag = "sinno_info_btn"

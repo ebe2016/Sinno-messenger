@@ -311,8 +311,9 @@ class Prefs(ctx: Context) {
     var bubbleY: Int
         get() = int("bubble_y", 300)
         set(v) = put("bubble_y", v)
+    fun hasPanelTextSize(): Boolean = sp.contains("panel_text")
     var panelTextSize: Float
-        get() = sp.getFloat("panel_text", 14f)
+        get() = sp.getFloat("panel_text", 16f)
         set(v) = sp.edit().putFloat("panel_text", v).apply()
     var savePanelSize: Boolean
         get() = bool("save_panel_text", true)
@@ -496,6 +497,7 @@ class Prefs(ctx: Context) {
     fun setQuickAction(id: String, on: Boolean) = put("qa_$id", on)
 
     // On-screen text size and whether it is kept after the app closes or updates
+    fun hasTextSize(): Boolean = sp.contains("text_size")
     var textSize: Float
         get() = sp.getFloat("text_size", 16f)
         set(v) = sp.edit().putFloat("text_size", v).apply()

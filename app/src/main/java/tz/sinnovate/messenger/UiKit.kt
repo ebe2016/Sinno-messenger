@@ -45,12 +45,16 @@ object UiKit {
     const val MUTED = 0xFF5F6B7A.toInt()
     const val RED = 0xFFC0392B.toInt()
 
-    // Size used in this run when "Save size" is not ticked
-    var sessionTextSize: Float? = null
+    // Size used in this run when "Save size" is not ticked (A023: backed by TextScale)
+    var sessionTextSize: Float?
+        get() = TextScale.session
+        set(v) { TextScale.session = v?.let { TextScale.clamp(it) } }
 
-    fun textSize(ctx: Context): Float = sessionTextSize ?: Prefs(ctx).textSize
+    fun textSize(ctx: Context): Float = TextScale.size(ctx)
 
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+
+    fun space(ctx: Context, v: Int): Int = TextScale.space(ctx, v)
 
     private fun full() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
@@ -105,7 +109,7 @@ object UiKit {
         val ver = TextView(act).apply {
             text = AppVersion.installedLabel(act)
             setTextColor(0xCCFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(act, 10f))
             setPadding(dp(act, 2), 0, dp(act, 2), 0)
         }
         InfoMode.mark(ver, "version")
@@ -356,7 +360,7 @@ object UiKit {
     fun card(ctx: Context, title: String? = null, icon: String? = null): LinearLayout {
         val c = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            val p = dp(ctx, 14)
+            val p = space(ctx, 14)
             setPadding(p, p, p, p)
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
@@ -460,12 +464,15 @@ object UiKit {
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(ctx))
             setTextColor(if (primary) Color.WHITE else GREEN_DARK)
+            val pv = space(ctx, 8); val ph = space(ctx, 12)
+            setPadding(ph, pv, ph, pv)
+            minHeight = space(ctx, 40)
             background = GradientDrawable().apply {
                 setColor(if (primary) GREEN else Color.WHITE)
                 setStroke(dp(ctx, 1), GREEN)
                 cornerRadius = dp(ctx, 10).toFloat()
             }
-            layoutParams = full().apply { setMargins(0, dp(ctx, 6), 0, 0) }
+            layoutParams = full().apply { setMargins(0, space(ctx, 6), 0, 0) }
             setOnClickListener { onClick() }
         }
 

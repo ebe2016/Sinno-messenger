@@ -52,7 +52,7 @@ class SwipeRevealRow(ctx: Context) : FrameLayout(ctx) {
             text = "Delete"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TextScale.sp(context, 13f))
             gravity = Gravity.CENTER
             contentDescription = "Delete"
             layoutParams = LayoutParams(revealPx, LayoutParams.MATCH_PARENT, Gravity.END)

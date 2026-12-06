@@ -11,8 +11,8 @@ object HelpTexts {
 
     private val all = mapOf(
         "info" to "Info mode: the i in the green title bar turns this on. Then tap any control to read a short explanation of what it does. Nothing is changed until you leave Info mode.",
-        "text_size" to "Makes the text in SINNO larger or smaller. You will find ▼ ▲ and Save size in the Text size & display section of the settings panel that the title-bar gear opens. Tap Save in that section to keep the size.",
-        "save_size" to "When ticked, the text size you set is remembered the next time you open SINNO.",
+        "text_size" to "Makes the text on every SINNOGRAM screen and on the floating panel larger or smaller. The number is the size in sp. All text is scaled from the default of 16 (scale = size ÷ 16). Use Small / Medium / Large / Extra large or ▼ ▲ for a live preview, then tap Save in the Text size section. Tick Save size to remember it after a restart.",
+        "save_size" to "When ticked, the text size you set is remembered the next time you open SINNOGRAM. If it is off, Save still applies the size for this session only.",
         "text_size_gear" to "Reset the text size to 16. The section's Save button stays grey until you change the size or the Save size tick, then becomes coloured so you can store it.",
         "header_gear" to "Opens the complete Settings panel in one tap: search, text size and display (including window layout), app updates, sleep and quiet hours, send mode, reply delay, group check, lists, profile, knowledge / AI, and every other setting. There is no extra Settings step after this.",
         "header_half" to "Half screen pins the floating panel to the bottom of the display. Change this in Text size & display in Settings.",
@@ -102,7 +102,12 @@ object HelpTexts {
         "profile_soon" to "Planned, not built yet.",
         "resize" to "Drag this corner to make the floating panel larger or smaller.",
         "section_save" to "This Save button is grey and cannot be tapped until you change a value in this section. After a successful save it goes grey again. It stores only this section. Switches still apply as soon as you flip them.",
-        "window_layout" to "Choose how the floating panel is shown: a movable floating card, half the screen (pinned at the bottom), or full screen. Tap Save in this section to apply it. The ⋮ button on the panel no longer changes this.",
+        "window_layout" to "Window size is its own Settings and panel section. Choose Floating card, Half screen or Full screen for the panel that sits over other apps (not the in-app full-screen view). Tap Save in Settings, or the choice itself in the panel, to apply and keep it.",
+
+        "text_size_presets" to "Quick sizes: Small (12), Medium (16, the default), Large (20) and Extra large (24). You still get a live preview; tap Save in the Text size section to keep the choice.",
+        "auto_reply_status" to "Shows whether auto-reply is Running, Paused (sleep, quiet hours, or turned off) or has an Error, plus the last attempt time and how many chats were answered versus still waiting. Tap it to open this section. API keys are never shown.",
+        "answer_all_waiting" to "Immediately asks the AI to reply to every unanswered waiting chat that still has a live WhatsApp notification, without waiting for the usual delay. Chats without a notification stay on the list with a reason.",
+        "auto_reply_log" to "The last 50 auto-reply attempts and their outcome (sent, skipped, waiting, or error). API keys are never stored.",
         "floater_close" to "Drag the floating icon (past a short slide) and a round close target appears at the bottom of the screen. Move the icon onto it — it snaps closer, the target grows, and the phone buzzes briefly — then let go to hide the icon and the panel. Auto-replies keep running. Open SINNOGRAM and tap Open floating icon to bring it back. Releasing anywhere else just drops the icon and hides the target.",
         "floater_open" to "Shows the floating SINNOGRAM icon again after you closed it by dragging it to the close target, or by turning off Show floating icon. If Display over other apps is not allowed, you will be asked to allow it first.",
         "floater_toggle" to "Shows or hides the floating icon. This is the same as dragging the icon onto the close target (off) or tapping Open floating icon (on). Auto-replies keep running when it is hidden. You can also long-press the SINNOGRAM launcher icon and choose Open floating icon.",
