@@ -57,7 +57,7 @@ object AutoReplyLog {
 
     fun statusLine(ctx: Context, prefs: Prefs, store: ChatStore): String {
         val (waitN, _) = store.waitingCounts()
-        val answeredToday = try { Stats.day(ctx, 0) } catch (_: Exception) { -1 }
+        val answeredToday = try { Stats.day(ctx, 0).replies } catch (_: Exception) { -1 }
         val last = if (lastAttemptAt > 0)
             "Last attempt ${SleepSchedule.dateTime(lastAttemptAt, prefs)}"
         else "No attempt yet this session"
