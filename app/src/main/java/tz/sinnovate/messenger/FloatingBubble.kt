@@ -237,6 +237,11 @@ class FloatingBubble(
         if (!embedded) return
         try { refreshUpdateBanner(); renderBody(); refreshBadge() } catch (_: Exception) { }
     }
+    fun refreshUpdates() {
+        main.post {
+            try { refreshUpdateBanner(); if (embedded || panelView != null) renderBody() } catch (_: Exception) { }
+        }
+    }
     private fun size(): Float = TextScale.size(ctx)
 
     // [P002] Start / stop the visibility check

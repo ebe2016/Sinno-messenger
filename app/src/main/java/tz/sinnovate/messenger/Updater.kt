@@ -66,10 +66,10 @@ object Updater {
     fun canInstall(ctx: Context): Boolean = ctx.packageManager.canRequestPackageInstalls()
 
     // Opens the "Install unknown apps → Allow from this source" screen for this app only
-    fun openInstallPermission(act: Activity) {
-        act.startActivity(
-            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}"))
-        )
+    fun openInstallPermission(ctx: Context) {
+        val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+        if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(i) } catch (_: Exception) { }
     }
 
     // [P004] Download the APK straight into an install session and commit it (call off the main thread)

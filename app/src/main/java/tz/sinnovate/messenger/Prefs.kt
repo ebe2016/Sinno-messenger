@@ -473,6 +473,13 @@ class Prefs(ctx: Context) {
     var updateApkUrl: String
         get() = str("update_apk_url", "")
         set(v) = put("update_apk_url", v)
+    // A029: resume an install after returning from "Install unknown apps"
+    var resumeInstallWhenAllowed: Boolean
+        get() = bool("resume_install_when_allowed", false)
+        set(v) = put("resume_install_when_allowed", v)
+    var resumeInstallWhenAllowedAt: Long
+        get() = long("resume_install_when_allowed_at", 0L)
+        set(v) = put("resume_install_when_allowed_at", v)
 
     // Profile (kept only on this phone)
     var profName: String

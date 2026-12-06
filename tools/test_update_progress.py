@@ -56,7 +56,10 @@ ok("InstallStatusReceiver" in MAN, "receiver not in manifest")
 
 # Entry points
 ok("UpdateProgress.installLatest(this)" in SETT, "Settings Install must call installLatest")
-ok("UpdateProgress.start(this, rel)" in SETT, "Check-for-update path must still call start()")
+ok("UpdateProgress.installLatest(this, rel)" in SETT,
+   "Check-for-update Update must go through installLatest")
+ok("UpdateProgress.start(this, rel)" not in SETT,
+   "Check-for-update must not jump straight to start() (skips Starting download…)")
 ok("pendingInstall" in SETT and "onNewIntent" in SETT, "launchInstall / onNewIntent must start the flow")
 ok("EXTRA_START_INSTALL" in CHK, "update notification must start install, not only re-check")
 ok("EXTRA_CHECK_UPDATE" not in CHK or CHK.find("EXTRA_START_INSTALL") >= 0, "update notification extra")
@@ -68,6 +71,34 @@ ok("minimize(); SettingsActivity.launchInstall" not in BUB.replace("\n", " "),
    "overlay still minimizes and only opens Settings")
 ok("UpdateProgress.installLatest(act)" in INFO or "installLatest" in INFO, "App info Install must use installLatest")
 ok("UpdateProgress.attachUi" in BUB and "UpdateProgress.attachUi" in SETT, "live attachUi on panel and Settings")
+
+# --- A029: unknown-apps resume, Check for update first frame, Later hides the card ---
+ok("resumeInstallWhenAllowed" in UP and "resumeInstallWhenAllowedAt" in UP,
+   "must persist resumeInstallWhenAllowed with a timestamp")
+ok("RESUME_INSTALL_MS" in UP and "10 * 60_000L" in UP, "resume window should be about 10 minutes")
+ok("fun resumeIfAllowed" in UP, "resumeIfAllowed missing")
+ok("resumeIfAllowed" in (ROOT / "app/src/main/java/tz/sinnovate/messenger/App.kt").read_text()
+   or "resumeIfAllowed" in UP and "fun reconcile" in UP,
+   "resume must run on activity resume (App or reconcile)")
+ok("Install unknown apps is still off" in UP, "missing still-off status text")
+ok("Open setting" in UP and "NEED_PERMISSION" in UP, "Open setting button / NEED_PERMISSION phase missing")
+ok("showUnknownAppsOff" in UP and "openSetting = true" in UP, "must open the unknown-apps setting from Install")
+ok("ACTION_MANAGE_UNKNOWN_APP_SOURCES" in UPD, "must open ACTION_MANAGE_UNKNOWN_APP_SOURCES")
+# must not leave STARTING when canInstall is false
+inst = UP[UP.find("fun installLatest"):UP.find("fun retry")]
+ok("canInstall" in inst and "STARTING" in inst, "installLatest still handles canInstall")
+ok("showUnknownAppsOff" in inst and "Phase.STARTING" in inst,
+   "installLatest should branch canInstall before/instead of leaving STARTING")
+# after !canInstall it must not only set STARTING and return
+ok("markResumeInstall" in inst and "showUnknownAppsOff" in inst and "return" in inst,
+   "blocked canInstall must mark resume and return without starting a stuck spinner")
+ok("Phase.NEED_PERMISSION" in UP and "spin.visibility = View.GONE" in UP,
+   "NEED_PERMISSION must not keep the starting spinner")
+
+ok("UpdateCheck.later(this)" in SETT, "Check for update Later must call UpdateCheck.later")
+ok('setNegativeButton("Later", null)' not in SETT, "Check for update Later must not be a no-op")
+ok("updateDismissed" in CHK and "cancel(NOTIF_ID)" in CHK, "later() must dismiss the card and cancel the notification")
+ok("refreshUpdateUi" in CHK or "refreshUpdateBanner" in CHK, "later() should refresh the banner")
 
 if fail:
     print("FAIL")

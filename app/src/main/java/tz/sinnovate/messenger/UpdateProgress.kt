@@ -12,7 +12,6 @@
 package tz.sinnovate.messenger
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -36,8 +35,9 @@ object UpdateProgress {
     const val CHANNEL = "install_progress"
     const val NOTIF_ID = 2501
     const val REQ_POST_NOTIFICATIONS = 2501
+    const val RESUME_INSTALL_MS = 10 * 60_000L
 
-    enum class Phase { IDLE, STARTING, FETCHING, DOWNLOADING, VERIFYING, INSTALLING, INSTALLED, FAILED, CANCELLED }
+    enum class Phase { IDLE, STARTING, FETCHING, DOWNLOADING, VERIFYING, INSTALLING, INSTALLED, FAILED, CANCELLED, NEED_PERMISSION }
 
     data class State(
         val phase: Phase = Phase.IDLE,
@@ -106,6 +106,7 @@ object UpdateProgress {
             Phase.INSTALLED -> "Installed ✓  Updated to $v"
             Phase.FAILED -> "Failed: ${s.error}"
             Phase.CANCELLED -> "Cancelled"
+            Phase.NEED_PERMISSION -> "Install unknown apps is still off"
         }
     }
 
@@ -131,8 +132,55 @@ object UpdateProgress {
     fun reconcile(ctx: Context) {
         bind(ctx)
         justUpdatedMessage(ctx)
+        resumeIfAllowed(ctx)
         notify(ctx)
         fire()
+    }
+
+    // A029: if the user was sent to "Install unknown apps", continue the same run
+    // automatically when they come back and the permission is now on (flag + 10 min window).
+    fun resumeIfAllowed(ctx: Context) {
+        bind(ctx)
+        val prefs = Prefs(ctx)
+        if (!prefs.resumeInstallWhenAllowed) return
+        val at = prefs.resumeInstallWhenAllowedAt
+        val stale = at <= 0L || System.currentTimeMillis() - at > RESUME_INSTALL_MS
+        if (stale) {
+            prefs.resumeInstallWhenAllowed = false
+            showUnknownAppsOff(ctx, openSetting = false)
+            return
+        }
+        if (!Updater.canInstall(ctx)) {
+            showUnknownAppsOff(ctx, openSetting = false)
+            return
+        }
+        prefs.resumeInstallWhenAllowed = false
+        prefs.resumeInstallWhenAllowedAt = 0L
+        if (alreadyRunningDownload()) return
+        val url = apkUrl.ifBlank { prefs.updateApkUrl }
+        val ver = state.version.ifBlank { prefs.updateTarget }
+        val known = if (url.isNotBlank() && ver.isNotBlank()) Updater.Release(ver, url, "") else null
+        installLatest(ctx, known)
+    }
+
+    private fun markResumeInstall(ctx: Context, known: Updater.Release?) {
+        val prefs = Prefs(ctx)
+        if (known != null) {
+            apkUrl = known.apkUrl
+            prefs.updateApkUrl = known.apkUrl
+            prefs.updateTarget = known.version
+        }
+        prefs.resumeInstallWhenAllowed = true
+        prefs.resumeInstallWhenAllowedAt = System.currentTimeMillis()
+    }
+
+    private fun showUnknownAppsOff(ctx: Context, openSetting: Boolean) {
+        val ver = state.version.ifBlank { Prefs(ctx).updateTarget }
+        set(State(Phase.NEED_PERMISSION, ver, error = "Install unknown apps is still off"))
+        persist(ctx)
+        notify(ctx)
+        fire()
+        if (openSetting) Updater.openInstallPermission(ctx)
     }
 
     fun onPackageReplaced(ctx: Context) {
@@ -160,31 +208,23 @@ object UpdateProgress {
         // after a missing install-permission (the smoking-gun isBusy/start bug).
         if (fetchInFlight && known == null) return
         requestNotifications(ctx)
-        val act = ctx as? Activity
-        val version = known?.version ?: ""
+        val version = known?.version ?: state.version
+        if (!Updater.canInstall(ctx)) {
+            // Do not leave the spinner in STARTING. Open the system setting and
+            // resume this same run on the next activity resume (about 10 minutes).
+            markResumeInstall(ctx, known)
+            showUnknownAppsOff(ctx, openSetting = true)
+            return
+        }
         set(State(Phase.STARTING, version))
         persist(ctx)
         notify(ctx)
         fire()
-
-        if (act != null && !Updater.canInstall(act)) {
-            AlertDialog.Builder(act)
-                .setTitle("Allow updates")
-                .setMessage("Android needs your OK once. On the next screen turn on " +
-                    "\"Allow from this source\", come back, and tap Install again.")
-                .setPositiveButton("Open setting") { _, _ -> Updater.openInstallPermission(act) }
-                .setNegativeButton("Cancel") { _, _ -> cancelled(); notify(act); fire() }
-                .show()
-            return
-        }
-        if (act == null && !Updater.canInstall(ctx)) {
-            // Keep "Starting download…" visible and open Settings so the user can allow installs.
-            SettingsActivity.launchInstall(ctx)
-            return
-        }
         val rel = known
         if (rel != null) {
-            start(ctx, rel)
+            // Post so the first painted frame is "Starting download…" + spinner
+            // (same as the fetch path), not an immediate jump to DOWNLOADING.
+            main.post { start(ctx, rel) }
             return
         }
         set(State(Phase.FETCHING, version))
@@ -335,16 +375,24 @@ object UpdateProgress {
             tag = "update_progress_retry"
             visibility = View.GONE
         }
+        val openSetting = UiKit.button(ctx, "Open setting", primary = true) {
+            markResumeInstall(ctx, null)
+            showUnknownAppsOff(ctx, openSetting = true)
+        }.apply {
+            tag = "update_progress_unknown_apps"
+            visibility = View.GONE
+        }
         parent.addView(status)
         parent.addView(bar)
         parent.addView(spin)
         parent.addView(retry)
+        parent.addView(openSetting)
         fun paint() {
             val s = state
             status.text = line(s)
             status.visibility = if (s.phase == Phase.IDLE && s.error.isEmpty()) View.GONE else View.VISIBLE
             status.setTextColor(when (s.phase) {
-                Phase.FAILED -> UiKit.RED
+                Phase.FAILED, Phase.NEED_PERMISSION -> UiKit.RED
                 Phase.INSTALLED -> UiKit.GREEN
                 Phase.CANCELLED -> UiKit.INK
                 else -> UiKit.INK
@@ -360,21 +408,31 @@ object UpdateProgress {
                     }
                     spin.visibility = View.GONE
                     retry.visibility = View.GONE
+                    openSetting.visibility = View.GONE
                 }
                 Phase.STARTING, Phase.FETCHING, Phase.VERIFYING, Phase.INSTALLING -> {
                     bar.visibility = View.GONE
                     spin.visibility = View.VISIBLE
                     retry.visibility = View.GONE
+                    openSetting.visibility = View.GONE
                 }
                 Phase.FAILED, Phase.CANCELLED -> {
                     bar.visibility = View.GONE
                     spin.visibility = View.GONE
                     retry.visibility = View.VISIBLE
+                    openSetting.visibility = View.GONE
+                }
+                Phase.NEED_PERMISSION -> {
+                    bar.visibility = View.GONE
+                    spin.visibility = View.GONE
+                    retry.visibility = View.GONE
+                    openSetting.visibility = View.VISIBLE
                 }
                 else -> {
                     bar.visibility = View.GONE
                     spin.visibility = View.GONE
                     retry.visibility = View.GONE
+                    openSetting.visibility = View.GONE
                 }
             }
             installBtn?.isEnabled = !isBusy

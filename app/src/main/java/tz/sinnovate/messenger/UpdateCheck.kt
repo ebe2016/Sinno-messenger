@@ -77,6 +77,7 @@ object UpdateCheck {
         val prefs = Prefs(ctx)
         prefs.updateDismissed = prefs.updateFoundTag
         (ctx.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
+        WaListenerService.instance?.refreshUpdateUi()
     }
 
     private fun notifyUpdate(ctx: Context, tag: String) {

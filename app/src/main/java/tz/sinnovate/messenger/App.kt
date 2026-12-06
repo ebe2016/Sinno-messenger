@@ -23,7 +23,7 @@ class App : Application() {
                 if (a is LockPanelActivity) return
                 inc(a)
                 HomeLaunch.markLaunched()
-                UpdateProgress.reconcile(a)
+                UpdateProgress.reconcile(a) // includes resumeIfAllowed after unknown-apps setting
                 NotifyPrompt.onResume(a)
             }
             override fun onActivityPaused(a: Activity) {

@@ -673,6 +673,10 @@ class WaListenerService : NotificationListenerService() {
 
     // A019: launcher, notification tap, or a wake bring the icon back, unless the user
     // closed it by dragging to the close target (A021, prefs.bubbleOn = false).
+    fun refreshUpdateUi() {
+        main.post { bubble?.refreshUpdates() }
+    }
+
     fun ensureBubble() {
         main.post {
             if (!prefs.bubbleOn) {

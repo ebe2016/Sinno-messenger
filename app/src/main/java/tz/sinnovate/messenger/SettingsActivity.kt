@@ -1389,7 +1389,10 @@ class SettingsActivity : Activity() {
                             .setTitle("Update to ${rel.version}?")
                             .setMessage(rel.notes.ifBlank { "A new version of SINNOGRAM is ready." })
                             .setPositiveButton("Update") { _, _ -> startUpdate(rel, status) }
-                            .setNegativeButton("Later", null)
+                            .setNegativeButton("Later") { _, _ ->
+                                UpdateCheck.later(this)
+                                build()
+                            }
                             .show()
                     }
                 }
@@ -1399,18 +1402,9 @@ class SettingsActivity : Activity() {
         }
     }
 
-    // [P013] First time only: send the user to the one switch that allows installing updates
+    // A029: same Starting download… + spinner path as the update card (installLatest).
+    // Unknown-apps permission is handled inside installLatest (flag, resume on return).
     private fun startUpdate(rel: Updater.Release, status: TextView) {
-        if (!Updater.canInstall(this)) {
-            AlertDialog.Builder(this)
-                .setTitle("Allow updates")
-                .setMessage("Android needs your OK once. On the next screen turn on " +
-                    "\"Allow from this source\", come back, and tap Update again.")
-                .setPositiveButton("Open setting") { _, _ -> Updater.openInstallPermission(this) }
-                .setNegativeButton("Cancel", null)
-                .show()
-            return
-        }
-        UpdateProgress.start(this, rel)
+        UpdateProgress.installLatest(this, rel)
     }
 }
