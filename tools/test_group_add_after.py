@@ -70,5 +70,5 @@ assert 'const val ALREADY_MEMBER = "ALREADY_MEMBER"' in src
 assert 'const val INVITED = "INVITED"' in src
 assert 'const val FAILED_OR_NOT_ADDED = "FAILED_OR_NOT_ADDED"' in src
 assert "const val COOLDOWN_MS = 4L * 60 * 60 * 1000" in src
-assert "if (isGroup) return" in src
+assert "if (isGroup) {" in src and "skipped – group chat" in src
 print("group add after auto-reply tests passed")

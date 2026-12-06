@@ -179,6 +179,11 @@ object SleepSchedule {
     fun isSleeping(prefs: Prefs, cal: Calendar = Calendar.getInstance()): Boolean =
         asleep(prefs, cal) || overrideActive(prefs, cal.timeInMillis)
 
+    // A041: "quiet hours 10:00 PM–7:00 AM" so the status says which window is pausing replies
+    // (Quiet hours are separate from the Sleep schedule and on by default, 22:00–07:00)
+    fun quietLabel(prefs: Prefs): String =
+        "quiet hours ${display(prefs.quietStart * 60, prefs)}–${display(prefs.quietEnd * 60, prefs)}"
+
     // Older "Quiet hours" setting (hour of day only). Same rule WaListenerService uses to skip replies.
     fun inQuietHours(prefs: Prefs, cal: Calendar = Calendar.getInstance()): Boolean {
         if (!prefs.quietOn) return false

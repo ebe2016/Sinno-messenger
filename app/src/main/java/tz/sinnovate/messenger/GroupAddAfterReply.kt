@@ -34,7 +34,25 @@ object GroupAddAfterReply {
     const val COOLDOWN_MS = 4L * 60 * 60 * 1000   // at most one attempt per sender per 4 hours
 
     data class Record(val result: String, val at: Long, val attempts: Int, val detail: String)
-    data class Job(val chatKey: String, val name: String, val number: String?, val pkg: String)
+    data class Job(val chatKey: String, val name: String, val number: String?, val pkg: String, val at: Long = 0L)
+
+    // A041: a check queued right after a reply that was actually sent runs even in quiet hours
+    // or sleep (the reply itself already went out). Older queued checks still wait.
+    const val FRESH_MS = 30L * 60_000L
+
+    fun deferReason(sleeping: Boolean, quiet: Boolean, ageMs: Long, freshMs: Long = FRESH_MS): String? {
+        if (ageMs in 0..freshMs) return null
+        if (sleeping) return "sleep"
+        if (quiet) return "quiet hours"
+        return null
+    }
+
+    // A041: one visible line on Quick actions / AI jobs about the last after-reply check
+    fun status(ctx: Context, name: String, what: String) {
+        val line = "Group check: $name – $what"
+        try { Prefs(ctx).lastGroupCheckLine = line } catch (_: Exception) { }
+        try { ReplyStatus.notifyChanged() } catch (_: Exception) { }
+    }
 
     @Volatile private var pumping = false
     private val main = Handler(Looper.getMainLooper())
@@ -74,21 +92,33 @@ object GroupAddAfterReply {
         ctx: Context, prefs: Prefs, store: ChatStore,
         chatKey: String, name: String, number: String?, pkg: String, isGroup: Boolean
     ) {
-        if (!prefs.checkInviteAfterReply && !prefs.addToGroupAfterAutoReply) return
-        if (isGroup) return
+        if (!prefs.checkInviteAfterReply && !prefs.addToGroupAfterAutoReply) {
+            status(ctx, name, "skipped – the after-reply switch is off")
+            return
+        }
+        if (isGroup) { status(ctx, name, "skipped – group chat"); return }
         val rec = recordOf(ctx, senderId(number, name))
         val now = System.currentTimeMillis()
         if (!shouldAttempt(rec, now)) {
-            store.log(name, "INFO", "Group check skipped: already ${rec?.result}")
+            val why = when (rec?.result) {
+                ADDED -> "added earlier"
+                ALREADY_MEMBER -> "joined"
+                INVITED -> "invited earlier"
+                else -> "failed earlier, retry after ${SleepSchedule.clock((rec?.at ?: now) + COOLDOWN_MS, prefs)}"
+            }
+            store.log(name, "INFO", "Group check skipped: $why")
+            status(ctx, name, "skipped – $why")
             return
         }
         if (store.isInvited(prefs.groupCheckName, number, name)) {
             saveRecord(ctx, senderId(number, name),
                 Record(INVITED, now, (rec?.attempts ?: 0), "invite already sent"))
             store.log(name, "INFO", "Group check skipped: invite already sent")
+            status(ctx, name, "skipped – invited earlier")
             return
         }
-        addPending(ctx, Job(chatKey, name, number, pkg))
+        addPending(ctx, Job(chatKey, name, number, pkg, now))
+        status(ctx, name, "queued after the reply")
         main.postDelayed({ pump(ctx.applicationContext) }, delayMs(prefs))
     }
 
@@ -104,22 +134,28 @@ object GroupAddAfterReply {
             main.postDelayed({ pump(ctx) }, 5_000L)
             return
         }
-        SleepSchedule.skipNote(prefs)?.let {
-            scheduleWake(ctx, SleepSchedule.nextCatchUpAt(prefs) ?: System.currentTimeMillis() + 60_000L)
-            return
-        }
-        if (SleepSchedule.inQuietHours(prefs)) {
-            scheduleWake(ctx, SleepSchedule.quietEndAt(prefs) ?: System.currentTimeMillis() + 60_000L)
-            return
-        }
         if (InfoMode.on) {
             main.postDelayed({ pump(ctx) }, 5_000L)
             return
         }
         val job = nextPending(ctx) ?: return
+        val now = System.currentTimeMillis()
+        val age = if (job.at > 0L) now - job.at else Long.MAX_VALUE
+        val fresh = age in 0..FRESH_MS
+        when (deferReason(SleepSchedule.skipNote(prefs) != null, SleepSchedule.inQuietHours(prefs), age)) {
+            "sleep" -> {
+                status(ctx, job.name, "waiting – sleep schedule")
+                scheduleWake(ctx, SleepSchedule.nextCatchUpAt(prefs) ?: now + 60_000L)
+                return
+            }
+            "quiet hours" -> {
+                status(ctx, job.name, "waiting – quiet hours")
+                scheduleWake(ctx, SleepSchedule.quietEndAt(prefs) ?: now + 60_000L)
+                return
+            }
+        }
         val id = senderId(job.number, job.name)
         val rec = recordOf(ctx, id)
-        val now = System.currentTimeMillis()
         if (!shouldAttempt(rec, now)) {
             removePending(ctx, job.chatKey)
             pump(ctx)
@@ -133,6 +169,7 @@ object GroupAddAfterReply {
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Already a member of a SINNOVATE group")
             store.log(job.name, "INFO", "Group check: already a member")
+            status(ctx, job.name, "joined")
             pump(ctx)
             return
         }
@@ -141,18 +178,22 @@ object GroupAddAfterReply {
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Invite already sent")
             store.log(job.name, "INFO", "Group check: invite already sent")
+            status(ctx, job.name, "invited earlier")
             pump(ctx)
             return
         }
         val a11y = WaAccessibilityService.instance
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (a11y == null || !pm.isInteractive) {
+            status(ctx, job.name, if (a11y == null) "waiting – Accessibility is off" else "waiting – screen is off")
             scheduleWake(ctx, now + 120_000L)
             return
         }
         pumping = true
         val run = GroupCheck(ctx, prefs, store, onProgress = { }, onDone = { })
-        run.startOne(job.name, job.number, job.pkg, checkOnly = prefs.groupCheckOnly, alreadyOpen = false) { row ->
+        status(ctx, job.name, "checking ${prefs.groupCheckName}…")
+        run.startOne(job.name, job.number, job.pkg, checkOnly = prefs.groupCheckOnly, alreadyOpen = false,
+            afterReply = fresh) { row ->
             pumping = false
             handleResult(ctx, store, job, id, rec, row)
             main.postDelayed({ pump(ctx) }, delayMs(Prefs(ctx)))
@@ -165,6 +206,7 @@ object GroupAddAfterReply {
         val now = System.currentTimeMillis()
         if (isTransientFailure(row.outcome, row.detail)) {
             store.log(job.name, "INFO", "Group add deferred: ${row.detail.ifBlank { row.outcome }}")
+            status(ctx, job.name, "waiting – ${row.detail.ifBlank { row.outcome }}")
             AutoReplyLog.record(ctx, job.name, "GROUP", "Deferred: ${row.detail.ifBlank { row.outcome }}")
             scheduleWake(ctx, now + 120_000L)
             return
@@ -181,6 +223,12 @@ object GroupAddAfterReply {
         }
         AutoReplyLog.record(ctx, job.name, "GROUP", line)
         store.log(job.name, "INFO", "Group check: $line")
+        status(ctx, job.name, when (result) {
+            ADDED -> "added"
+            ALREADY_MEMBER -> "joined"
+            INVITED -> "invited"
+            else -> if (row.outcome == "not in group") "not joined (only marked)" else "failed – $detail"
+        })
     }
 
     // A040: wait the Group check delay (at least 2 s so WhatsApp can settle after the reply)
@@ -216,7 +264,8 @@ object GroupAddAfterReply {
             .put("chatKey", job.chatKey)
             .put("name", job.name)
             .put("number", job.number ?: "")
-            .put("pkg", job.pkg))
+            .put("pkg", job.pkg)
+            .put("at", job.at))
         write(ctx, root)
     }
 
@@ -229,7 +278,8 @@ object GroupAddAfterReply {
             o.optString("chatKey"),
             o.optString("name"),
             o.optString("number").ifBlank { null },
-            o.optString("pkg")
+            o.optString("pkg"),
+            o.optLong("at", 0L)
         )
     }
 

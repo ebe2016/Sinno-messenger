@@ -1093,7 +1093,10 @@ class WaListenerService : NotificationListenerService() {
             sentByUsAt[p.chatKey] = System.currentTimeMillis()
             sentByName[p.chatName] = System.currentTimeMillis()
         }
-        a11y.fillAndSend(text, pressSend) { msg ->
+        // A041: quote the message being answered when it is no longer the newest bubble
+        val answering = store.chat(p.chatKey)?.pending?.lastOrNull()?.text
+            ?: a11y.readOpenChat()?.messages?.lastOrNull { !it.first }?.second
+        a11y.fillAndSend(text, pressSend, quote = answering) { msg ->
             main.post {
                 if (screenDraft[p.chatName] == text) screenDraft.remove(p.chatName)
                 sending.remove(p.chatKey)

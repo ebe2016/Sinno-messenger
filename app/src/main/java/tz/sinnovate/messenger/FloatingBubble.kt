@@ -485,9 +485,65 @@ class FloatingBubble(
         if (again != null) {
             lastOpenChatName = again.name
             then()
-        } else {
-            toast("Open a WhatsApp chat first, then tap again")
+            return
         }
+        // A041: no chat in front (for example SINNOGRAM is full screen). Bring back the chat
+        // that was last open in WhatsApp, wait until it is in front, then run the action.
+        val rem = WaAccessibilityService.rememberedChat()
+        if (rem == null) {
+            toast("Open a WhatsApp chat first, then tap again")
+            return
+        }
+        bringBackChat(rem.first, rem.second) { ok ->
+            if (ok) then()
+            else toast("Could not reopen ${rem.first}. Open a WhatsApp chat first, then tap again")
+        }
+    }
+
+    // A041: WhatsApp's launch intent brings its task (usually the same chat) to the front; if a
+    // different screen shows, open the chat by number, or tap its row on the chats list by name.
+    private fun bringBackChat(name: String, pkg: String, done: (Boolean) -> Unit) {
+        val a11y = WaAccessibilityService.instance ?: return done(false)
+        toast("Opening $name in WhatsApp…")
+        val pm = host.packageManager
+        val launch = pm.getLaunchIntentForPackage(pkg.ifBlank { WaListenerService.WAB })
+            ?: pm.getLaunchIntentForPackage(WaListenerService.WAB)
+            ?: pm.getLaunchIntentForPackage(WaListenerService.WA)
+            ?: return done(false)
+        startAct(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val number = (store.waiting().firstOrNull { it.name.equals(name, true) }
+            ?: store.allPeople().firstOrNull { it.name.equals(name, true) })?.number
+            ?: WaOpen.numberFromName(name)
+        var step = 0          // 0 = after launch, 1 = after open-by-number / chats row
+        var waited = 0L
+        val tick = object : Runnable {
+            override fun run() {
+                if (a11y.isChatInFront(name)) {
+                    lastOpenChatName = name
+                    main.postDelayed({ done(true) }, 400)
+                    return
+                }
+                waited += 300
+                if (step == 0 && waited >= 3_000L) {
+                    step = 1; waited = 0
+                    if (number != null) WaOpen.open(host, number, pkg.ifBlank { null }, null)
+                    else if (!a11y.clickChatsRow(name)) { done(false); return }
+                }
+                if (step == 1 && waited >= 6_000L) { done(false); return }
+                main.postDelayed(this, 300)
+            }
+        }
+        main.postDelayed(tick, 500)
+    }
+
+    // Hint under the reply buttons when no chat is in front
+    private fun noChatHint(b: LinearLayout) {
+        val rem = WaAccessibilityService.rememberedChat()
+        val v = text(LastChat.hint(rem?.first), size() - 2f, if (rem != null) INK else MUTED, rem != null)
+            .apply { setPadding(dp(4), dp(2), 0, dp(4)) }
+        if (rem != null) v.setOnClickListener { bringBackChat(rem.first, rem.second) { ok -> if (!ok) toast("Could not reopen ${rem.first}") } }
+        InfoMode.mark(v, "last_chat_hint")
+        b.addView(v)
     }
 
     private fun promptAccessibility() {
@@ -1329,6 +1385,15 @@ class FloatingBubble(
         stLine.setOnClickListener { openGear("send") }
         head.addView(stLine)
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
+        // A041: what the after-reply group check last did
+        prefs.lastGroupCheckLine.takeIf { it.isNotBlank() && prefs.checkInviteAfterReply }?.let { line ->
+            val at = prefs.lastGroupCheckAt
+            val gl = text(line + (if (at > 0) " · " + SleepSchedule.dateTime(at, prefs) else ""), size() - 2f,
+                if (line.contains("failed")) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
+            InfoMode.mark(gl, "group_check_status")
+            gl.setOnClickListener { openGear("group") }
+            head.addView(gl)
+        }
         addPostCheckViews(head)
         b.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
@@ -1367,9 +1432,8 @@ class FloatingBubble(
             }
             if (!chatOpen) {
                 // A039: buttons stay full-opacity; a muted hint explains why a tap may ask you to open a chat
-                b.addView(text("No WhatsApp chat open", size() - 2f, MUTED, false)
-                    .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
-                if (embedded) b.addView(pill("Open WhatsApp", false) { openWhatsApp() })
+                noChatHint(b)
+                if (embedded && WaAccessibilityService.rememberedChat() == null) b.addView(pill("Open WhatsApp", false) { openWhatsApp() })
             }
         }
         if (prefs.quickAction("course")) {
@@ -1378,8 +1442,7 @@ class FloatingBubble(
             InfoMode.mark(course, "course")
             b.addView(course)
             if (open == null && !prefs.quickAction("reply")) {
-                b.addView(text("No WhatsApp chat open", size() - 2f, MUTED, false)
-                    .apply { setPadding(dp(4), dp(2), 0, dp(4)) })
+                noChatHint(b)
             }
         }
         if (prefs.quickAction("pause")) {
@@ -1628,15 +1691,19 @@ class FloatingBubble(
                         ?: prefs.groupCheckName
                     postCheckPhase = "joined"
                     postCheckNote = "Already in $g"
+                    GroupAddAfterReply.status(ctx, name, "joined")
                 }
                 "group", "info" -> {
                     postCheckPhase = null
                     postCheckNote = null
+                    GroupAddAfterReply.status(ctx, name,
+                        if (skip == "group") "skipped – group chat" else "skipped – Info mode is on")
                 }
                 else -> {
                     if (store.isInvited(prefs.groupCheckName, postCheckNumber, name)) {
                         postCheckPhase = "invited"
                         postCheckNote = "Invite already sent"
+                        GroupAddAfterReply.status(ctx, name, "skipped – invited earlier")
                         return
                     }
                     val key = store.keyForName(name, pkg)
@@ -1831,7 +1898,9 @@ class FloatingBubble(
                     if (officer) store.noteOfficer(key, chat.name, chat.pkg,
                         chat.messages.lastOrNull { !it.first }?.second ?: "", text)
                     if (prefs.autoSendScreen) svc?.markSentByName(chat.name)
-                    a11y.fillAndSend(text, prefs.autoSendScreen) { msg ->
+                    // A041: quote the customer's message if it is not the newest bubble
+                    val answering = chat.messages.lastOrNull { !it.first }?.second
+                    a11y.fillAndSend(text, prefs.autoSendScreen, quote = answering) { msg ->
                         quickBusy = false
                         quickStatus = "$msg: $text"
                         if (msg == "Sent") {

@@ -5,6 +5,7 @@
   What it does: (A018: no longer limited to WhatsApp events, so the floating icon can notice other
                 windows. Chat content is still read only from WhatsApp.) Lets it read the open chat
                 window (including view ids) so the floating icon can reply to the chat on screen.
+                A041: canPerformGestures lets SINNO swipe right on a customer's message to quote it.
   Created: 2026-12-05
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
@@ -12,5 +13,6 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
     android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
     android:description="@string/a11y_desc"
     android:notificationTimeout="100" />

@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNOGRAM — A040
+# SINNOGRAM — A041
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -42,6 +42,11 @@ Not sure what is missing? SINNOGRAM lists every unfinished step each time you op
 
 ## Instructions for the AI (A038)
 The box in ⚙ → **AI setup** keeps unsaved typing if the screen redraws. Tap **Save** after you edit (it says "This is already the saved text" when nothing changed). The default text now allows a • or 1. 2. 3. list and a blank line between short paragraphs. If you had written your own instructions, they are not changed by this update — paste the new default over them if you want those rules.
+
+## A041
+- The Group 2 check runs right after a sent reply, even in quiet hours. A line on Quick actions shows what it did (joined / invited / waiting / skipped and why).
+- **Quote the customer's message when it isn't the latest** (on by default, ⚙ → Auto-reply / Send mode). SINNO quotes the message it answers when newer messages are below it.
+- With no chat in front, the reply buttons reopen your last WhatsApp chat ("Last chat: <name> – tap to use it").
 
 ## Check the group after each reply (A040)
 A single switch, **Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined**, sits at the top of ⚙ → **Group check** and as a row on **Quick actions**. When it is on, after a reply is actually sent to a 1-to-1 customer SINNO checks Groups in common for the default group. If they have already joined, they are marked and nothing more is sent. If not, you choose: send the invite link (the default for a new choice), try to add then send the link if that fails, or only mark Not joined. Each customer is invited once. If the invite link is empty, a warning asks you to add it, and Check setup lists it as recommended.

@@ -843,7 +843,7 @@ class SettingsActivity : Activity() {
         "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
         "updates" -> "update version automatic manual check for update ready install later progress retry verifying installing cancelled failed"
         "permissions" -> "phone permissions notification access battery background overlay display over other apps"
-        "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider add new contacts to group after auto-reply default group sinnovate check group 2 invite"
+        "send" -> "quote reply swipe send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider add new contacts to group after auto-reply default group sinnovate check group 2 invite"
         "waiting" -> "customers waiting unanswered officer import chat new customer"
         "rules" -> "current rules groups reply delay sleep quiet hours pause limit"
         "log" -> "activity log refresh clear history sent"
@@ -1110,6 +1110,14 @@ class SettingsActivity : Activity() {
         InfoMode.mark(postDd, "post_check_dropdown")
         card.addView(sendDd)
         card.addView(sendHint)
+        // A041: quote the message being answered when it is not the newest one
+        val quoteSw = UiKit.switch(this, "Quote the customer's message when it isn't the latest",
+            prefs.quoteNotLatest) { on -> prefs.quoteNotLatest = on }
+        InfoMode.mark(quoteSw, "quote_not_latest")
+        card.addView(quoteSw)
+        card.addView(UiKit.label(this,
+            "When SINNO answers a message that has other messages or notices below it, it quotes that message first (like swiping right on it in WhatsApp), then types and sends. Works for replies typed into the open chat; if quoting fails, a normal reply is sent.",
+            0.85f, false, UiKit.MUTED))
         card.addView(UiKit.sectionHeading(this, "After replying: check WhatsApp group"))
         card.addView(UiKit.label(this,
             "Used after a reply is actually sent, to see whether this person is already in a SINNOVATE WhatsApp group. SINNO never adds them unless you tap Add.",
@@ -1279,6 +1287,12 @@ class SettingsActivity : Activity() {
                 GroupInvitePolicy.modeLabel(prefs.inviteIfNotJoined) + " · default group: " + prefs.groupCheckName
             else "Off. Open Group check to turn it on and choose how to invite if they have not joined.",
             "group")
+        prefs.lastGroupCheckLine.takeIf { it.isNotBlank() }?.let { line ->
+            card.addView(UiKit.label(this, "Last: $line · " + SleepSchedule.dateTime(prefs.lastGroupCheckAt, prefs),
+                0.85f, false, UiKit.MUTED))
+        }
+        jobRow(card, "Quote the customer's message when it isn't the latest", prefs.quoteNotLatest,
+            "SINNO quotes the message it answers when newer messages or notices are below it.", "send")
         jobRow(card, "How the AI should reply (role and instructions)", null,
             "Your instruction text: tone, language rules and what to say. In AI setup.",
             if (include("ai")) "ai" else "persona")

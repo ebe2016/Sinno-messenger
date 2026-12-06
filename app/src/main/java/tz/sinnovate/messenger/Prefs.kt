@@ -499,6 +499,18 @@ class Prefs(ctx: Context) {
         get() = GroupInvitePolicy.normMode(str("invite_if_not_joined", GroupInvitePolicy.LINK))
         set(v) { put("invite_if_not_joined", GroupInvitePolicy.normMode(v)); applyCheckInviteLegacy() }
 
+    // A041: quote the customer's message when it is not the newest bubble in the chat
+    var quoteNotLatest: Boolean
+        get() = bool("quote_not_latest", true)
+        set(v) = put("quote_not_latest", v)
+
+    // A041: what the after-reply group check last did ("Group check: Asha – invited"), and when
+    var lastGroupCheckLine: String
+        get() = str("last_group_check_line", "")
+        set(v) { put("last_group_check_line", v); put("last_group_check_at", System.currentTimeMillis()) }
+    val lastGroupCheckAt: Long
+        get() = spFor("last_group_check_at").getLong("last_group_check_at", 0L)
+
     fun applyCheckInviteLegacy() {
         val on = bool("check_invite_after_reply", false)
         val mode = GroupInvitePolicy.normMode(str("invite_if_not_joined", GroupInvitePolicy.LINK))

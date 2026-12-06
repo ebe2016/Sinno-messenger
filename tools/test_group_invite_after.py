@@ -25,7 +25,7 @@ def ok(cond, msg):
         sys.exit(1)
 
 # ---- version ----
-ok(re.search(r"versionCode = 40", GRADLE) and 'versionName = "A040"' in GRADLE, "A040 versionCode 40")
+ok(int(re.search(r"versionCode = (\d+)", GRADLE).group(1)) >= 40, "version at least A040")
 
 # ---- policy object ----
 ok("Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined" in POLICY, "switch label")

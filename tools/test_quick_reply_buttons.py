@@ -30,7 +30,7 @@ ok("ACTION_ACCESSIBILITY_SETTINGS" in B and "Open Accessibility settings" in B,
 fn = B[B.find("fun withOpenChat"):B.find("private fun promptAccessibility")]
 ok(fn.count("readOpenChat()") >= 2, "withOpenChat must re-read the open chat once")
 ok("Open a WhatsApp chat first, then tap again" in B, "no-chat toast missing")
-ok("No WhatsApp chat open" in B, "muted hint line missing")
+ok("No WhatsApp chat open" in B or "LastChat.hint" in B, "muted hint line missing")
 
 # the three buttons go through withOpenChat
 ok("withOpenChat { screenReply(courseOnly = false) }" in B, "SINNO reply must use withOpenChat")

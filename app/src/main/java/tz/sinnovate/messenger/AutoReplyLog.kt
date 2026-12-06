@@ -68,7 +68,7 @@ object AutoReplyLog {
             prefs.coexistActive -> "Auto-reply status: Paused (Cloud API bot is active)"
             SleepSchedule.skipNote(prefs) != null ->
                 "Auto-reply status: Paused (${SleepSchedule.skipNote(prefs)})"
-            SleepSchedule.inQuietHours(prefs) -> "Auto-reply status: Paused (quiet hours)"
+            SleepSchedule.inQuietHours(prefs) -> "Auto-reply status: Paused (${SleepSchedule.quietLabel(prefs)})"
             prefs.pauseAllUntil > System.currentTimeMillis() ->
                 "Auto-reply status: Paused until ${SleepSchedule.clock(prefs.pauseAllUntil, prefs)}"
             lastOutcome == "ERR" && !lastError.isNullOrBlank() ->

@@ -65,6 +65,10 @@ object GroupFlow {
         val done get() = joined || sawAdd || sawEnd
     }
 
+    // A041: "not joined" is certain when the groups section was seen, or the scan reached the
+    // Add to group row or the end of contact info (Block / Report) without a SINNOVATE group
+    fun notJoinedKnown(scan: Scan): Boolean = !scan.joined && (scan.groupsKnown || scan.sawAdd || scan.sawEnd)
+
     private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
     private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }
 

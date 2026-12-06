@@ -79,6 +79,7 @@ class GroupCheck(
     fun start() {
         if (running) return
         if (!tryBegin()) return
+        afterFreshReply = false
         running = true
         stop = false
         Thread({
@@ -93,6 +94,7 @@ class GroupCheck(
         name: String, number: String?, pkg: String?,
         checkOnly: Boolean,
         alreadyOpen: Boolean = true,
+        afterReply: Boolean = false,
         onResult: (Row) -> Unit
     ) {
         if (running || !tryBegin()) {
@@ -101,6 +103,7 @@ class GroupCheck(
         }
         running = true
         stop = false
+        afterFreshReply = afterReply
         Thread({
             val group = prefs.groupCheckName.trim()
             val a11y = a11y()
@@ -109,7 +112,7 @@ class GroupCheck(
                     group.isEmpty() -> Row(name, "failed", "failed: set the default group in the gear first")
                     a11y == null -> Row(name, "failed", "failed: turn on SINNO accessibility first")
                     !screenOn() -> Row(name, "failed", "failed: the screen is off")
-                    SleepSchedule.skipNote(prefs) != null ->
+                    !afterFreshReply && SleepSchedule.skipNote(prefs) != null ->
                         Row(name, "stopped", SleepSchedule.skipNote(prefs) ?: "sleep")
                     else -> {
                         val p = ChatStore.Chat(
@@ -132,6 +135,16 @@ class GroupCheck(
     }
 
     private fun a11y(): WaAccessibilityService? = WaAccessibilityService.instance
+
+    // A041: true while checking right after a reply that was actually sent; sleep / quiet hours
+    // then do not stop it (they only delay checks queued long ago)
+    @Volatile private var afterFreshReply = false
+    private fun quietStop(): String? {
+        if (afterFreshReply) return null
+        SleepSchedule.skipNote(prefs)?.let { return it }
+        if (SleepSchedule.inQuietHours(prefs)) return "quiet hours"
+        return null
+    }
 
     private fun screenOn(): Boolean {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -255,19 +268,19 @@ class GroupCheck(
             return Row(p.name, "already in group", found)
         }
         if (checkOnly) {
-            if (!scan.groupsKnown) { backToChat(a11y); return fail(p, "find Groups in common", "section not found") }
+            // A041: chats with no shared group (often new numbers from an ad) may show neither a
+            // "Groups in common" heading nor "No groups in common"; reaching Add to group /
+            // Block / Report without a SINNOVATE group still means "not joined".
+            if (!GroupFlow.notJoinedKnown(scan)) { backToChat(a11y); return fail(p, "find Groups in common", "section not found") }
             // A040: "Send the invite link (don't add)" — still invite from the open chat, once.
             if (prefs.groupInviteOnFail) {
-                SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
-                if (SleepSchedule.inQuietHours(prefs)) {
-                    backToChat(a11y); return Row(p.name, "stopped", "quiet hours")
-                }
+                quietStop()?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
                 return inviteByLinkInChat(p, number, group, a11y, "not in group")
             }
             backToChat(a11y)
             return Row(p.name, "not in group", "check only – nothing tapped")
         }
-        SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
+        if (!afterFreshReply) SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
         if (!scan.sawAdd) {
             // maybe the row is just below the last scroll position
             val ok = scrollUntil(a11y, 6) { a11y.hasExactText(GroupFlow.addToGroupsLabels) }

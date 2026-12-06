@@ -13,6 +13,8 @@
 package tz.sinnovate.messenger
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -32,6 +34,19 @@ class WaAccessibilityService : AccessibilityService() {
         // icon can step aside at once when another app or system window comes to the front
         @Volatile
         var onWindowChange: (() -> Unit)? = null
+
+        // A041: the last WhatsApp 1-to-1 / group chat that was in front, so buttons tapped from
+        // SINNOGRAM can bring it back. Cleared when the user goes back to the chats list.
+        const val LAST_CHAT_FRESH_MS = 15L * 60_000L
+        @Volatile var lastChatName: String? = null
+        @Volatile var lastChatPkg: String? = null
+        @Volatile var lastChatAt: Long = 0L
+
+        fun rememberedChat(now: Long = System.currentTimeMillis()): Pair<String, String>? {
+            val n = lastChatName ?: return null
+            if (!LastChat.fresh(lastChatAt, now, LAST_CHAT_FRESH_MS)) return null
+            return n to (lastChatPkg ?: "")
+        }
     }
 
     // A018: which app window is in front (only its package and class name are kept, never content)
@@ -60,6 +75,7 @@ class WaAccessibilityService : AccessibilityService() {
             if (pkg != null) recordWindow(pkg, e.className?.toString())
         }
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            try { trackLastChat() } catch (_: Exception) { }
             try { onWindowChange?.invoke() } catch (_: Exception) { }
             try { WaListenerService.instance?.onOpenChatMaybeChanged() } catch (_: Exception) { }
         }
@@ -82,6 +98,131 @@ class WaAccessibilityService : AccessibilityService() {
         } else {
             realPkg = pkg
             realClass = cls
+        }
+    }
+
+    // A041: remember the chat while it is on screen; forget it on WhatsApp's chats list
+    private fun trackLastChat() {
+        val root = waRoot() ?: return
+        val pkg = root.packageName?.toString() ?: return
+        val name = byId(root, pkg, "conversation_contact_name").firstOrNull()?.text?.toString()?.trim()
+        if (!name.isNullOrEmpty()) {
+            lastChatName = name; lastChatPkg = pkg; lastChatAt = System.currentTimeMillis()
+            return
+        }
+        if (byId(root, pkg, "conversations_row_contact_name").isNotEmpty()) {
+            lastChatName = null; lastChatAt = 0L
+        }
+    }
+
+    // True while the remembered chat (by name) is the one in front
+    fun isChatInFront(name: String): Boolean = readOpenChat()?.name.equals(name, ignoreCase = true)
+
+    // Tap a chats-list row with this exact name (used to re-open the remembered chat)
+    fun clickChatsRow(name: String): Boolean {
+        val root = waRoot() ?: return false
+        val pkg = root.packageName?.toString() ?: return false
+        val row = byId(root, pkg, "conversations_row_contact_name")
+            .firstOrNull { it.text?.toString()?.trim().equals(name, ignoreCase = true) } ?: return false
+        return clickWithParents(row)
+    }
+
+    // ---- A041: quote (reply to) a customer's message when it is not the latest bubble ----
+
+    private fun findIdLike(n: AccessibilityNodeInfo?, part: String): Boolean {
+        if (n == null) return false
+        val id = n.viewIdResourceName ?: ""
+        if (id.contains(part) && n.isVisibleToUser) return true
+        for (i in 0 until n.childCount) if (findIdLike(n.getChild(i), part)) return true
+        return false
+    }
+
+    // WhatsApp shows a quoted-message preview above the message box after Reply / swipe
+    fun quotePreviewShown(): Boolean {
+        val root = waRoot() ?: return false
+        return findIdLike(root, "quoted_")
+    }
+
+    // The visible incoming bubble whose text best matches `text` (last one when repeated)
+    private fun incomingBubble(root: AccessibilityNodeInfo, pkg: String, text: String): AccessibilityNodeInfo? {
+        val want = LastChat.normText(text)
+        if (want.isEmpty()) return null
+        val width = resources.displayMetrics.widthPixels
+        return byId(root, pkg, "message_text").lastOrNull { n ->
+            val r = Rect(); n.getBoundsInScreen(r)
+            r.centerX() <= width / 2 && LastChat.sameMessage(n.text?.toString() ?: "", want)
+        }
+    }
+
+    // Anything (another bubble, a date chip or a system notice) visible below the target bubble?
+    private fun somethingBelow(root: AccessibilityNodeInfo, target: Rect): Boolean {
+        val entry = byId(root, root.packageName.toString(), "entry").firstOrNull()
+        val entryTop = entry?.let { val r = Rect(); it.getBoundsInScreen(r); r.top } ?: Int.MAX_VALUE
+        var found = false
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null || found) return
+            val t = n.text?.toString()?.trim()
+            if (!t.isNullOrEmpty() && n.isVisibleToUser) {
+                val r = Rect(); n.getBoundsInScreen(r)
+                if (r.top >= target.bottom - 2 && r.bottom <= entryTop && !LastChat.isTimeStamp(t)) found = true
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i))
+        }
+        walk(root)
+        return found
+    }
+
+    private fun swipeRight(r: Rect, done: (Boolean) -> Unit) {
+        val w = resources.displayMetrics.widthPixels
+        val y = r.centerY().toFloat()
+        val x0 = (r.left + 30).toFloat().coerceAtLeast(20f)
+        val path = Path().apply { moveTo(x0, y); lineTo((x0 + w * 0.45f).coerceAtMost(w - 10f), y) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 280)).build()
+        val ok = try {
+            dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) { done(true) }
+                override fun onCancelled(gestureDescription: GestureDescription?) { done(false) }
+            }, main)
+        } catch (_: Exception) { false }
+        if (!ok) done(false)
+    }
+
+    private fun longPressReply(n: AccessibilityNodeInfo, done: (Boolean) -> Unit) {
+        var cur: AccessibilityNodeInfo? = n
+        var pressed = false
+        while (cur != null && !pressed) {
+            if (cur.isLongClickable) pressed = cur.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            cur = cur.parent
+        }
+        if (!pressed) return done(false)
+        main.postDelayed({
+            val root = waRoot()
+            val btn = root?.let { findByDescription(it, listOf("Reply", "Jibu")) }
+            if (btn != null && clickWithParents(btn)) { done(true); return@postDelayed }
+            // leave selection mode without leaving the chat
+            if (root != null && findByDescription(root, listOf("Copy", "Nakili", "Delete", "Futa")) != null) goBack()
+            done(false)
+        }, 500)
+    }
+
+    // Calls back "quoted", "latest" (target is the last bubble, no quote needed),
+    // "not found" or "failed". Never sends anything.
+    fun quoteIfNotLatest(text: String, onDone: (String) -> Unit) {
+        val root = waRoot() ?: return onDone("failed")
+        val pkg = root.packageName.toString()
+        val bubble = incomingBubble(root, pkg, text) ?: return onDone("not found")
+        val r = Rect(); bubble.getBoundsInScreen(r)
+        if (!somethingBelow(root, r)) return onDone("latest")
+        if (quotePreviewShown()) return onDone("quoted")
+        fun viaLongPress() {
+            val again = waRoot()?.let { incomingBubble(it, pkg, text) } ?: return onDone("failed")
+            longPressReply(again) { _ ->
+                main.postDelayed({ onDone(if (quotePreviewShown()) "quoted" else "failed") }, 450)
+            }
+        }
+        swipeRight(r) { _ ->
+            main.postDelayed({ if (quotePreviewShown()) onDone("quoted") else viaLongPress() }, 450)
         }
     }
 
@@ -166,7 +307,21 @@ class WaAccessibilityService : AccessibilityService() {
     }
 
     // [P003] Put text in WhatsApp's message box; optionally tap Send. Result goes to onDone.
-    fun fillAndSend(text: String, pressSend: Boolean, onDone: (String) -> Unit) {
+    // A041: quote = the customer message being answered. When "Quote the customer's message when
+    // it isn't the latest" is on and something is below that bubble, it is quoted first (swipe
+    // right, or long-press → Reply); if quoting fails the reply is sent normally.
+    fun fillAndSend(text: String, pressSend: Boolean, quote: String? = null, onDone: (String) -> Unit) {
+        if (quote.isNullOrBlank() || !Prefs(this).quoteNotLatest) return fillNow(text, pressSend, onDone)
+        quoteIfNotLatest(quote) { res ->
+            lastQuoteResult = res
+            main.postDelayed({ fillNow(text, pressSend, onDone) }, if (res == "quoted") 250L else 0L)
+        }
+    }
+
+    // "quoted", "latest", "not found" or "failed" from the last reply (shown in the status line)
+    @Volatile var lastQuoteResult: String? = null
+
+    private fun fillNow(text: String, pressSend: Boolean, onDone: (String) -> Unit) {
         val root = waRoot() ?: return onDone("Open the chat in WhatsApp first")
         val pkg = root.packageName.toString()
         val box = byId(root, pkg, "entry").firstOrNull()
