@@ -1,3 +1,15 @@
+A037 – Floating icon and half screen.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Floating icon tap. A tap on the floating icon now only opens SINNOGRAM full screen, and the next tap folds it back to the icon (it no longer goes through half screen). From the half-screen panel a tap on the icon also folds back to the icon.
+
+Half-screen button. The title bar has a new half-screen button (a square with its lower half filled), in the full-screen app and on the movable panel. It shows SINNOGRAM as a panel over the lower half of the screen, with WhatsApp visible above. The ⛶ button on that panel goes back to full screen. Half screen needs the floating icon to be on and "Display over other apps" allowed; otherwise the button says so.
+
+Squeezing. The dotted corner of the half-screen panel now squeezes up and down as well as sideways: drag it up to make the panel shorter, down to make it taller. The panel's top edge stays where it is; drag the header to move the top edge. Scrolling inside the panel no longer takes over the drag. The size and place are remembered.
+
+Package id and signing key are unchanged, so this installs over A036. The release file is SINNOGRAM_A037.apk (exactly one APK).
+
 A036 – Add to group: SINNOGRAM now taps Invite when WhatsApp cannot add someone.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

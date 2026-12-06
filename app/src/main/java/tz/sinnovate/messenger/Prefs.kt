@@ -429,6 +429,10 @@ class Prefs(ctx: Context) {
     var halfH: Int
         get() = int("half_h", 0)
         set(v) = put("half_h", v)
+    // A037: top edge of the half-screen panel (-1 = sit on the bottom of the screen)
+    var halfY: Int
+        get() = int("half_y", -1)
+        set(v) = put("half_y", v)
     var halfW: Int
         get() = int("half_w", 0)
         set(v) = put("half_w", v)

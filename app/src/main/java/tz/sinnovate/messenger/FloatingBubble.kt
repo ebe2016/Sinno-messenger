@@ -665,7 +665,11 @@ class FloatingBubble(
             BubbleCycle.Action.NONE -> { }
             BubbleCycle.Action.OPEN_FULL -> openFullScreen()
             BubbleCycle.Action.TO_HALF -> goHalfScreen()
-            BubbleCycle.Action.TO_ICON -> goIconOnly()
+            BubbleCycle.Action.TO_ICON -> {
+                // A037: from full screen, a tap folds everything back to the icon
+                if (App.inForeground()) App.moveTaskToBack()
+                goIconOnly()
+            }
         }
     }
 
@@ -685,6 +689,12 @@ class FloatingBubble(
             rebuildPanel()
             raiseIcon()
         }
+    }
+
+    // A037: called through the service when the full-screen app's half-screen button is tapped
+    fun goHalfFromApp() {
+        if (embedded) return
+        goHalfScreen()
     }
 
     private fun goIconOnly() {
@@ -934,6 +944,19 @@ class FloatingBubble(
         head.addView(gearBtn)
         val profBtn = profileButton()
         head.addView(profBtn)
+        // A037: half-screen button in the title bar (full screen and the movable card)
+        if (embedded || !cycleHalf) {
+            val half = imgBtn(R.drawable.ic_half, "Half screen", false) {
+                closeSheet()
+                if (embedded) {
+                    val live = svc ?: WaListenerService.instance
+                    if (prefs.bubbleOn && canOverlay(host) && live != null) live.showOverlayHalf()
+                    else toast("Half screen needs the floating icon on and \"Display over other apps\" allowed")
+                } else goHalfScreen()
+            }
+            InfoMode.mark(half, "header_half")
+            head.addView(half)
+        }
         if (cycleHalf && !embedded) {
             val exp = imgBtn(R.drawable.ic_fullscreen, "Expand to full screen", false) { openFullScreen() }
             InfoMode.mark(exp, "header_expand")
@@ -1030,9 +1053,14 @@ class FloatingBubble(
         val defH = (dm.heightPixels * 0.72).toInt()
         val lp = when (m) {
             "full" -> overlayParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            // A037: anchored at the top edge (not the bottom) so the corner grip follows the finger
             "half" -> overlayParams(
                 if (prefs.halfW > 0) prefs.halfW else ViewGroup.LayoutParams.MATCH_PARENT,
-                if (prefs.halfH > 0) prefs.halfH else dm.heightPixels / 2).apply { gravity = Gravity.BOTTOM or Gravity.START }
+                if (prefs.halfH > 0) prefs.halfH else dm.heightPixels / 2).apply {
+                gravity = Gravity.TOP or Gravity.START
+                val h = if (height > 0) height else dm.heightPixels / 2
+                y = (if (prefs.halfY >= 0) prefs.halfY else dm.heightPixels - h).coerceIn(0, maxOf(0, dm.heightPixels - dp(220)))
+            }
             else -> overlayParams(if (prefs.panelW > 0) prefs.panelW else defW, if (prefs.panelH > 0) prefs.panelH else defH).apply {
                 x = (dm.widthPixels - width) / 2
                 y = dp(70)
@@ -1045,10 +1073,13 @@ class FloatingBubble(
                 resizeWith(grip, lp, shell, widthToo = true) { prefs.panelW = lp.width; prefs.panelH = lp.height }
             }
             "half" -> {
-                resizeWith(handle, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
-                resizeWith(title, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
-                resizeWith(grip, lp, shell, widthToo = true, fromTop = true) {
+                // A037: drag the header to move the top edge; drag the ⠿ corner grip to squeeze
+                // the height (bottom edge follows the finger) and the width
+                resizeWith(handle, lp, shell, widthToo = false, fromTop = true, moveTop = true) { prefs.halfH = lp.height; prefs.halfY = lp.y }
+                resizeWith(title, lp, shell, widthToo = false, fromTop = true, moveTop = true) { prefs.halfH = lp.height; prefs.halfY = lp.y }
+                resizeWith(grip, lp, shell, widthToo = true) {
                     prefs.halfH = lp.height
+                    prefs.halfY = lp.y
                     if (lp.width > 0) prefs.halfW = lp.width
                 }
             }
@@ -1068,21 +1099,34 @@ class FloatingBubble(
     private fun rebuildHeaderLater() = main.post { rebuildPanel() }
 
     // [P009] Squeeze: drag the grip (or, in half screen, the header) to change the size
+    // A037: moveTop = the top edge follows the finger (window anchored at its top, y changes);
+    // the parent is told not to steal the drag, so vertical squeezing is not taken by scrolling.
     private fun resizeWith(h: View, lp: WindowManager.LayoutParams, window: View, widthToo: Boolean,
-                           fromTop: Boolean = false, onEnd: () -> Unit) {
+                           fromTop: Boolean = false, moveTop: Boolean = false, onEnd: () -> Unit) {
         val dm = ctx.resources.displayMetrics
-        var sx = 0f; var sy = 0f; var ow = 0; var oh = 0
-        h.setOnTouchListener { _, ev ->
-            when (ev.action) {
+        var sx = 0f; var sy = 0f; var ow = 0; var oh = 0; var oy = 0
+        h.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     sx = ev.rawX; sy = ev.rawY
                     ow = if (lp.width > 0) lp.width else window.width
                     oh = if (lp.height > 0) lp.height else window.height
+                    oy = lp.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dy = (ev.rawY - sy).toInt()
-                    lp.height = (if (fromTop) oh - dy else oh + dy).coerceIn(dp(220), dm.heightPixels - dp(40))
+                    val minH = dp(220)
+                    if (moveTop) {
+                        val newY = (oy + dy).coerceIn(0, oy + oh - minH)
+                        lp.height = (oh - (newY - oy)).coerceIn(minH, dm.heightPixels)
+                        lp.y = newY
+                    } else {
+                        val maxH = if ((lp.gravity and Gravity.VERTICAL_GRAVITY_MASK) == Gravity.TOP)
+                            dm.heightPixels - lp.y else dm.heightPixels - dp(40)
+                        lp.height = (if (fromTop) oh - dy else oh + dy).coerceIn(minH, maxOf(minH, maxH))
+                    }
                     if (widthToo) lp.width = (ow + (ev.rawX - sx).toInt()).coerceIn(dp(240), dm.widthPixels)
                     safeUpdate(window, lp)
                     true

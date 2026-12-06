@@ -5,7 +5,8 @@
  *               debounce number from this file). The cycle is read from the real state each
  *               time, not a stored counter: a resumed SINNOGRAM activity means full screen;
  *               the half-screen overlay panel showing means half; otherwise the icon only.
- *               A tap then goes icon → full, full → half, half → icon. Taps closer than
+ *               A037: a tap goes icon → full, and full (or half) → icon. Half screen has its own
+ *               button in the title bar. Taps closer than
  *               300 ms, or a tap while the full-screen activity is still mid-launch, are
  *               ignored so the cycle cannot skip a step.
  */
@@ -25,7 +26,7 @@ object BubbleCycle {
 
     fun actionFor(state: State): Action = when (state) {
         State.ICON -> Action.OPEN_FULL
-        State.FULL -> Action.TO_HALF
+        State.FULL -> Action.TO_ICON
         State.HALF -> Action.TO_ICON
     }
 

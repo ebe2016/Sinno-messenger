@@ -698,6 +698,15 @@ class WaListenerService : NotificationListenerService() {
         }
     }
 
+    // A037: the full-screen app's half-screen button asks the overlay to show the half panel
+    fun showOverlayHalf() {
+        main.post {
+            if (!prefs.bubbleOn) return@post
+            if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
+            bubble?.goHalfFromApp()
+        }
+    }
+
     fun dismissFloater() {
         main.post { bubble?.dismiss() }
     }

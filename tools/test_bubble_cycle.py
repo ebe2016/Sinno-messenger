@@ -20,7 +20,7 @@ def state(resumed, panel):
     return "ICON"
 
 def action_for(st):
-    return {"ICON": "OPEN_FULL", "FULL": "TO_HALF", "HALF": "TO_ICON"}[st]
+    return {"ICON": "OPEN_FULL", "FULL": "TO_ICON", "HALF": "TO_ICON"}[st]
 
 def on_tap(resumed, panel, launching, now, last):
     if last > 0 and now - last < DEBOUNCE_MS:
@@ -36,12 +36,12 @@ def main():
     assert state(True, False) == "FULL"
     assert state(True, True) == "FULL"          # activity in front wins, even if a panel also exists
     assert state(False, True) == "HALF"
-    # cycle: icon → full → half → icon
+    # A037: icon → full, full → icon (half screen has its own title-bar button)
     assert action_for("ICON") == "OPEN_FULL"
-    assert action_for("FULL") == "TO_HALF"
+    assert action_for("FULL") == "TO_ICON"
     assert action_for("HALF") == "TO_ICON"
     assert on_tap(False, False, False, 1000, 0) == "OPEN_FULL"
-    assert on_tap(True, False, False, 1000, 0) == "TO_HALF"
+    assert on_tap(True, False, False, 1000, 0) == "TO_ICON"
     assert on_tap(False, True, False, 1000, 0) == "TO_ICON"
     # Back or Home: activity no longer resumed, panel not shown → icon (open full), not half
     assert on_tap(False, False, False, 5000, 1000) == "OPEN_FULL"
@@ -50,7 +50,7 @@ def main():
     assert on_tap(False, False, False, 1300, 1000) == "OPEN_FULL"
     # mid-launch: ignore until the activity is actually resumed
     assert on_tap(False, False, True, 2000, 1000) == "NONE"
-    assert on_tap(True, False, True, 2000, 1000) == "TO_HALF"
+    assert on_tap(True, False, True, 2000, 1000) == "TO_ICON"
     print("bubble cycle tests passed")
 
 if __name__ == "__main__":

@@ -155,7 +155,8 @@ object HelpTexts {
         "pause_after_manual" to "Off by default. A reply you send yourself marks the row green (replied by you) and cancels any pending auto-reply to that message, but the next message from that sender is still auto-replied. Turn this on to pause that chat for the minutes set above.",
         "reply_in_groups" to "When off, group chats are never auto-replied. When on, group messages still need your approval unless you turn off Require my approval for group replies or allow auto-reply for that group.",
         "header_expand" to "Expands the half-screen panel back to the full-screen SINNOGRAM app. You can also double-tap this header.",
-        "floater_tap" to "Tap: open full screen → half screen → close. A tap opens SINNOGRAM full screen; the next tap puts the app behind (for example WhatsApp) and shows the panel at half screen over it; the next tap closes the panel and leaves only this icon. Drag still moves the icon, and drag-to-X hides it. Auto-replies keep running.",
+        "header_half" to "Half screen: shows SINNOGRAM as a panel over the lower half of the screen, so you can see WhatsApp above it. Drag the header to move its top edge, and the dotted corner to squeeze it. The ⛶ button goes back to full screen.",
+        "floater_tap" to "Tap: opens SINNOGRAM full screen. Tap again: back to just this icon. For half screen use the half-screen button in the title bar. Drag the icon to move it, or onto the ✕ at the bottom to close it.",
     )
 
     operator fun get(key: String): String? = all[key]
@@ -179,6 +180,7 @@ object HelpTexts {
         "header_profile" to "Profile",
         "header_min" to "Minimize",
         "header_expand" to "Expand to full screen",
+        "header_half" to "Half screen",
         "floater_tap" to "Floating icon",
         "header_drag" to "Move or resize",
         "tab_quick" to "Quick actions",
