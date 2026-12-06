@@ -126,6 +126,11 @@ class SettingsActivity : Activity() {
         if (!InfoMode.consumeBack()) super.onBackPressed()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        SectionSave.writeState(outState)
+    }
+
     override fun onDestroy() {
         SetupScanUi.release(this)
         updateProgressListener?.let { UpdateProgress.removeListener(it) }
@@ -137,6 +142,7 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SectionSave.readState(savedInstanceState)   // A038: put unsaved drafts back after a rotation / process restart
         prefs = Prefs(this)
         filterArg = intent?.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
         TextScale.bind(this) {
@@ -380,7 +386,7 @@ class SettingsActivity : Activity() {
         chats.addView(UiKit.sectionHeading(this, "Reply only to"))
         chats.addView(UiKit.label(this, "Reply ONLY to (comma-separated, optional)", 0.85f, false, UiKit.MUTED))
         chats.addView(only)
-        val chatSave = SectionSave(this).watch("ignore", ignore).watch("only", only)
+        val chatSave = SectionSave(this).watch("ignore", ignore, "chats_ignore").watch("only", only, "chats_only")
         chats.addView(chatSave.button {
             prefs.ignoreList = ignore.text.toString()
             prefs.onlyList = only.text.toString()
@@ -495,7 +501,7 @@ class SettingsActivity : Activity() {
         }
         val notes = UiKit.input(this, "Extra course information (optional)", prefs.courseNotes, lines = 4)
         courses.addView(notes)
-        val knowSave = SectionSave(this).watch("notes", notes)
+        val knowSave = SectionSave(this).watch("notes", notes, "knowledge_notes")
         courses.addView(knowSave.button {
             prefs.courseNotes = notes.text.toString()
             true
@@ -604,8 +610,8 @@ class SettingsActivity : Activity() {
         timing.addView(pauseLab)
         val pausePicks = listOf(15 to "15 min", 30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h", -1 to "Until tomorrow")
         val timingSave = SectionSave(this)
-            .watch("dmin", readMin).watch("dmax", readMax)
-            .watch("pause", pause).watch("hour", perHour).watch("hist", history)
+            .watch("dmin", readMin, "timing_dmin").watch("dmax", readMax, "timing_dmax")
+            .watch("pause", pause, "timing_pause").watch("hour", perHour, "timing_hour").watch("hist", history, "timing_hist")
             .track("pchat", pauseChat.toString())
         val pauseOpts = pausePicks.map { it.first.toString() to it.second }.toMutableList()
         if (pauseOpts.none { it.first == pauseChat.toString() }) pauseOpts.add(pauseChat.toString() to PauseLen.label(pauseChat))
@@ -761,7 +767,7 @@ class SettingsActivity : Activity() {
         quiet.addView(qs)
         quiet.addView(UiKit.label(this, "End hour (24h)", 0.85f, false, UiKit.MUTED))
         quiet.addView(qe)
-        val quietSave = SectionSave(this).watch("qs", qs).watch("qe", qe)
+        val quietSave = SectionSave(this).watch("qs", qs, "quiet_start").watch("qe", qe, "quiet_end")
         quiet.addView(quietSave.button {
             prefs.quietStart = num(qs, 22)
             prefs.quietEnd = num(qe, 7)
@@ -1135,7 +1141,7 @@ class SettingsActivity : Activity() {
         }
         val name = UiKit.input(this, "Custom group name (exact, as shown in WhatsApp)", if (!isG1 && !isG2) cur else "")
         name.isEnabled = chosen == "custom"
-        track.track("which", chosen).watch("name", name)
+        track.track("which", chosen).watch("name", name, "group_name")
         val whichDd = UiKit.dropdown(this,
             listOf("g2" to GroupFlow.GROUP_2 + "  (default)", "g1" to GroupFlow.GROUP_1, "custom" to "Custom name"), chosen) { id ->
             chosen = id
@@ -1149,7 +1155,7 @@ class SettingsActivity : Activity() {
         val tpl = UiKit.input(this, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
         val dmin = UiKit.input(this, "Delay min (s)", prefs.groupDelayMin.toString(), number = true)
         val dmax = UiKit.input(this, "Delay max (s)", prefs.groupDelayMax.toString(), number = true)
-        track.watch("link", link).watch("tpl", tpl).watch("dmin", dmin).watch("dmax", dmax)
+        track.watch("link", link, "group_link").watch("tpl", tpl, "group_tpl").watch("dmin", dmin, "group_dmin").watch("dmax", dmax, "group_dmax")
         card.addView(UiKit.sectionHeading(this, "Group invite link"))
         card.addView(link)
         card.addView(UiKit.sectionHeading(this, "Invite message ({name} {link})"))
@@ -1233,12 +1239,26 @@ class SettingsActivity : Activity() {
             0.85f, false, UiKit.MUTED))
         val prompt = UiKit.input(this, "Instructions for the AI", prefs.systemPrompt, lines = 6)
         host.addView(prompt)
-        val personaSave = SectionSave(this).watch("prompt", prompt)
+        // A038: draft id "system_prompt" is restored after build() / rotation; Save stays green
+        val personaSave = SectionSave(this).watch("prompt", prompt, "system_prompt")
         host.addView(UiKit.button(this, "Reset to default text", primary = false) {
             prompt.setText(Prefs.DEFAULT_PROMPT)
         })
-        host.addView(personaSave.button {
-            prefs.systemPrompt = prompt.text.toString()
+        host.addView(personaSave.button(alreadySaved = SectionSave.ALREADY_PROMPT) {
+            val typed = prompt.text.toString()
+            val blank = typed.isBlank()
+            if (!prefs.setSystemPromptNow(typed)) {
+                android.widget.Toast.makeText(this, "Couldn't save the instructions. Try again.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                return@button false
+            }
+            if (blank) {
+                prompt.setText(Prefs.DEFAULT_PROMPT)
+                personaSave.markSaved(toast = false)
+                android.widget.Toast.makeText(this, "Empty box – default text restored",
+                    android.widget.Toast.LENGTH_LONG).show()
+                return@button false
+            }
             true
         })
     }
@@ -1359,7 +1379,7 @@ class SettingsActivity : Activity() {
         card.addView(UiKit.label(this, "Model", 0.85f, false, UiKit.MUTED))
         val m = UiKit.input(this, "Model (default ${prefs.defaultModel(p)})", prefs.model(p))
         card.addView(m)
-        val modelSave = SectionSave(this).watch("model", m)
+        val modelSave = SectionSave(this).watch("model", m, "model_$p")
         card.addView(modelSave.button {
             prefs.setModel(p, m.text.toString())
             true

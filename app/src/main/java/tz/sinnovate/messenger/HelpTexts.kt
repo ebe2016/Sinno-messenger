@@ -54,7 +54,7 @@ object HelpTexts {
         "lock_screen" to "Adds a lock-screen notification and a small SINNO panel for pause, sleep and auto-reply. Anyone holding the phone could use those controls. Customer messages are never shown there.",
         "confirm_clear" to "When on, Clear (and the swipe delete icon) asks for a second tap. When off, one tap removes the row straight away.",
         "keep_answered" to "Green (already answered) chats can stay on the Waiting list for 24 hours, or until you clear them yourself.",
-        "settings_ai" to "AI setup: pick the main AI and the fallback. Each provider below has its own Connect API button, model and key.",
+        "settings_ai" to "AI setup: pick the main AI and the fallback, and the instructions the AI follows (tap Save after you edit). The default text asks for short replies, a • or 1. 2. 3. list when several items are needed, and a blank line between short paragraphs when a reply is longer. A prompt you wrote yourself is not changed when SINNOGRAM updates; paste the new default if you want it. Each provider below has its own Connect API button, model and key.",
         "ai_jobs" to "AI jobs: the work the AI does for you (auto-reply, groups, photos, course answers, Officer hand-over, group check, instructions). Tap Open on a row to change it.",
         "ai_setup" to "Opens Settings at AI setup: main AI, fallback, and Connect API for each provider.",
         "ai_connect" to "Connect API opens the provider's key page. Copy the key there and come back: SINNOGRAM tests it with a free models check, saves it and shows Connected. Disconnect removes the key from this phone. You can also paste a key by hand.",
@@ -141,7 +141,7 @@ object HelpTexts {
         "current_rules" to "A short summary of groups, reply delay, sleep, quiet hours, pause and the hourly limit. Change the values in the sections below, or search for them at the top of Settings.",
         "activity_log" to "Recent messages SINNOGRAM read or sent. Tap a line to open that chat in WhatsApp. Refresh reloads the list; Clear empties it.",
 
-        "ai" to "AI setup: the main AI, fallback, and Connect API for each provider (OpenAI, Claude, Gemini).",
+        "ai" to "AI setup: the main AI, fallback, the instructions the AI follows (Save after you edit; lists use • or 1. 2. 3., longer replies use a blank line between short paragraphs), and Connect API for each provider (OpenAI, Claude, Gemini).",
         "backup" to "Backup mode for when a Cloud API bot is also answering. SINNOGRAM stays silent while the bot is active.",
         "update_progress" to "Shows the progress of an install or update from the first tap: Starting download, then % and MB, Verifying, Opening installer, then Installed or a clear error with Retry. The same status stays in a notification, including when another screen is in front.",
         "update_install" to "Downloads and installs the newer SINNOGRAM. A bar shows the download, then Verifying and Installing. The button is disabled while it runs so it cannot be double-tapped. If you back out of the Android installer, the status shows Cancelled and you can Retry.",

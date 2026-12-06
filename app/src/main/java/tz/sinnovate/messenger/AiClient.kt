@@ -119,9 +119,14 @@ object AiClient {
         }
     }
 
-    // Remove markdown marks so replies look typed by a person
-    private fun clean(t: String): String =
-        t.replace("**", "").replace("__", "").replace("#", "").trim().trim('"').trim()
+    // Strip markdown marks only so replies look typed by a person. Internal newlines,
+    // blank lines between paragraphs (\n\n) and leading "• " / "1." are kept
+    // (mirrored in tools/test_persona_save.py). Heading marks are removed only at
+    // the start of a line, so a mid-sentence # is left alone.
+    fun clean(t: String): String =
+        t.replace("**", "").replace("__", "")
+            .replace(Regex("(?m)^#+[ \t]*"), "")
+            .trim().trim('"').trim()
 
     // [P004] Merge back-to-back lines of the same role (text and photos) and start with "user"
     // (Claude and Gemini require alternating turns)

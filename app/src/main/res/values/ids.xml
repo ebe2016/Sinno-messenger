@@ -4,4 +4,6 @@
     <item name="info_on_dark" type="id" />
     <!-- A034: current value of a UiKit.dropdown (so a programmatic revert is not treated as a pick) -->
     <item name="dropdown_value" type="id" />
+    <!-- A038: true while a SectionSave button has unsaved changes (✔ Done uses this, not isEnabled) -->
+    <item name="section_save_dirty" type="id" />
 </resources>

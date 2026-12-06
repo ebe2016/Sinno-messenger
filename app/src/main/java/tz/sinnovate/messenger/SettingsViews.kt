@@ -286,11 +286,15 @@ class SettingsViews(
 
     // ---- Done / Not now ----
     private fun markDone(s: Section) {
-        // A035: a section can hold more than one Save (AI setup + its instructions); run each dirty one
+        // A035: a section can hold more than one Save (AI setup + its instructions); run each dirty one.
+        // A038: Save stays enabled when it is grey (so a tap can say "No changes to save").
+        // Dirty is the tag SectionSave puts on the button, not isEnabled.
         for (save in findSaves(s.card)) {
-            if (!save.isEnabled) continue
+            val dirty = save.getTag(R.id.section_save_dirty) as? Boolean ?: false
+            if (!dirty) continue
             save.performClick()
-            if (save.isEnabled) {   // the section's own Save refused (e.g. a value is missing)
+            val still = save.getTag(R.id.section_save_dirty) as? Boolean ?: false
+            if (still) {   // the section's own Save refused (e.g. a value is missing, or the prompt did not stick)
                 Toast.makeText(act, "Fix this section first, then tap ✔ Done", Toast.LENGTH_LONG).show()
                 return
             }

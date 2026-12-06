@@ -37,7 +37,7 @@ class Prefs(ctx: Context) {
     private fun long(k: String, d: Long) = spFor(k).getLong(k, d)
     private fun put(k: String, v: Long) = spFor(k).edit().putLong(k, v).apply()
 
-    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019() }
+    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038() }
 
     // A031: one-time move of secrets out of sinno_messenger into sinno_secure (first run).
     private fun migrateSecretsA031() {
@@ -129,6 +129,26 @@ class Prefs(ctx: Context) {
     var systemPrompt: String
         get() = str("system_prompt", DEFAULT_PROMPT)
         set(v) = put("system_prompt", v.ifBlank { DEFAULT_PROMPT })
+
+    // A038: write the prompt and wait until it is on disk, then read it back.
+    // Returns true only when the stored value is the text that should have been written
+    // (blank becomes DEFAULT_PROMPT).
+    fun setSystemPromptNow(raw: String): Boolean {
+        val written = raw.ifBlank { DEFAULT_PROMPT }
+        val ok = sp.edit().putString("system_prompt", written).commit()
+        return ok && str("system_prompt", DEFAULT_PROMPT) == written
+    }
+
+    // A038: one-time. If the prompt was never saved, or still equals the old default
+    // (the one that said "no bullet points"), switch to the new default. A custom
+    // prompt is left alone.
+    fun migratePromptA038() {
+        if (bool("prompt_migrated_a038", false)) return
+        if (shouldReplacePrompt(sp.contains("system_prompt"), sp.getString("system_prompt", null))) {
+            sp.edit().putString("system_prompt", DEFAULT_PROMPT).commit()
+        }
+        put("prompt_migrated_a038", true)
+    }
 
     // Reply in group chats (off by default: one-to-one only)
     var groups: Boolean
@@ -677,7 +697,8 @@ class Prefs(ctx: Context) {
         const val DEFAULT_INVITE =
             "Hello {name}, please join our SINNOVATE INSTITUTE WhatsApp group: {link}"
 
-        const val DEFAULT_PROMPT =
+        // A038: previous default (used only to detect installs that never edited the prompt)
+        const val OLD_DEFAULT_PROMPT =
             "You are replying to WhatsApp messages on behalf of Ismail (Sinnovate Institute, Tanzania). " +
             "Write like a real person typing on a phone: short, warm and natural, no bullet points, " +
             "no markdown, usually one to three sentences. Match the language of the customer's latest " +
@@ -685,6 +706,26 @@ class Prefs(ctx: Context) {
             "Ismail's decision or you are not sure, say he will get back to them shortly, in that same " +
             "language. Do not give specific tax figures, tax law or tax advice; say Ismail will follow " +
             "up on that personally."
+
+        const val DEFAULT_PROMPT =
+            "You are replying to WhatsApp messages on behalf of Ismail (Sinnovate Institute, Tanzania). " +
+            "Write like a real person typing on a phone: short, warm and natural, usually one to three " +
+            "sentences and never more than six. No markdown symbols such as ** or #. When the answer " +
+            "needs a list of items (for example courses, fees, documents, steps or dates), put each " +
+            "item on its own line as a bullet starting with \"• \", or as numbered lines (1. 2. 3.) " +
+            "when the order matters, instead of running them together in a sentence; keep each item " +
+            "short and add at most one short sentence before or after the list. When a reply is longer " +
+            "than about three sentences, break it into at least two short paragraphs separated by a " +
+            "blank line instead of one dense block. Answer only from the Sinnovate (svt.ac.tz) website " +
+            "knowledge base; if it does not have the answer, say Ismail will get back to them. Match " +
+            "the language of the customer's latest message exactly: English in, English out; Swahili " +
+            "in, Swahili out. If something needs Ismail's decision or you are not sure, say he will " +
+            "get back to them shortly, in that same language. Do not give specific tax figures, tax " +
+            "law or tax advice; say Ismail will follow up on that personally."
+
+        // Pure (mirrored in tools/test_persona_save.py)
+        fun shouldReplacePrompt(hasKey: Boolean, saved: String?): Boolean =
+            !hasKey || saved == OLD_DEFAULT_PROMPT
     }
 }
 

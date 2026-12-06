@@ -49,7 +49,8 @@ ok("translationY(h * 0.7f).alpha(0f)" in SV, "front card slides down and fades o
 ok('"◀ Previous"' in SV and '"Next ▶"' in SV and "sinno_deck_nav" in SV, "deck Previous / Next / position")
 ok("wrapBody" in SV and "s.body?.visibility" in SV and 'stepKey = if (stepKey == s.key' in SV, "Steps: one open at a time, numbered")
 ok('"$n. "' in SV, "step numbers")
-ok("findSave" in SV and '"section_save"' in SV and "save.performClick()" in SV, "Done runs the section Save")
+ok("findSave" in SV and '"section_save"' in SV and "save.performClick()" in SV
+   and "section_save_dirty" in SV, "Done runs each dirty Save using the dirty tag, not isEnabled")
 ok("Show only unattended" in SV and "prefs.settingsOnlyUnattended" in SV, "only unattended toggle")
 ok("SettingsQuery.matches(q, SettingsQuery.haystack(s.card" in SV and "searching ||" in SV, "search works in every view")
 ok("viewsUi.attach(c, empty)" in SA and "viewsUi.update(searchQuery)" in SA and "views?.let { it.update(q); return }" in SA, "wired into SettingsActivity")
