@@ -841,11 +841,6 @@ class FloatingBubble(private val svc: WaListenerService) {
         postCheckWatch = null
     }
 
-    private fun postCheckPerson(): Triple<String, String?, String>? {
-        val name = postCheckName ?: return null
-        return Triple(name, postCheckNumber, postCheckPkg)
-    }
-
     private fun rememberPostCheckChat(name: String, pkg: String, text: String) {
         postCheckName = name
         postCheckPkg = pkg
