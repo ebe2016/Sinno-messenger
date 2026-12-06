@@ -1529,7 +1529,7 @@ class FloatingBubble(
     private fun checkInviteQuickCard(): LinearLayout {
         val card = card()
         val sw = UiKit.switch(ctx, GroupInvitePolicy.SWITCH_LABEL, prefs.checkInviteAfterReply) { on ->
-            prefs.setCheckInviteAfterReply(on)
+            prefs.checkInviteAfterReply = on
             if (on) GroupAddAfterReply.resume(ctx)
             renderBody()
         }
@@ -1539,7 +1539,7 @@ class FloatingBubble(
             card.addView(text(GroupInvitePolicy.MODE_LABEL, size() - 2f, MUTED, false)
                 .apply { setPadding(0, dp(6), 0, 0) })
             val dd = UiKit.dropdown(ctx, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { id ->
-                prefs.setInviteIfNotJoined(id)
+                prefs.inviteIfNotJoined = id
                 renderBody()
             }
             InfoMode.mark(dd, "invite_if_not_joined")

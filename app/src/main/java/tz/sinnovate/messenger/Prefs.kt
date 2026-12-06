@@ -511,16 +511,6 @@ class Prefs(ctx: Context) {
         }
     }
 
-    fun setCheckInviteAfterReply(on: Boolean) {
-        put("check_invite_after_reply", on)
-        applyCheckInviteLegacy()
-    }
-
-    fun setInviteIfNotJoined(mode: String) {
-        put("invite_if_not_joined", GroupInvitePolicy.normMode(mode))
-        applyCheckInviteLegacy()
-    }
-
     // After a change to the older controls, refresh the A040 switch and dropdown.
     fun syncCheckInviteFromLegacy() {
         val (on, mode) = GroupInvitePolicy.fromLegacy(

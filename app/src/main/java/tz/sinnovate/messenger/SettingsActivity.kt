@@ -1133,7 +1133,7 @@ class SettingsActivity : Activity() {
         val link = UiKit.input(this, "Group invite link", prefs.groupInviteLink)
         lateinit var refreshInviteWarn: () -> Unit
         val checkSw = UiKit.switch(this, GroupInvitePolicy.SWITCH_LABEL, prefs.checkInviteAfterReply) { on ->
-            prefs.setCheckInviteAfterReply(on)
+            prefs.checkInviteAfterReply = on
             if (on) GroupAddAfterReply.resume(this)
             refreshInviteWarn()
         }
@@ -1144,7 +1144,7 @@ class SettingsActivity : Activity() {
             0.85f, false, UiKit.MUTED))
         card.addView(UiKit.sectionHeading(this, GroupInvitePolicy.MODE_LABEL))
         val modeDd = UiKit.dropdown(this, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { id ->
-            prefs.setInviteIfNotJoined(id)
+            prefs.inviteIfNotJoined = id
             refreshInviteWarn()
         }
         InfoMode.mark(modeDd, "invite_if_not_joined")
