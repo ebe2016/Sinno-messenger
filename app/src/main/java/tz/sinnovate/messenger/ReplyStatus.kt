@@ -1,11 +1,12 @@
 /*
  * File: ReplyStatus.kt
- * Purpose: The compact title-bar badge that shows why SINNO is not auto-replying.
+ * Purpose: The compact title-bar badge that shows why SINNO is not auto-replying, or that it is on (A032).
  * What it does: Picks the most important state — Sleeping (schedule or Sleep now), then
- *               Quiet hours, then Auto-reply off — and paints a small pill in the title bar.
- *               When none of those apply the badge is hidden, so the bar stays uncluttered.
+ *               Quiet hours (those two stay as text pills), then an emoji: 😴 when Auto-reply
+ *               is off (messages recorded but not answered) or 😊 when Auto-reply is on.
+ *               Both emoji states are visible and tappable, and open the Auto-reply switch.
  *               It updates itself when the window starts or ends, and when a setting changes.
- * Created: 2026-12-06 (A019)
+ * Created: 2026-12-06 (A019), A032: emoji for Auto-reply on / off
  */
 package tz.sinnovate.messenger
 
@@ -25,6 +26,11 @@ import java.util.Calendar
 import java.util.WeakHashMap
 
 object ReplyStatus {
+
+    const val EMOJI_AUTO_OFF = "😴"
+    const val EMOJI_AUTO_ON = "😊"
+    const val DESC_AUTO_OFF = "Auto-reply off: messages recorded, not answered"
+    const val DESC_AUTO_ON = "Auto-reply on"
 
     enum class Kind { SLEEPING, QUIET, AUTO_OFF, AWAKE }
 
@@ -57,9 +63,9 @@ object ReplyStatus {
             SleepSchedule.inQuietHours(prefs, now) ->
                 State(Kind.QUIET, "Quiet hours", "status_quiet")
             !prefs.enabled ->
-                State(Kind.AUTO_OFF, "Auto off", "status_auto_off")
+                State(Kind.AUTO_OFF, EMOJI_AUTO_OFF, "status_auto_off")
             else ->
-                State(Kind.AWAKE, "", "")
+                State(Kind.AWAKE, EMOJI_AUTO_ON, "status_auto_on")
         }
 
     // When the badge should next change (sleep start/end, Sleep now end, or a quiet-hours hour)
@@ -104,7 +110,8 @@ object ReplyStatus {
         }
     }
 
-    // A compact pill for a title bar. Hidden while awake. Tapping opens the matching setting.
+    // A compact pill for a title bar (Sleeping / Quiet hours text, or the Auto-reply emoji).
+    // Tapping opens the matching setting. Live-updates when the Auto-reply switch changes.
     fun badge(ctx: Context, compact: Boolean, onTap: (Kind) -> Unit): View {
         val d = ctx.resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
@@ -125,12 +132,20 @@ object ReplyStatus {
         box.addView(lab)
         fun paint() {
             val st = of(Prefs(ctx))
-            if (st.kind == Kind.AWAKE) {
-                box.visibility = View.GONE
-                box.contentDescription = "Awake"
+            box.visibility = View.VISIBLE
+            // A032: Auto-reply on (😊) and off (😴) are emoji-only; Sleeping / Quiet hours stay as text pills.
+            if (st.kind == Kind.AUTO_OFF || st.kind == Kind.AWAKE) {
+                icon.visibility = View.GONE
+                icon.setImageDrawable(null)
+                lab.text = st.label
+                lab.setTextColor(0xFFFFFFFF.toInt())
+                lab.setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, if (compact) 14f else 16f))
+                box.background = null
+                box.contentDescription = if (st.kind == Kind.AWAKE) DESC_AUTO_ON else DESC_AUTO_OFF
+                InfoMode.mark(box, st.help)
                 return
             }
-            box.visibility = View.VISIBLE
+            lab.setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, if (compact) 10f else 11f))
             val label = when {
                 compact && st.kind == Kind.QUIET -> "Quiet"
                 else -> st.label
@@ -158,8 +173,7 @@ object ReplyStatus {
             InfoMode.mark(box, st.help)
         }
         box.setOnClickListener {
-            val k = of(Prefs(ctx)).kind
-            if (k != Kind.AWAKE) onTap(k)
+            onTap(of(Prefs(ctx)).kind)
         }
         watch(box) { paint() }
         return box
@@ -169,8 +183,8 @@ object ReplyStatus {
         when (kind) {
             Kind.SLEEPING -> SettingsActivity.openProfile(ctx, "sleep")
             Kind.QUIET -> SettingsActivity.openProfile(ctx, "quiet")
-            Kind.AUTO_OFF -> SettingsActivity.openFilter(ctx, TabSettings.FILTER_WAITING, "send")
-            Kind.AWAKE -> { }
+            Kind.AUTO_OFF, Kind.AWAKE ->
+                SettingsActivity.openFilter(ctx, TabSettings.FILTER_WAITING, "send")
         }
     }
 

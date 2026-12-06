@@ -28,7 +28,7 @@
  *     about / version
  *   App settings   (no filter)  — "App settings" from Profile; search is intact; every section
  *
- * Badge taps: Sleeping / Quiet hours → Profile at sleep / quiet. Auto off → Waiting/Quick
+ * Badge taps: Sleeping / Quiet hours → Profile at sleep / quiet. Auto-reply 😴 / 😊 → Waiting/Quick
  * auto-reply section.
  */
 package tz.sinnovate.messenger

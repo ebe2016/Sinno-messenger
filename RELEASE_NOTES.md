@@ -1,3 +1,11 @@
+A032 – Auto-reply status in the title bar is now an emoji: 😊 when Auto-reply is on, 😴 when it is off (messages are recorded but not answered). Both are tappable and open the Auto-reply switch. Sleeping and Quiet hours text badges are unchanged and still take priority.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Title-bar badge. The old "Auto off" text is replaced by 😴 when the Auto-reply switch is off, and the badge is no longer hidden when Auto-reply is on — it shows 😊 instead. Both emoji are on the main screen top bar and the floating bubble title bar (compact and full), sized with the app text size, with the spoken labels "Auto-reply on" and "Auto-reply off: messages recorded, not answered". Tapping either opens the Auto-reply switch in Waiting settings (the same place "Auto off" already went). The badge updates as soon as you flip the switch. Sleeping and Quiet hours stay as the same text pills and still come first when those windows are running.
+
+tools/test_reply_status.py covers the emoji per state, that Auto-reply-on is visible, that both taps open the Auto-reply switch, and that Sleeping / Quiet hours are unchanged. A029–A031 behaviour is otherwise unchanged. Package id and signing key are unchanged, so this installs over A031. The release file is SINNOGRAM_A032.apk (exactly one APK).
+
 A031 – your data survives a reinstall (Android backup + one full backup file), and a SINNOGRAM account (email code or Google).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

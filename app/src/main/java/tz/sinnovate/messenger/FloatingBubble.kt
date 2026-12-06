@@ -24,7 +24,7 @@
  *               ver014: default is show on all apps; gear/Settings choose all vs WhatsApp only.
  *               A018: ☰ modules drawer, profile menu, ⋮ window layout, version at the top right, sleep gear on
  *               the top card, reply delay, automatic update prompt, and it steps aside for other windows.
- *               A019: a live Sleeping / Quiet hours / Auto off badge in the title bar, and a small
+ *               A019/A032: a live Sleeping / Quiet hours / Auto-reply emoji (😴 off, 😊 on) badge in the title bar, and a small
  *               moon on the floating icon while asleep. One title-bar gear holds every setting
  *               (with a search bar and clearly divided sections); the small standalone gears are gone.
  *               A019 also restores the icon once a blocking window is gone, and ignores stale
@@ -908,8 +908,7 @@ class FloatingBubble(
             closeSheet()
             when (kind) {
                 ReplyStatus.Kind.SLEEPING, ReplyStatus.Kind.QUIET -> openGear("sleep")
-                ReplyStatus.Kind.AUTO_OFF -> openGear("send")
-                ReplyStatus.Kind.AWAKE -> { }
+                ReplyStatus.Kind.AUTO_OFF, ReplyStatus.Kind.AWAKE -> openGear("send")
             }
         }
         statusChip = status

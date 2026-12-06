@@ -5,7 +5,7 @@
  *               Settings panel in one tap (A020). Text size and Save size live in that panel.
  *               and updates), a title-bar Info 'i', white cards, labels, inputs, switches and buttons, all sized
  *               from the chosen text size.
- *               A019: a compact Sleeping / Quiet hours / Auto off badge in the title bar, live-updated.
+ *               A019/A032: a compact Sleeping / Quiet hours / Auto-reply emoji (😴 off, 😊 on) badge in the title bar, live-updated.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -101,7 +101,7 @@ object UiKit {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(act) * 1.25f)
             setPadding(dp(act, 6), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        // A019: one compact badge — Sleeping, Quiet hours, or Auto off — hidden while awake
+        // A019/A032: Sleeping / Quiet hours text, or 😴 / 😊 for Auto-reply off / on (always visible, live)
         val status = ReplyStatus.badge(act, compact = false) { kind -> ReplyStatus.openSetting(act, kind) }
         bar.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { rightMargin = dp(act, 4); leftMargin = dp(act, 4) })
