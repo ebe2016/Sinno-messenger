@@ -1,3 +1,22 @@
+A043 – A ⚙ settings gear beside each Quick actions button and each tab heading.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+On the main screen, every Quick actions button that has settings now has a small ⚙ beside it (48 dp, with a spoken description), and each tab heading (Quick actions, Officer, Waiting) has a ⚙ under it. Tap a ⚙ and that item's settings open right there, directly under the button or heading; tap it again, or tap ✔ Done, to fold them. Only one panel is open at a time, and switching tab folds it. The panels use the same settings as the full ⚙ Settings screen, so a change in either place shows in both. Panels with typed fields have a Save button (grey until you change something); ✔ Done saves any pending change and then folds the panel. Switches and dropdowns apply at once. Every panel also has "More settings…", which opens the matching full Settings section.
+
+What each ⚙ shows:
+• SINNO, reply to this chat / Reply now: Send mode (Manual / Automatic, with the confirm when switching to Automatic), reply delay shortest/longest, and "Quote the customer's message when it isn't the latest".
+• Send course link: your extra course notes for the AI (the link itself comes from the svt.ac.tz course data).
+• Pause AI: pause length, "Pause auto-reply after I reply myself" and its length.
+• Sleep now until… (or Wake now): Sleep schedule on/off with start and end times, and Quiet hours on/off with start and end hours.
+• Send to Officer list: Confirm before clearing, Keep answered chats.
+• Check WhatsApp group: the "Check SINNOVATE INSTITUTE GROUP 2 after each reply" switch, the "If the customer is not in the group" dropdown, default group, invite link and invite message. The A040 card stays too.
+• Auto-reply: Reply in group chats, Pause after I reply myself, most replies per chat per hour.
+• Quick actions tab: which quick-action buttons are shown. Officer tab: Confirm before clearing, Keep answered chats. Waiting tab: those two plus Hide group chats from Waiting and Reply in group chats.
+Buttons with no settings (Stop, Share report) have no gear. Time pickers are dropdowns in 30-minute steps here; use the full Settings screen for any other time.
+
+tools/test_quick_gears.py covers the panels, the one-at-a-time rule, the shared settings and the 48 dp gears. Package id and signing key are unchanged, so this installs over A042. The release file is SINNOGRAM_A043.apk (exactly one APK).
+
 A042 – Settings: a slimmer top bar, and your own order for the sections.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

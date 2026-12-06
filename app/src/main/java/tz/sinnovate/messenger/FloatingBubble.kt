@@ -179,6 +179,55 @@ class FloatingBubble(
     private var updateStatus: String? = null
     private var lastOpenChatName: String? = "__unset__"
     private var pauseGearOpen = false
+
+    // A043: which inline ⚙ settings panel is open under a Quick actions button or tab (one at a time)
+    private var quickGear: String? = null
+    private val gearPanels by lazy {
+        QuickGearPanels(ctx, prefs, overlay = !embedded,
+            openSettings = { openGear(it) }, onDone = { closeQuickGear() }, rerender = { renderBody() })
+    }
+
+    private fun toggleQuickGear(id: String) {
+        quickGear = QuickGearPanels.nextOpen(quickGear, id)
+        setPanelFocusable(sleepNowOpen || (quickGear in QuickGearPanels.NEEDS_KEYBOARD))
+        renderBody()
+    }
+
+    private fun closeQuickGear() {
+        quickGear = null
+        setPanelFocusable(sleepNowOpen)
+        renderBody()
+    }
+
+    // 48dp tappable gear with a description; tinted solid while its panel is open
+    private fun gearButton(id: String, desc: String): ImageView = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_gear)
+        setColorFilter(if (quickGear == id) GREEN else GREEN_DARK)
+        contentDescription = desc
+        alpha = if (quickGear == id) 1f else 0.85f
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        InfoMode.mark(this, "quick_gear")
+        setOnClickListener { toggleQuickGear(id) }
+    }
+
+    // A button with its ⚙ beside it; the button keeps all the remaining width
+    private fun gearRow(btn: View, id: String, desc: String): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(6), 0, 0) }
+            btn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, dp(2), 0) }
+            addView(btn)
+            addView(gearButton(id, desc))
+        }
+
+    private fun addGearPanel(b: LinearLayout, id: String) {
+        if (quickGear == id) b.addView(gearPanels.build(id))
+    }
     private var sleepGearOpen = false
     private var sleepNowOpen = false
     private var groupGearOpen = false
@@ -1297,12 +1346,27 @@ class FloatingBubble(
             "waiting" to ("Waiting (${waitRed.size})" to "tab_waiting")
         ).forEach { (id, pair) ->
             val (label, help) = pair
-            val c = chip(label, prefs.panelTab == id) { prefs.panelTab = id; listGearOpen = false; SwipeRevealRow.closeOpen(); renderBody() }
+            val c = chip(label, prefs.panelTab == id) { prefs.panelTab = id; listGearOpen = false; quickGear = null; setPanelFocusable(sleepNowOpen); SwipeRevealRow.closeOpen(); renderBody() }
             InfoMode.mark(c, help)
             tabs.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         b.addView(tabRow)
+        // A043: a ⚙ under each tab heading; it opens that tab's settings inline
+        val tabGears = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("quick" to "Quick actions", "officer" to "Officer", "waiting" to "Waiting").forEach { (tabId, name) ->
+            val gid = "tab_$tabId"
+            val cell = LinearLayout(ctx).apply { gravity = Gravity.CENTER }
+            cell.addView(gearButton(gid, "$name settings").apply {
+                setOnClickListener {
+                    if (prefs.panelTab != tabId) { prefs.panelTab = tabId; listGearOpen = false; quickGear = gid; setPanelFocusable(sleepNowOpen); renderBody() }
+                    else toggleQuickGear(gid)
+                }
+            })
+            tabGears.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        b.addView(tabGears)
+        addGearPanel(b, "tab_${prefs.panelTab}")
         when (prefs.panelTab) {
             "officer" -> {
                 if (off.isEmpty()) b.addView(text("Nothing for the Officer.", size(), MUTED, false))
@@ -1425,7 +1489,9 @@ class FloatingBubble(
             replyNow.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             InfoMode.mark(replyNow, "reply_now")
             replyRow.addView(replyNow)
+            replyRow.addView(gearButton("reply", "SINNO reply and Reply now settings"))
             b.addView(replyRow)
+            addGearPanel(b, "reply")
             if (waitingOpen) {
                 b.addView(text("This chat is waiting. Reply now writes the answer into WhatsApp.",
                     size() - 2f, INK, false).apply { setPadding(dp(4), dp(2), 0, dp(4)) })
@@ -1440,7 +1506,8 @@ class FloatingBubble(
             val course = pill("🔗  Send course link", false) { withOpenChat { screenReply(courseOnly = true) } }
             styleQuickAction(course, busy = quickBusy)
             InfoMode.mark(course, "course")
-            b.addView(course)
+            b.addView(gearRow(course, "course", "Send course link settings"))
+            addGearPanel(b, "course")
             if (open == null && !prefs.quickAction("reply")) {
                 noChatHint(b)
             }
@@ -1454,7 +1521,8 @@ class FloatingBubble(
                     renderBody()
                 }
             InfoMode.mark(pauseBtn, "pause")
-            b.addView(pauseBtn)
+            b.addView(gearRow(pauseBtn, "pause", "Pause AI settings"))
+            addGearPanel(b, "pause")
         }
         if (SleepSchedule.overrideActive(prefs)) {
             val wake = pill("☀  Wake now", false) {
@@ -1465,7 +1533,7 @@ class FloatingBubble(
                 renderBody()
             }
             InfoMode.mark(wake, "wake_now")
-            b.addView(wake)
+            b.addView(gearRow(wake, "sleep", "Sleep and quiet hours settings"))
         } else {
             val slp = pill("😴  Sleep now until…", false) {
                 sleepNowOpen = !sleepNowOpen
@@ -1473,8 +1541,9 @@ class FloatingBubble(
                 renderBody()
             }
             InfoMode.mark(slp, "sleep_now")
-            b.addView(slp)
+            b.addView(gearRow(slp, "sleep", "Sleep and quiet hours settings"))
         }
+        addGearPanel(b, "sleep")
         if (sleepNowOpen && !SleepSchedule.overrideActive(prefs)) b.addView(sleepNowPicker())
         if (prefs.quickAction("officer")) {
             val offBtn = pill("🧑‍💼  Send to Officer list", false) {
@@ -1486,14 +1555,16 @@ class FloatingBubble(
                 quickStatus = "$name added to Officer to respond"; renderBody()
             }
             InfoMode.mark(offBtn, "officer_send")
-            b.addView(offBtn)
+            b.addView(gearRow(offBtn, "officer", "Officer list settings"))
+            addGearPanel(b, "officer")
         }
         // Check WhatsApp group
         val groupBtn = pill(if (groupCheck?.running == true) "👥  Checking group…" else "👥  Check WhatsApp group", false) {
                 startGroupCheck()
             }
         InfoMode.mark(groupBtn, "group_check")
-        b.addView(groupBtn)
+        b.addView(gearRow(groupBtn, "group", "Check WhatsApp group settings"))
+        addGearPanel(b, "group")
         groupProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         if (groupCheck?.running == true) b.addView(pill("■  Stop", false) { groupCheck?.requestStop(); groupProgress = "Stopping…" ; renderBody() })
         groupReport?.let { rep ->
@@ -1510,7 +1581,11 @@ class FloatingBubble(
                 setOnCheckedChangeListener { _, on -> prefs.enabled = on; toast(if (on) "Auto-reply ON" else "Auto-reply OFF"); svc?.onAutoReplyToggled() }
             }
             InfoMode.mark(sw, "auto_reply")
-            box.addView(sw)
+            val swRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            swRow.addView(sw, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            swRow.addView(gearButton("auto", "Auto-reply settings"))
+            box.addView(swRow)
+            if (quickGear == "auto") box.addView(gearPanels.build("auto"))
             b.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(0, dp(8), 0, 0) })
         }

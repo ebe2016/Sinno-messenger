@@ -10,7 +10,7 @@ def ok(c, m):
         print("FAIL:", m); sys.exit(1)
 
 G = (ROOT / "app/build.gradle.kts").read_text()
-ok("versionCode = 41" in G and 'versionName = "A041"' in G, "A041 = versionCode 41")
+ok(int(re.search(r"versionCode = (\d+)", G).group(1)) >= 41, "version at least A041")
 
 # ---- deferReason mirror ----
 FRESH = 30 * 60_000

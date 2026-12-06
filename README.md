@@ -43,6 +43,9 @@ Not sure what is missing? SINNOGRAM lists every unfinished step each time you op
 ## Instructions for the AI (A038)
 The box in ⚙ → **AI setup** keeps unsaved typing if the screen redraws. Tap **Save** after you edit (it says "This is already the saved text" when nothing changed). The default text now allows a • or 1. 2. 3. list and a blank line between short paragraphs. If you had written your own instructions, they are not changed by this update — paste the new default over them if you want those rules.
 
+## A043
+A ⚙ beside each Quick actions button and under each tab heading (Quick actions, Officer, Waiting) opens that item's settings inline; tap again or ✔ Done to fold. Same settings as ⚙ → Settings.
+
 ## A041
 - The Group 2 check runs right after a sent reply, even in quiet hours. A line on Quick actions shows what it did (joined / invited / waiting / skipped and why).
 - **Quote the customer's message when it isn't the latest** (on by default, ⚙ → Auto-reply / Send mode). SINNO quotes the message it answers when newer messages are below it.
