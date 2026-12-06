@@ -14,6 +14,8 @@
  *               remembered per group and skipped next time; invite-sent people are retried on
  *               the next run but not invited again. Never runs while the screen is off.
  *               Delays between contacts so WhatsApp is less likely to restrict the account.
+ *               A036: recognises WhatsApp's "Couldn't add … invite them privately" dialog,
+ *               taps its Invite button and then Send (no saved link needed for that path).
  * Created: 2026-12-05 (ver009); contact-info flow rewritten in ver012
  */
 package tz.sinnovate.messenger
@@ -64,6 +66,9 @@ class GroupCheck(
     )
     private val cantAdd = listOf(
         "can't add", "cannot add", "can't be added", "could not add", "unable to add",
+        // A036: WhatsApp's "Couldn't add +255… to 1 group. You can invite them privately to join."
+        "couldn't add", "couldn\u2019t add", "can\u2019t add", "invite them privately", "invite privately",
+        "haikuweza kumwongeza", "imeshindwa kuongeza", "mwalike faraghani",
         "only invite", "invite only", "via link", "privacy",
         "haiwezi kuongeza", "hakuwezi", "alika tu", "kiungo tu"
     )
@@ -300,11 +305,17 @@ class GroupCheck(
 
         // Step 6: wait for the result
         var blocked = false
+        fun blockedNow(): Boolean {
+            val w = a11y.screenWords().replace('\u2019', '\'')
+            return cantAdd.any { w.contains(it.replace('\u2019', '\'')) } || inviteBtn.any { w.contains(it) }
+        }
         val closed = waitFor(9_000) {
-            val w = a11y.screenWords()
-            if (cantAdd.any { w.contains(it) } || inviteBtn.any { w.contains(it) }) { blocked = true; true }
+            if (blockedNow()) { blocked = true; true }
             else GroupFlow.selectedOf(a11y.visibleTexts()) == null
         }
+        // A036: the "Couldn't add … invite them privately" dialog can appear just after the
+        // group list closes – watch a little longer before calling it added
+        if (closed && !blocked) blocked = waitFor(2_500) { blockedNow() }
         if (blocked) return maybeInvite(p, number, group, a11y, "privacy or invite-only")
         if (!closed) {
             return maybeInvite(p, number, group, a11y, "failed: confirm add – screen did not close")
@@ -375,10 +386,20 @@ class GroupCheck(
             backToChat(a11y)
             return Row(p.name, "failed", "$why – invite already sent in an earlier run")
         }
-        val link = prefs.groupInviteLink
-        if (link.isBlank()) {
+        // A036: WhatsApp's own "Couldn't add … / Cancel · Invite" dialog: tap Invite (no link needed),
+        // then Send on the invite screen that opens
+        if (a11y.clickExactText(listOf("invite", "alika"))) {
+            sleep(1500)
+            val sentInvite = a11y.clickExactText(listOf("send invite", "tuma mwaliko", "send", "tuma")) ||
+                a11y.clickPhrase(listOf("send invite", "tuma mwaliko", "send", "tuma"))
+            sleep(1200)
+            if (sentInvite) {
+                store.markInvited(group, number, p.name)
+                backToChat(a11y)
+                return Row(p.name, "invite sent", "via WhatsApp Invite (private invite)")
+            }
             backToChat(a11y)
-            return Row(p.name, "failed", "$why – no invite link set")
+            return Row(p.name, "failed", "$why – tapped Invite but WhatsApp's Send button was not found")
         }
 
         // Prefer WhatsApp's own invite button if it is on screen
@@ -391,6 +412,13 @@ class GroupCheck(
             store.markInvited(group, number, p.name)
             backToChat(a11y)
             return Row(p.name, "invite sent", "via WhatsApp invite button")
+        }
+
+        // Fallback (typed message) needs the group's invite link
+        val link = prefs.groupInviteLink
+        if (link.isBlank()) {
+            backToChat(a11y)
+            return Row(p.name, "failed", "$why – no WhatsApp Invite button and no invite link set")
         }
 
         // Fall back: open the chat and send the template once

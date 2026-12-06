@@ -1,3 +1,11 @@
+A036 – Add to group: SINNOGRAM now taps Invite when WhatsApp cannot add someone.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+When WhatsApp says "Couldn't add +255… to 1 group. You can invite them privately to join." (the person's privacy settings block adding), SINNOGRAM used to stop there and could even record the person as added. Now it recognises that message (English and Swahili), taps Invite, then taps Send on WhatsApp's invite screen, and records "invite sent" in the group report. This works without a saved invite link; the saved link is only used when WhatsApp shows no Invite button. It also waits a moment after the group list closes, because that message can appear a second later. People who were already sent an invite are still not invited twice (the "Invite when adding fails" setting still turns this off).
+
+Package id and signing key are unchanged, so this installs over A035. The release file is SINNOGRAM_A036.apk (exactly one APK).
+
 A035 – "How the AI should reply" is now inside Settings → AI setup.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
