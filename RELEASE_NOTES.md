@@ -1,3 +1,23 @@
+A031 – your data survives a reinstall (Android backup + one full backup file), and a SINNOGRAM account (email code or Google).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Supabase dashboard steps (needed for sign-up to work; project pxukoerbpfjoxogzyvlr):
+1. Authentication → Email Templates → "Magic Link" and "Confirm signup": put the code in the email body with {{ .Token }} (for example "Your SINNOGRAM code is {{ .Token }}"). Without it the email has only a link and there is no 6-digit code to type.
+2. Authentication → SMTP Settings (Emails): turn on custom SMTP (your own mail server or a provider). Supabase's built-in mailer only sends a few emails per hour.
+3. Authentication → URL Configuration → Redirect URLs: add sinnogram://auth-callback (needed for "Sign in with Google" to come back to the app).
+4. Authentication → Sign In / Providers: Email and Google must be on (they are on now). Phone stays off; SINNOGRAM never sends SMS.
+
+Data survives reinstall. Android Auto Backup is now on (allowBackup, backup_rules for Android ≤ 11, data_extraction_rules for cloud backup and device transfer on 12+). It keeps settings (sinno_messenger), chat histories (sinno_messenger_chats), stats (sinno_stats) and the data files: Waiting / answered (chats.json), log.jsonl, auto_reply_log.json, reply_queue.json, officer.json, group files, group_add_after_reply.json and the profile photo. Imported chat photos are left out (Android's 25 MB limit). Secrets are never backed up: AI keys, the PIN and lock state moved to their own file (sinno_secure, moved automatically on first run) and the sign-in session is in an encrypted file (sinno_auth); both are excluded.
+
+Full backup file. Profile → Backup and restore: Save full backup to Downloads/SINNO, Share full backup (Drive, WhatsApp…), Restore from a backup file… (opens at Downloads/SINNO, checks the file, shows how many settings, chats, Waiting entries, log lines, queue items and stats it has, then Merge or Replace). Old settings-only backup files still restore. Automatic backup Off / Daily / Weekly (default Weekly) keeps the newest 3 in Downloads/SINNO.
+
+First launch after install. If Android restored your data you see "Restored from backup" once. On a brand-new install you get "Restore from a backup file?" with Choose file and Start fresh.
+
+Account. On first launch SINNOGRAM offers Sign in / Sign up (Later skips it; the app works without an account), and Profile has "Sign in / Sign up". Enter your email (required) and phone (optional, leave blank to skip), tap Send code, and type the 6-digit code from the email. Resend is locked for 60 s with a countdown; Change email goes back. Errors are shown plainly: wrong code, "Code expired, tap Resend", too many tries, no internet. Or tap Sign in with Google (a Chrome Custom Tab; same verified email = same account). A phone number is saved to your account details only (no SMS) and can be changed in Profile. You stay signed in (the session is renewed on each launch); Profile shows your email, phone and Sign out.
+
+tools/test_backup_restore.py and tools/test_auth.py cover the backup rules (secrets excluded), the backup file format, import / merge / replace, the restore card, auto backup, the email-code requests and errors, the resend lock, phone normalising, Google PKCE / redirect and session refresh. A029 / A030 behaviour is unchanged. Package id and signing key are unchanged, so this installs over A030. The release file is SINNOGRAM_A031.apk (exactly one APK).
+
 A030 – in-app "Allow SINNOGRAM to install its updates?" card, Google Play Protect guidance, A029 fixes kept.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store. (First install from Chrome: Play Protect shows its warning before SINNOGRAM can show anything, so these two taps are done on Android's screen.)
