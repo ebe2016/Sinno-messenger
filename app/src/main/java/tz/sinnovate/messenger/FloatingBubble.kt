@@ -229,7 +229,7 @@ class FloatingBubble(
 
     fun refreshEmbedded() {
         if (!embedded) return
-        try { refreshStrips(); renderBody(); refreshBadge() } catch (_: Exception) { }
+        try { refreshUpdateBanner(); renderBody(); refreshBadge() } catch (_: Exception) { }
     }
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
 
