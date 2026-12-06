@@ -11,6 +11,7 @@ import android.content.Intent
 class CatchUpReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         WaListenerService.instance?.catchUpWaiting("scheduled")
+        GroupAddAfterReply.resume(context)
     }
 
     companion object {

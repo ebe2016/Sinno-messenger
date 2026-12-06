@@ -87,6 +87,38 @@ class Prefs(ctx: Context) {
     fun hideGroupFromWaiting(isGroup: Boolean): Boolean =
         isGroup && !groups && hideGroupsFromWaiting
 
+    // A026: group auto-replies need the admin's approval by default. Turning this off
+    // (confirm dialog) lets groups be auto-replied when the groups switch is also on.
+    var groupApprovalRequired: Boolean
+        get() = bool("group_approval_required", true)
+        set(v) = put("group_approval_required", v)
+
+    // Per-group standing approval (chat key or lowercase name). Default none.
+    fun isGroupAutoAllowed(chatKey: String, name: String): Boolean {
+        val s = groupAllowSet()
+        return chatKey in s || name.trim().lowercase() in s
+    }
+    fun setGroupAutoAllowed(chatKey: String, name: String, on: Boolean) {
+        val s = groupAllowSet()
+        if (on) { s.add(chatKey); if (name.isNotBlank()) s.add(name.trim().lowercase()) }
+        else { s.remove(chatKey); s.remove(name.trim().lowercase()) }
+        put("group_auto_allow", s.filter { it.isNotBlank() }.joinToString("
+"))
+    }
+    private fun groupAllowSet(): MutableSet<String> =
+        str("group_auto_allow", "").split("
+").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+
+    // A026: one-shot purge of persisted group ReplyQueue jobs after the safety fix.
+    var purgedGroupJobsA026: Boolean
+        get() = bool("purged_group_jobs_a026", false)
+        set(v) = put("purged_group_jobs_a026", v)
+
+    // A026: pause auto-reply after a manual reply. Default off — the next customer message is answered as normal.
+    var pauseAfterManualReply: Boolean
+        get() = bool("pause_after_manual_reply", false)
+        set(v) = put("pause_after_manual_reply", v)
+
     // Which WhatsApp apps to watch
     var watchWhatsApp: Boolean
         get() = bool("watch_wa", true)
@@ -189,7 +221,7 @@ class Prefs(ctx: Context) {
         get() = int("quiet_end", 7)
         set(v) { put("quiet_end", v.coerceIn(0, 23)); ReplyStatus.notifyChanged() }
 
-    // Pause a chat for this many minutes after you reply yourself (viewing a chat does not pause)
+    // Minutes to pause a chat when "Pause auto-reply after I reply myself" is on (default off)
     var pauseMinutes: Int
         get() = int("pause_min", 60)
         set(v) = put("pause_min", v.coerceIn(0, 10080))
@@ -369,6 +401,11 @@ class Prefs(ctx: Context) {
             else -> "manual"
         })
 
+    // A026: after an auto-reply is actually sent, queue a check/add to the default
+    // SINNOVATE group for that 1-to-1 sender. Default on.
+    var addToGroupAfterAutoReply: Boolean
+        get() = bool("add_group_after_auto_reply", true)
+        set(v) = put("add_group_after_auto_reply", v)
 
     // ---- A018 ----------------------------------------------------------------------------
 

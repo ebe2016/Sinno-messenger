@@ -38,6 +38,18 @@ class GroupCheck(
         private set
     @Volatile private var stop = false
 
+    companion object {
+        @Volatile var busy = false
+            private set
+        private val gate = Any()
+        fun tryBegin(): Boolean = synchronized(gate) {
+            if (busy) return false
+            busy = true
+            true
+        }
+        fun end() { synchronized(gate) { busy = false } }
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val rnd = Random()
 
@@ -61,9 +73,13 @@ class GroupCheck(
 
     fun start() {
         if (running) return
+        if (!tryBegin()) return
         running = true
         stop = false
-        Thread({ run() }, "group-check").start()
+        Thread({
+            try { run() }
+            finally { running = false; end() }
+        }, "group-check").start()
     }
 
     // ver016: check (or add) a single contact who is already in an open 1-to-1 chat.
@@ -74,7 +90,7 @@ class GroupCheck(
         alreadyOpen: Boolean = true,
         onResult: (Row) -> Unit
     ) {
-        if (running) {
+        if (running || !tryBegin()) {
             onResult(Row(name, "failed", "failed: a group check is already running"))
             return
         }
@@ -102,8 +118,10 @@ class GroupCheck(
                 }
             } catch (e: Exception) {
                 Row(name, "failed", "failed: ${e.message ?: "error"}")
+            } finally {
+                running = false
+                end()
             }
-            running = false
             main.post { onResult(row) }
         }, "post-reply-group").start()
     }

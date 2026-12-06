@@ -17,6 +17,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        GroupGuardUpgrade.purgeIfNeeded(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {
                 if (a is LockPanelActivity) return
@@ -63,3 +64,22 @@ class App : Application() {
         }
     }
 }
+
+// One-shot: drop any ReplyQueue jobs for chats that look like groups after the A026 safety fix.
+object GroupGuardUpgrade {
+    fun purgeIfNeeded(ctx: android.content.Context) {
+        val prefs = Prefs(ctx)
+        if (prefs.purgedGroupJobsA026) return
+        val store = ChatStore(ctx)
+        val n = ReplyQueue.purgeGroups(ctx) { job ->
+            job.isGroup || store.chat(job.chatKey)?.group == true ||
+                GroupGuard.looksLikeGroup(GroupGuard.Signals(
+                    storedGroup = store.chat(job.chatKey)?.group == true,
+                    notificationTitle = job.chatName
+                ))
+        }
+        prefs.purgedGroupJobsA026 = true
+        if (n > 0) store.log("-", "INFO", "Purged $n queued group auto-reply job(s)")
+    }
+}
+

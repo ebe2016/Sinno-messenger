@@ -116,7 +116,7 @@ class UnansweredActivity : Activity() {
                 addView(UiKit.label(this@UnansweredActivity, "Nobody is waiting. 🎉", 1f, false, UiKit.MUTED))
             })
         }
-        list.forEach { c.addView(swipeWrap(chatCard(it), { WaOpen.open(this, it.number, it.pkg, null) }, { store.noteAnswered(it.key); build() })) }
+        list.forEach { c.addView(swipeWrap(chatCard(it), { ManualReplyWatch.open(this, it) }, { store.noteAnswered(it.key); build() })) }
     }
 
     // [P002] One waiting chat
@@ -141,7 +141,9 @@ class UnansweredActivity : Activity() {
         }
         val reason = ch.reason.ifBlank { if (unanswered) "not answered" else "replied" }
         val reasonView = UiKit.label(this, "Reason: $reason", 0.95f, true,
-            if (unanswered) UiKit.RED else UiKit.GREEN).apply {
+            UiKit.reasonColor(unanswered)).apply {
+            typeface = UiKit.reasonTypeface()
+            alpha = 1f
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setOnClickListener { showFullReason(reason) }
@@ -159,13 +161,30 @@ class UnansweredActivity : Activity() {
         if (ch.pending.size > 4) card.addView(UiKit.label(this, "…and ${ch.pending.size - 4} earlier", 0.8f, false, UiKit.MUTED))
 
         val svc = WaListenerService.instance
-        if (svc != null && svc.isLive(ch.key)) {
-            card.addView(UiKit.button(this, "Let AI answer now") { answerNow(svc, ch) })
+        val needsApproval = ch.group && unanswered &&
+            (ch.reason == GroupGuard.NEEDS_APPROVAL ||
+                (prefs.groupApprovalRequired && !prefs.isGroupAutoAllowed(ch.key, ch.name)))
+        if (needsApproval) {
+            if (svc != null && svc.isLive(ch.key)) {
+                card.addView(UiKit.button(this, "Approve & send") { answerNow(svc, ch, approved = true) })
+            }
+            card.addView(UiKit.button(this, "Edit", primary = false) { draft(ch) })
+            card.addView(UiKit.button(this, "Dismiss", primary = false) { store.noteAnswered(ch.key); build() })
+        } else if (svc != null && svc.isLive(ch.key)) {
+            card.addView(UiKit.button(this, "Let AI answer now") { answerNow(svc, ch, approved = true) })
         }
-        card.addView(UiKit.button(this, "Draft reply", primary = svc?.isLive(ch.key) != true) { draft(ch) })
+        if (!needsApproval) {
+            card.addView(UiKit.button(this, "Draft reply", primary = svc?.isLive(ch.key) != true) { draft(ch) })
+        }
+        if (ch.group) {
+            val allowed = prefs.isGroupAutoAllowed(ch.key, ch.name)
+            card.addView(UiKit.button(this,
+                if (allowed) "Don't auto-reply in this group" else "Allow auto-reply for this group",
+                primary = false) { toggleGroupAllow(ch) })
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(UiKit.button(this, "Open in WhatsApp", primary = false) {
-            WaOpen.open(this, ch.number, ch.pkg, null)
+            ManualReplyWatch.open(this, ch)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             .apply { setMargins(0, 0, UiKit.dp(this@UnansweredActivity, 6), 0) })
         val handled = UiKit.button(this, "Clear", primary = false) {}
@@ -176,7 +195,7 @@ class UnansweredActivity : Activity() {
     }
 
     // [P003] Live chat: the app replies through the notification straight away
-    private fun answerNow(svc: WaListenerService, ch: ChatStore.Chat) {
+    private fun answerNow(svc: WaListenerService, ch: ChatStore.Chat, approved: Boolean = true) {
         if (prefs.apiKey(prefs.provider).isBlank()) {
             Toast.makeText(this, "Add an API key in Settings ⚙ first", Toast.LENGTH_LONG).show(); return
         }
@@ -184,10 +203,10 @@ class UnansweredActivity : Activity() {
         Toast.makeText(this,
             if (sleepNote != null) "$sleepNote – you asked for a reply, so SINNO will still write."
             else "Writing a reply…", Toast.LENGTH_LONG).show()
-        val ok = svc.answerNow(ch.key) { msg ->
+        val ok = svc.answerNow(ch.key, { msg ->
             Toast.makeText(this, msg.take(200), Toast.LENGTH_LONG).show()
             build()
-        }
+        }, approvedByTap = approved)
         if (!ok) {
             Toast.makeText(this, "The notification is gone – use Draft reply", Toast.LENGTH_LONG).show()
             build()
@@ -241,9 +260,10 @@ class UnansweredActivity : Activity() {
             .setPositiveButton("Open in WhatsApp") { _, _ ->
                 val t = box.text.toString()
                 store.add(ch.key, "assistant", t, prefs.historySize)
-                store.markReplied(ch.key)
+                store.markReplied(ch.key, "replied by you")
                 store.log(ch.name, "OUT", "[draft, sent from WhatsApp] $t")
                 WaOpen.open(this, ch.number, ch.pkg, t)
+                ManualReplyWatch.start(this, ch.key, ch.name)
             }
             .setNeutralButton("New draft") { _, _ -> draft(ch) }
             .setNegativeButton("Cancel", null)
@@ -337,6 +357,25 @@ class UnansweredActivity : Activity() {
             m < 1440 -> "${m / 60} h"
             else -> "${m / 1440} day(s)"
         }
+    }
+
+    private fun toggleGroupAllow(ch: ChatStore.Chat) {
+        if (prefs.isGroupAutoAllowed(ch.key, ch.name)) {
+            prefs.setGroupAutoAllowed(ch.key, ch.name, false)
+            Toast.makeText(this, "This group needs approval again", Toast.LENGTH_SHORT).show()
+            build()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Allow auto-reply in this group?")
+            .setMessage("SINNO will automatically reply in “${ch.name}” without asking each time (still subject to quiet hours, the ignore list and other rules). “Reply in group chats” must also be on.")
+            .setPositiveButton("Allow") { _, _ ->
+                prefs.setGroupAutoAllowed(ch.key, ch.name, true)
+                Toast.makeText(this, "Auto-reply allowed for this group", Toast.LENGTH_SHORT).show()
+                build()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showFullReason(reason: String) {

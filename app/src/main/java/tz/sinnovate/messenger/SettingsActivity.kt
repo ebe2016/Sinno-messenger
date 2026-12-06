@@ -318,6 +318,32 @@ class SettingsActivity : Activity() {
         chats.tag = "chats"
         InfoMode.mark(chats, "settings_chats")
         val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) { on -> prefs.groups = on }
+        InfoMode.mark(groups, "reply_in_groups")
+        var approvalUpdating = false
+        val approval = UiKit.switch(this, "Require my approval for group replies",
+            prefs.groupApprovalRequired) { on -> }
+        InfoMode.mark(approval, "group_approval")
+        approval.setOnCheckedChangeListener { _, on ->
+            if (approvalUpdating) return@setOnCheckedChangeListener
+            if (!on && prefs.groupApprovalRequired) {
+                approvalUpdating = true
+                approval.isChecked = true
+                approvalUpdating = false
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Auto-reply in groups without approval?")
+                    .setMessage("Group messages will then be auto-replied when “Reply in group chats” is on, still subject to the ignore list, quiet hours, sleep and other rules. You can also allow auto-reply for one group at a time from its Waiting row. Are you sure?")
+                    .setPositiveButton("Turn approval off") { _, _ ->
+                        prefs.groupApprovalRequired = false
+                        approvalUpdating = true
+                        approval.isChecked = false
+                        approvalUpdating = false
+                    }
+                    .setNegativeButton("Keep approval on", null)
+                    .show()
+            } else {
+                prefs.groupApprovalRequired = on
+            }
+        }
         val hideGroups = UiKit.switch(this,
             "Hide group chats from Waiting when groups are off",
             prefs.hideGroupsFromWaiting) { on -> prefs.hideGroupsFromWaiting = on }
@@ -327,6 +353,10 @@ class SettingsActivity : Activity() {
         val ignore = UiKit.input(this, "e.g. Mama, +255712…", prefs.ignoreList)
         val only = UiKit.input(this, "leave empty to answer everyone", prefs.onlyList)
         chats.addView(groups)
+        chats.addView(approval)
+        chats.addView(UiKit.label(this,
+            "When approval is on (the default), a group message never auto-sends. It waits on the Waiting list as “Group – needs approval” until you tap Approve & send, or you allow auto-reply for that group. The Reply in group chats switch alone does not send anything.",
+            0.85f, false, UiKit.MUTED))
         chats.addView(hideGroups)
         chats.addView(wa)
         chats.addView(wab)
@@ -546,13 +576,20 @@ class SettingsActivity : Activity() {
         listOf(
             "Reply delay – shortest (s)  (one random wait per reply)" to readMin,
             "Reply delay – longest (s)" to readMax,
-            "Pause a chat after you reply/open it (min)" to pause,
+            "Pause length after I reply myself (min, only if the switch below is on)" to pause,
             "Most replies per chat per hour" to perHour,
             "Messages of history sent to the AI" to history
         ).forEach { (t, e) ->
             timing.addView(UiKit.label(this, t, 0.85f, false, UiKit.MUTED))
             timing.addView(e)
         }
+        val pauseMine = UiKit.switch(this, "Pause auto-reply after I reply myself",
+            prefs.pauseAfterManualReply) { on -> prefs.pauseAfterManualReply = on }
+        InfoMode.mark(pauseMine, "pause_after_manual")
+        timing.addView(pauseMine)
+        timing.addView(UiKit.label(this,
+            "Off by default: a reply you send yourself marks the row green (“replied by you”) and cancels any pending auto-reply to that message, but the sender’s next message is still auto-replied. Turn this on to pause that chat for the minutes above.",
+            0.85f, false, UiKit.MUTED))
         timing.addView(UiKit.label(this, "Pause AI length (when you tap Pause AI)", 0.85f, false, UiKit.MUTED).apply {
             setPadding(0, UiKit.dp(this@SettingsActivity, 8), 0, 0)
         })
@@ -789,7 +826,7 @@ class SettingsActivity : Activity() {
         "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
         "updates" -> "update version automatic manual check for update ready install later progress retry verifying installing cancelled failed"
         "permissions" -> "phone permissions notification access battery background overlay display over other apps"
-        "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider"
+        "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider add new contacts to group after auto-reply default group sinnovate"
         "waiting" -> "customers waiting unanswered officer import chat new customer"
         "rules" -> "current rules groups reply delay sleep quiet hours pause limit"
         "log" -> "activity log refresh clear history sent"
@@ -799,13 +836,13 @@ class SettingsActivity : Activity() {
         "ai_provider" -> "connect api key openai chatgpt anthropic claude google gemini ai studio disconnect connected paste clipboard model test"
         "ai_jobs" -> "ai jobs auto-reply follow-up officer hand over group check course answers photos role persona instructions fallback work"
         "persona" -> "prompt persona instructions knowledge"
-        "chats" -> "chats groups ignore reply-only whatsapp business auto-reply"
+        "chats" -> "chats groups ignore reply-only whatsapp business auto-reply require my approval for group replies allow auto-reply for this group"
         "lists" -> "waiting officer lists clear confirm answered tabs quick actions"
         "backup" -> "backup mode cloud api bot coexistence silent"
         "photos" -> "photos picture image live photos"
         "knowledge" -> "knowledge website course timetable extra notes"
         "floating" -> "floating bubble overlay icon lock screen accessibility"
-        "timing" -> "timing reply delay pause hourly limit history pause ai"
+        "timing" -> "timing reply delay pause hourly limit history pause ai pause auto-reply after I reply myself"
         "group" -> "group check whatsapp group invite joined add to groups default group"
         "sleep" -> "sleep sleeping night schedule bedtime wake time format"
         "quiet" -> "quiet hours night silent mute dnd"
@@ -993,9 +1030,43 @@ class SettingsActivity : Activity() {
         if (prefs.coexistActive) {
             card.addView(UiKit.label(this, "Backup mode: Cloud API bot is active", 0.85f, false, UiKit.RED))
         }
+        val addAfter = UiKit.switch(this, "Add new contacts to group after auto-reply",
+            prefs.addToGroupAfterAutoReply) { on ->
+            prefs.addToGroupAfterAutoReply = on
+            if (on) GroupAddAfterReply.resume(this)
+        }
+        InfoMode.mark(addAfter, "add_after_reply")
+        card.addView(addAfter)
+        card.addView(UiKit.label(this,
+            "After an auto-reply is actually sent to a 1-to-1 chat, SINNO checks whether that number is in either SINNOVATE WhatsApp group and adds them to the default group only if they are in neither. Group chats are skipped. Numbers already added or already members are not checked again. A failed check is tried again after a few hours, and is deferred during sleep or quiet hours.",
+            0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.label(this, "Default group to add to", 0.95f, true, UiKit.GREEN_DARK).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, UiKit.dp(this@SettingsActivity, 4))
+        })
+        val groupHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        fun paintDefaultGroup() {
+            groupHost.removeAllViews()
+            val cur = prefs.groupCheckName
+            listOf(GroupFlow.GROUP_2 to (GroupFlow.GROUP_2 + "  (default)"), GroupFlow.GROUP_1 to GroupFlow.GROUP_1).forEach { (id, label) ->
+                val on = GroupFlow.norm(cur) == GroupFlow.norm(id)
+                groupHost.addView(choice(label, on) {
+                    prefs.groupCheckName = id
+                    paintDefaultGroup()
+                })
+            }
+            val isPreset = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_2) ||
+                GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_1)
+            if (!isPreset) {
+                groupHost.addView(UiKit.label(this, "Current custom name: $cur", 0.85f, false, UiKit.INK))
+            }
+        }
+        paintDefaultGroup()
+        card.addView(groupHost)
         card.addView(UiKit.label(this,
             "Send mode is used when you tap SINNO, reply to this chat.",
-            0.85f, false, UiKit.MUTED))
+            0.85f, false, UiKit.MUTED).apply {
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10), 0, 0)
+        })
         val track = SectionSave(this)
         var sendAuto = prefs.autoSendScreen
         var post = prefs.postReplyGroupCheck
@@ -1136,13 +1207,18 @@ class SettingsActivity : Activity() {
         jobRow(card, "Auto-reply to customers", prefs.enabled,
             AutoReplyLog.statusLine(this, prefs, ChatStore(this)), "send")
         jobRow(card, "Reply in group chats", prefs.groups,
-            "Lets the AI answer inside WhatsApp groups too.", "chats")
+            "On, but approval is " + (if (prefs.groupApprovalRequired) "required (no automatic group send)"
+                else "off (groups can be auto-replied)") + ".", "chats")
         jobRow(card, "Look at photos", prefs.livePhotos,
             "The AI reads photos customers send (for example the course on an advert).", "photos")
         jobRow(card, "Answer course and website questions", null,
             "Uses the svt.ac.tz website text, the course timetable and your extra notes.", "knowledge")
         jobRow(card, "Hand over to the Officer", null,
             "The AI adds a hidden tag when it cannot answer, so the chat appears in the Officer list.", "lists")
+        jobRow(card, "Add new contacts to group after auto-reply",
+            prefs.addToGroupAfterAutoReply,
+            "After an auto-reply, add the sender to " + prefs.groupCheckName +
+                " if they are in neither SINNOVATE group.", "send")
         jobRow(card, "Group check after a reply",
             prefs.postReplyGroupCheck != "off",
             "Mode: " + prefs.postReplyGroupCheck + ". Checks whether the customer joined your WhatsApp group.", "group")

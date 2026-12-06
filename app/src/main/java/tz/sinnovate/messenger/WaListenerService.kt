@@ -51,7 +51,7 @@ class WaListenerService : NotificationListenerService() {
     // One chat waiting for (or being given) a reply
     private class Pending(
         val chatKey: String, var chatName: String, val isGroup: Boolean, val pkg: String,
-        val force: Boolean = false
+        val force: Boolean = false, val approvedByTap: Boolean = false
     ) {
         var timer: Runnable? = null
         var cancelled = false
@@ -125,8 +125,10 @@ class WaListenerService : NotificationListenerService() {
         // catch up Waiting chats (including ones older than startedAt).
         main.post {
             bindActionsFromActive()
+            GroupGuardUpgrade.purgeIfNeeded(this)
             rearmPersistedJobs()
             catchUpWaiting("listener-connected")
+            GroupAddAfterReply.resume(this)
         }
     }
 
@@ -161,11 +163,10 @@ class WaListenerService : NotificationListenerService() {
 
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
         val convTitle = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
-        val groupFlag = Build.VERSION.SDK_INT >= 28 &&
-            ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-        val isGroup = groupFlag || !convTitle.isNullOrBlank()
         val chatName = if (!convTitle.isNullOrBlank()) convTitle else title
         val chatKey = pkg + "|" + (sbn.tag ?: chatName)
+        val msgsEarly = readMessages(ex)
+        val isGroup = detectGroup(ex, n, sbn, chatName, msgsEarly, store.chat(chatKey)?.group == true)
 
         sbnToChat[sbn.key] = chatKey
         chatNames[chatKey] = chatName
@@ -173,7 +174,7 @@ class WaListenerService : NotificationListenerService() {
         chatPkg[chatKey] = pkg
         latestAction[chatKey] = action
 
-        val msgs = readMessages(ex)
+        val msgs = msgsEarly
         val incoming = mutableListOf<Pair<String, Long>>()
         if (msgs.isNotEmpty()) {
             // [P005] Messaging-style notification: take only messages newer than last time
@@ -188,7 +189,7 @@ class WaListenerService : NotificationListenerService() {
                     if (!ours) {
                         userTookOver(chatKey, chatName, "you replied yourself")
                         store.add(chatKey, "assistant", m.text, prefs.historySize)
-                        store.markReplied(chatKey)
+                        store.markReplied(chatKey, "replied by you")
                     }
                     incoming.clear()                       // anything before your reply is answered
                 } else {
@@ -249,11 +250,13 @@ class WaListenerService : NotificationListenerService() {
         }
         lastChatKey = chatKey
         // A026: group chats stay off the Waiting list when that option is on (still logged)
+        store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
+        if (isGroup) store.markGroup(chatKey)
         if (prefs.hideGroupFromWaiting(isGroup)) {
             store.log(chatName, "SKIP", "group chat (groups are off; hidden from Waiting)")
+            store.noteReason(chatKey, GroupGuard.GROUPS_OFF)
             return
         }
-        store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
         val why = skipReason(chatKey, chatName, isGroup)
         if (why != null) {
             store.log(chatName, "SKIP", why)
@@ -300,7 +303,11 @@ class WaListenerService : NotificationListenerService() {
         val pauseAll = prefs.pauseAllUntil
         if (pauseAll > System.currentTimeMillis()) return "paused until " + SleepSchedule.clock(pauseAll, prefs)
         if (prefs.coexistActive) return "backup mode: Cloud API bot is active"
-        if (isGroup && !prefs.groups) return "group chat (groups are off)"
+        val group = isGroup || store.chat(chatKey)?.group == true || chatGroup[chatKey] == true
+        GroupGuard.skipGroupReason(
+            group, prefs.groups, prefs.groupApprovalRequired,
+            prefs.isGroupAutoAllowed(chatKey, chatName)
+        )?.let { return it }
         val name = chatName.lowercase()
         if (listOf(prefs.ignoreList).anyMatch(name)) return "chat is on the ignore list"
         if (prefs.onlyList.isNotBlank() && !listOf(prefs.onlyList).anyMatch(name)) return "chat is not on the reply-only list"
@@ -337,6 +344,7 @@ class WaListenerService : NotificationListenerService() {
                 return
             }
         }
+        if (blockGroupSend(p)) return
         working[p.chatKey] = p
         store.noteReason(p.chatKey, "AI is writing a reply")
         // A018: gather ALL customer messages since the last outgoing one, not just the newest
@@ -439,6 +447,7 @@ class WaListenerService : NotificationListenerService() {
                 return
             }
         }
+        if (blockGroupSend(p)) return
         val action = latestAction[p.chatKey]
         val inputs = action?.remoteInputs
         if (action == null || inputs.isNullOrEmpty()) {
@@ -468,6 +477,11 @@ class WaListenerService : NotificationListenerService() {
             ReplyQueue.remove(this, p.chatKey)
             AutoReplyLog.record(this, p.chatName, "SENT", "Sent with ${AiClient.label(provider)}")
             p.onDone?.invoke("Sent: $text")
+            val ch = store.chat(p.chatKey)
+            GroupAddAfterReply.enqueue(
+                this, prefs, store, p.chatKey, p.chatName,
+                ch?.number, p.pkg, p.isGroup || ch?.group == true
+            )
         } catch (e: PendingIntent.CanceledException) {
             store.log(p.chatName, "ERR", "Reply button expired (notification was cleared)")
             store.noteReason(p.chatKey, "opened in WhatsApp, waiting for the next message")
@@ -491,9 +505,74 @@ class WaListenerService : NotificationListenerService() {
         var hadPending = false
         waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) }; hadPending = true }
         working.remove(chatKey)?.let { it.cancelled = true; hadPending = true }
-        val mins = prefs.pauseMinutes
-        if (mins > 0) pausedUntil[chatKey] = System.currentTimeMillis() + mins * 60_000L
-        store.log(chatName, "INFO", "Paused $mins min: $reason" + if (hadPending) " (pending reply cancelled)" else "")
+        ReplyQueue.remove(this, chatKey)
+        val extra = if (hadPending) " (pending reply cancelled)" else ""
+        if (prefs.pauseAfterManualReply && prefs.pauseMinutes > 0) {
+            val mins = prefs.pauseMinutes
+            pausedUntil[chatKey] = System.currentTimeMillis() + mins * 60_000L
+            store.log(chatName, "INFO", "Paused $mins min: $reason$extra")
+        } else {
+            store.log(chatName, "INFO", "You replied yourself; auto-reply stays on for the next message$extra")
+        }
+    }
+
+    fun onManualReply(chatKey: String, chatName: String) {
+        main.post { userTookOver(chatKey, chatName, "you replied yourself") }
+    }
+
+    fun justSent(chatKey: String, name: String): Boolean {
+        val now = System.currentTimeMillis()
+        return now - (sentByUsAt[chatKey] ?: 0L) < 30_000 || now - (sentByName[name] ?: 0L) < 60_000
+    }
+
+    // Hard stop: never auto-send to a group unless approved by a tap, allow-listed,
+    // or approval is off and the groups switch is on.
+    private fun blockGroupSend(p: Pending): Boolean {
+        val sticky = store.chat(p.chatKey)?.group == true
+        val isGroup = p.isGroup || sticky || chatGroup[p.chatKey] == true ||
+            GroupGuard.looksLikeGroup(GroupGuard.Signals(
+                storedGroup = sticky, notificationTitle = p.chatName
+            ))
+        if (isGroup) {
+            chatGroup[p.chatKey] = true
+            store.markGroup(p.chatKey)
+        }
+        if (GroupGuard.canAutoSend(
+                isGroup, prefs.groups, prefs.groupApprovalRequired,
+                prefs.isGroupAutoAllowed(p.chatKey, p.chatName), p.approvedByTap
+            )) return false
+        store.log(p.chatName, "SKIP", GroupGuard.BLOCKED)
+        AutoReplyLog.record(this, p.chatName, "SKIP", GroupGuard.BLOCKED)
+        store.noteReason(p.chatKey, if (!prefs.groups) GroupGuard.GROUPS_OFF else GroupGuard.NEEDS_APPROVAL)
+        if (working[p.chatKey] === p) working.remove(p.chatKey)
+        ReplyQueue.remove(this, p.chatKey)
+        p.onDone?.invoke(GroupGuard.BLOCKED)
+        return true
+    }
+
+    private fun detectGroup(
+        ex: android.os.Bundle, n: android.app.Notification, sbn: StatusBarNotification,
+        chatName: String, msgs: List<WaMsg>, stored: Boolean
+    ): Boolean {
+        val convTitle = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: chatName
+        val flag = if (Build.VERSION.SDK_INT >= 28 &&
+            ex.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION))
+            ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) else null
+        val shortcut = if (Build.VERSION.SDK_INT >= 29) n.shortcutId else null
+        val self = msgs.firstOrNull { it.self }?.sender
+        return GroupGuard.looksLikeGroup(GroupGuard.Signals(
+            isGroupConversation = flag,
+            conversationTitle = convTitle,
+            notificationTitle = title,
+            senders = msgs.mapNotNull { it.sender },
+            selfName = self,
+            shortcutId = shortcut,
+            sbnTag = sbn.tag,
+            storedGroup = stored,
+            textLines = msgs.map { it.text } +
+                listOfNotNull(ex.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        ))
     }
 
     // [P016] A025: opening or clearing a notification is not a takeover. Only a real
@@ -525,12 +604,28 @@ class WaListenerService : NotificationListenerService() {
     fun isLive(chatKey: String): Boolean = sbnToChat.containsValue(chatKey) && latestAction.containsKey(chatKey)
 
     // [P018] Unanswered screen: reply now, ignoring timing and rules. False if not possible.
-    fun answerNow(chatKey: String, onDone: (String) -> Unit): Boolean {
+    fun answerNow(chatKey: String, onDone: (String) -> Unit, approvedByTap: Boolean = false): Boolean {
         if (!isLive(chatKey)) return false
         waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
         working.remove(chatKey)?.let { it.cancelled = true }
-        val p = Pending(chatKey, chatNames[chatKey] ?: chatKey.substringAfter("|"),
-            chatGroup[chatKey] ?: false, chatPkg[chatKey] ?: WAB, force = true)
+        val stored = store.chat(chatKey)
+        val name = chatNames[chatKey] ?: stored?.name ?: chatKey.substringAfter("|")
+        val isGroup = chatGroup[chatKey] == true || stored?.group == true ||
+            GroupGuard.looksLikeGroup(GroupGuard.Signals(
+                storedGroup = stored?.group == true, notificationTitle = name
+            ))
+        if (isGroup && !approvedByTap && !GroupGuard.canAutoSend(
+                true, prefs.groups, prefs.groupApprovalRequired,
+                prefs.isGroupAutoAllowed(chatKey, name), false
+            )) {
+            store.log(name, "SKIP", GroupGuard.BLOCKED)
+            AutoReplyLog.record(this, name, "SKIP", GroupGuard.BLOCKED)
+            store.noteReason(chatKey, GroupGuard.NEEDS_APPROVAL)
+            onDone(GroupGuard.BLOCKED)
+            return false
+        }
+        val p = Pending(chatKey, name, isGroup, chatPkg[chatKey] ?: stored?.pkg ?: WAB,
+            force = true, approvedByTap = approvedByTap)
         p.onDone = onDone
         think(p)
         return true
@@ -604,13 +699,21 @@ class WaListenerService : NotificationListenerService() {
     }
 
     fun onAutoReplyToggled() {
-        main.post { catchUpWaiting("auto-reply toggled") }
+        main.post {
+            catchUpWaiting("auto-reply toggled")
+            GroupAddAfterReply.resume(this)
+        }
     }
 
     fun answerAllWaiting(onDone: ((String) -> Unit)? = null): Int {
         bindActionsFromActive()
         var n = 0
         for (ch in store.waitingUnanswered()) {
+            val group = ch.group || chatGroup[ch.key] == true
+            if (group && !GroupGuard.canAutoSend(
+                    true, prefs.groups, prefs.groupApprovalRequired,
+                    prefs.isGroupAutoAllowed(ch.key, ch.name), false
+                )) continue
             if (answerNow(ch.key) { msg -> onDone?.invoke("${ch.name}: $msg") }) n++
         }
         if (n == 0) onDone?.invoke("No live WhatsApp notification to reply through")
@@ -621,6 +724,7 @@ class WaListenerService : NotificationListenerService() {
         if (!connected && instance !== this) return
         bindActionsFromActive()
         scheduleDeferredCatchUp()
+        GroupAddAfterReply.resume(this)
         var armed = 0
         for (ch in store.waitingUnanswered()) {
             val why = skipReason(ch.key, ch.name, ch.group)
@@ -655,9 +759,7 @@ class WaListenerService : NotificationListenerService() {
             val convTitle = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
             val chatName = if (!convTitle.isNullOrBlank()) convTitle else title
             val chatKey = pkg + "|" + (sbn.tag ?: chatName)
-            val groupFlag = Build.VERSION.SDK_INT >= 28 &&
-                ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-            val isGroup = groupFlag || !convTitle.isNullOrBlank()
+            val isGroup = detectGroup(ex, n, sbn, chatName, readMessages(ex), store.chat(chatKey)?.group == true)
             sbnToChat[sbn.key] = chatKey
             chatNames[chatKey] = chatName
             chatGroup[chatKey] = isGroup
@@ -669,7 +771,7 @@ class WaListenerService : NotificationListenerService() {
                     latestAction[ch.key] = action
                     chatNames[ch.key] = chatName
                     chatPkg[ch.key] = pkg
-                    chatGroup[ch.key] = ch.group
+                    chatGroup[ch.key] = ch.group || isGroup || chatGroup[ch.key] == true
                     sbnToChat[sbn.key] = ch.key
                 }
             }
@@ -684,8 +786,25 @@ class WaListenerService : NotificationListenerService() {
                 ReplyQueue.remove(this, job.chatKey)
                 continue
             }
+            val stored = store.chat(job.chatKey)
+            val isGroup = job.isGroup || stored?.group == true ||
+                GroupGuard.looksLikeGroup(GroupGuard.Signals(
+                    storedGroup = stored?.group == true, notificationTitle = job.chatName
+                ))
+            if (isGroup && !GroupGuard.canAutoSend(
+                    true, prefs.groups, prefs.groupApprovalRequired,
+                    prefs.isGroupAutoAllowed(job.chatKey, job.chatName), false
+                )) {
+                ReplyQueue.remove(this, job.chatKey)
+                if (isGroup) store.markGroup(job.chatKey)
+                store.noteReason(job.chatKey, GroupGuard.skipGroupReason(
+                    true, prefs.groups, prefs.groupApprovalRequired,
+                    prefs.isGroupAutoAllowed(job.chatKey, job.chatName)
+                ) ?: GroupGuard.NEEDS_APPROVAL)
+                continue
+            }
             val whenAt = if (job.sendAt > now + 500L) job.sendAt else now + 1500L
-            scheduleStoreChat(job.chatKey, job.chatName, job.isGroup, job.pkg, whenAt, job.reason, job.attempts)
+            scheduleStoreChat(job.chatKey, job.chatName, isGroup, job.pkg, whenAt, job.reason, job.attempts)
         }
     }
 

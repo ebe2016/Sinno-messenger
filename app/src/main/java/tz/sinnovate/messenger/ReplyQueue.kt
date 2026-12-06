@@ -47,6 +47,15 @@ object ReplyQueue {
         save(ctx, load(ctx).filter { it.chatKey != chatKey })
     }
 
+    // A026: drop persisted auto-reply jobs for group chats (called once on upgrade).
+    fun purgeGroups(ctx: Context, isGroup: (ReplyJob) -> Boolean): Int {
+        val all = load(ctx)
+        val keep = all.filter { !isGroup(it) }
+        val n = all.size - keep.size
+        if (n > 0) save(ctx, keep)
+        return n
+    }
+
     fun backoffMs(attempts: Int): Long = when {
         attempts <= 1 -> 30_000L
         attempts == 2 -> 120_000L

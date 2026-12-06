@@ -119,7 +119,8 @@ class ChatStore(ctx: Context) {
         val o = all.optJSONObject(chatKey) ?: JSONObject()
             .put("key", chatKey).put("firstSeen", System.currentTimeMillis())
             .put("answeredEver", false).put("pending", JSONArray())
-        o.put("name", name).put("pkg", pkg).put("group", group)
+        // A026: once a chat is known to be a group, that flag sticks (never downgraded).
+        o.put("name", name).put("pkg", pkg).put("group", group || o.optBoolean("group"))
         WaOpen.numberFromName(name)?.let { o.put("number", it) }
         all.put(chatKey, o)
         return o
@@ -159,15 +160,23 @@ class ChatStore(ctx: Context) {
 
     // A reply was sent (SINNO or a manual WhatsApp reply): stay on the Waiting list as green ✓
     @Synchronized
-    fun markReplied(chatKey: String) {
+    fun markReplied(chatKey: String, reason: String = "replied") {
         val all = loadAll()
         val o = all.optJSONObject(chatKey) ?: return
         deleteImages(o)
-        // A023: leave the Waiting list once a reply has actually been sent
+        // A023: stay on the Waiting list as a green ✓ once a reply has actually been sent
         o.put("pending", JSONArray())
             .put("answeredAt", System.currentTimeMillis())
             .put("answeredEver", true)
-            .put("reason", "")
+            .put("reason", reason)
+        saveAll(all)
+    }
+
+    @Synchronized
+    fun markGroup(chatKey: String) {
+        val all = loadAll()
+        val o = all.optJSONObject(chatKey) ?: return
+        o.put("group", true)
         saveAll(all)
     }
 

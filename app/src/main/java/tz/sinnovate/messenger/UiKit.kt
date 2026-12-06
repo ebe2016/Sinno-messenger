@@ -44,6 +44,15 @@ object UiKit {
     const val INK = 0xFF1F2933.toInt()
     const val MUTED = 0xFF5F6B7A.toInt()
     const val RED = 0xFFC0392B.toInt()
+    // A026: Waiting-row reason lines — dark, high-contrast (WCAG AA+) on white / tinted rows
+    const val REASON_UNANSWERED = 0xFF7A1A12.toInt()
+    const val REASON_REPLIED = 0xFF075E54.toInt()
+    fun reasonColor(unanswered: Boolean): Int = if (unanswered) REASON_UNANSWERED else REASON_REPLIED
+    fun reasonTypeface(): android.graphics.Typeface =
+        if (android.os.Build.VERSION.SDK_INT >= 28)
+            android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, 600, false)
+        else android.graphics.Typeface.DEFAULT_BOLD
+
 
     // Size used in this run when "Save size" is not ticked (A023: backed by TextScale)
     var sessionTextSize: Float?

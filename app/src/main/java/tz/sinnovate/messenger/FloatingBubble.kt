@@ -1129,11 +1129,13 @@ class FloatingBubble(
                         unanswered,
                         (if (ch.isNew) "🆕 " else "") + ch.name + if (joined) "  joined" else "",
                         (ch.pending.lastOrNull()?.text ?: "") + " · " + ch.reason,
-                        onOpen = { WaOpen.open(host, ch.number, ch.pkg, null) },
+                        onOpen = { ManualReplyWatch.open(host, ch) },
                         onClear = { store.noteAnswered(ch.key); renderBody() }
                     ))
                     if (ch.reason.isNotBlank()) {
-                        val why = text(ch.reason, size() - 2f, if (unanswered) RED else MUTED, unanswered).apply {
+                        val why = text(ch.reason, size() - 2f, UiKit.reasonColor(unanswered), true).apply {
+                            typeface = UiKit.reasonTypeface()
+                            alpha = 1f
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                             setPadding(dp(8), 0, dp(8), dp(6))
@@ -1142,6 +1144,7 @@ class FloatingBubble(
                         }
                         b.addView(why)
                     }
+                    if (ch.group) b.addView(groupReplyActions(ch, unanswered))
                 }
             }
             else -> renderQuick(b)
@@ -2155,6 +2158,7 @@ class FloatingBubble(
     private fun swipeClearRow(
         unanswered: Boolean, title: String, sub: String, onOpen: () -> Unit, onClear: () -> Unit
     ): View {
+        // unanswered is passed through to the reason/sub line so it stays high-contrast
         val front = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2172,7 +2176,7 @@ class FloatingBubble(
         }
         InfoMode.mark(status, if (unanswered) "status_unanswered" else "status_answered")
         front.addView(status)
-        front.addView(row(title, sub, onOpen), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        front.addView(row(title, sub, onOpen, unanswered), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val clear = TextView(ctx).apply {
             text = "Clear"
             setTextColor(GREEN_DARK)
@@ -2367,17 +2371,66 @@ class FloatingBubble(
 
     private fun section(s: String, color: Int) = text(s, size() + 0.5f, color, true).apply { setPadding(0, 0, 0, dp(4)) }
 
-    private fun row(title: String, sub: String, onClick: () -> Unit) = LinearLayout(ctx).apply {
+    private fun row(title: String, sub: String, onClick: () -> Unit, unanswered: Boolean? = null) = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(8), dp(7), dp(8), dp(7))
         background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(10).toFloat() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, dp(3), 0, dp(3)) }
         addView(text("💬 $title", size(), INK, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        if (sub.isNotBlank()) addView(text(sub, size() - 2f, MUTED, false).apply {
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-        })
+        if (sub.isNotBlank()) {
+            val col = if (unanswered != null) UiKit.reasonColor(unanswered) else MUTED
+            val line = text(sub, size() - 2f, col, unanswered != null).apply {
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                alpha = 1f
+                if (unanswered != null) typeface = UiKit.reasonTypeface()
+            }
+            addView(line)
+        }
         setOnClickListener { onClick(); minimize() }
+    }
+
+    private fun groupReplyActions(ch: ChatStore.Chat, unanswered: Boolean): LinearLayout {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), 0, dp(8), dp(6))
+        }
+        val needs = unanswered && (ch.reason == GroupGuard.NEEDS_APPROVAL ||
+            (prefs.groupApprovalRequired && !prefs.isGroupAutoAllowed(ch.key, ch.name)))
+        if (needs) {
+            box.addView(pill("Approve & send", true) {
+                val svc = this@FloatingBubble.svc
+                if (svc == null || !svc.answerNow(ch.key, { msg -> toast(msg); renderBody() }, approvedByTap = true)) {
+                    toast("No live WhatsApp notification – use Draft reply")
+                }
+            })
+            box.addView(pill("Edit", false) {
+                WaOpen.open(host, ch.number, ch.pkg, ch.pending.lastOrNull()?.text)
+                ManualReplyWatch.start(host, ch.key, ch.name)
+            })
+            box.addView(pill("Dismiss", false) { store.noteAnswered(ch.key); renderBody() })
+        }
+        val allowed = prefs.isGroupAutoAllowed(ch.key, ch.name)
+        val lab = if (allowed) "Don't auto-reply in this group" else "Allow auto-reply for this group"
+        box.addView(pill(lab, false) {
+            if (!allowed) {
+                android.app.AlertDialog.Builder(host)
+                    .setTitle("Allow auto-reply in this group?")
+                    .setMessage("SINNO will automatically reply in “${ch.name}” without asking each time (still subject to quiet hours, the ignore list and other rules). “Reply in group chats” must also be on.")
+                    .setPositiveButton("Allow") { _, _ ->
+                        prefs.setGroupAutoAllowed(ch.key, ch.name, true)
+                        toast("Auto-reply allowed for this group")
+                        renderBody()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } else {
+                prefs.setGroupAutoAllowed(ch.key, ch.name, false)
+                toast("This group needs approval again")
+                renderBody()
+            }
+        })
+        return box
     }
 
     private fun chip(label: String, on: Boolean, onClick: () -> Unit) = TextView(ctx).apply {

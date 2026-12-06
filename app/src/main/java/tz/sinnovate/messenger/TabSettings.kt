@@ -16,7 +16,8 @@
  *     Officer / Waiting lists, confirm-clear & keep-answered (lists), persona,
  *     customers waiting
  *   Waiting        ("waiting")
- *     auto-reply / send mode, auto-reply status, reply delay & pause, which chats
+ *     auto-reply / send mode (including "Add new contacts to group after auto-reply"
+ *     and the default group to add to), auto-reply status, reply delay & pause, which chats
  *     (groups switch, "Hide group chats from Waiting when groups are off", ignore /
  *     reply-only lists), quiet hours, sleep, customers waiting, list options.
  *     Nothing app-wide (text size, updates, AI, floating icon, …) — those stay in Profile.
