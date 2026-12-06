@@ -62,5 +62,10 @@ object ManualReplyWatch {
     fun open(ctx: Context, ch: ChatStore.Chat) {
         WaOpen.open(ctx, ch.number, ch.pkg, null)
         start(ctx, ch.key, ch.name)
+        // A027: once WhatsApp has the chat on screen, SINNO can reply there if the
+        // notification RemoteInput was cancelled by the open.
+        Handler(Looper.getMainLooper()).postDelayed({
+            WaListenerService.instance?.onOpenChatMaybeChanged()
+        }, 900)
     }
 }

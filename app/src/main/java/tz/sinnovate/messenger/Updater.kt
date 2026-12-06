@@ -106,13 +106,12 @@ object Updater {
             c.disconnect()
             UpdateProgress.verifying(version)
 
-            // [P005] Android reports back to SettingsActivity, which shows the "Install?" prompt
-            val intent = Intent(ctx, SettingsActivity::class.java)
+            // [P005] Android reports back to InstallStatusReceiver (works if Settings is not in front)
+            val intent = Intent(ctx, InstallStatusReceiver::class.java)
                 .setAction(ACTION_INSTALL_STATUS)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val pi = PendingIntent.getActivity(ctx, sessionId, intent, flags)
+            val pi = PendingIntent.getBroadcast(ctx, sessionId, intent, flags)
             session.commit(pi.intentSender)
         } catch (e: Exception) {
             session.abandon()
@@ -146,7 +145,7 @@ object Updater {
 
     // [P006] Handle Android's answer after commit; returns a message to show, or null
     @Suppress("DEPRECATION")
-    fun handleStatus(act: Activity, intent: Intent?): String? {
+    fun handleStatus(ctx: Context, intent: Intent?): String? {
         if (intent?.action != ACTION_INSTALL_STATUS) return null
         return when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -154,7 +153,7 @@ object Updater {
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    act.startActivity(confirm)
+                    ctx.startActivity(confirm)
                 }
                 null
             }

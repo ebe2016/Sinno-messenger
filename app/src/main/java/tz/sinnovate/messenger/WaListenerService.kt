@@ -51,7 +51,8 @@ class WaListenerService : NotificationListenerService() {
     // One chat waiting for (or being given) a reply
     private class Pending(
         val chatKey: String, var chatName: String, val isGroup: Boolean, val pkg: String,
-        val force: Boolean = false, val approvedByTap: Boolean = false
+        val force: Boolean = false, val approvedByTap: Boolean = false,
+        var viaScreen: Boolean = false
     ) {
         var timer: Runnable? = null
         var cancelled = false
@@ -89,6 +90,9 @@ class WaListenerService : NotificationListenerService() {
     private var startedAt = System.currentTimeMillis()
     private var bubble: FloatingBubble? = null
     @Volatile private var lastChatKey: String? = null
+    private val screenDraft = HashMap<String, String>()
+    private val sending = HashSet<String>()
+    @Volatile private var lastOpenCheck = 0L
 
     // [P001] Service start-up
     override fun onCreate() {
@@ -346,9 +350,14 @@ class WaListenerService : NotificationListenerService() {
         }
         if (blockGroupSend(p)) return
         working[p.chatKey] = p
-        store.noteReason(p.chatKey, "AI is writing a reply")
+        store.noteReason(p.chatKey, if (p.viaScreen) "SINNO is replying…" else "AI is writing a reply")
+        if (p.viaScreen) bubble?.noteScreenReply("SINNO is replying…")
+        watchUserTyping(p)
         // A018: gather ALL customer messages since the last outgoing one, not just the newest
-        val full = store.history(p.chatKey)
+        // A027: when the chat is open, merge on-screen messages with the stored history
+        val storedHist = store.history(p.chatKey)
+        val visible = visibleHistory(p.chatName)
+        val full = if (visible.isEmpty()) storedHist else FollowUp.mergeVisible(visible, storedHist)
         p.gathered = FollowUp.runLength(full)
         if (p.gathered > 1) store.log(p.chatName, "INFO", "Answering ${p.gathered} unanswered messages together")
         io.execute {
@@ -448,9 +457,19 @@ class WaListenerService : NotificationListenerService() {
             }
         }
         if (blockGroupSend(p)) return
+        sending.add(p.chatKey)
+        if (p.viaScreen || (!isLive(p.chatKey) && canSendViaScreen(p))) {
+            sendViaScreen(p, provider, text)
+            return
+        }
         val action = latestAction[p.chatKey]
         val inputs = action?.remoteInputs
         if (action == null || inputs.isNullOrEmpty()) {
+            if (canSendViaScreen(p)) {
+                sendViaScreen(p, provider, text)
+                return
+            }
+            sending.remove(p.chatKey)
             store.log(p.chatName, "ERR", "Reply button no longer available")
             store.noteReason(p.chatKey, "notification gone – reply from WhatsApp")
             AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – reply from WhatsApp")
@@ -482,7 +501,13 @@ class WaListenerService : NotificationListenerService() {
                 this, prefs, store, p.chatKey, p.chatName,
                 ch?.number, p.pkg, p.isGroup || ch?.group == true
             )
+            sending.remove(p.chatKey)
         } catch (e: PendingIntent.CanceledException) {
+            if (canSendViaScreen(p)) {
+                p.viaScreen = true
+                sendViaScreen(p, provider, text)
+                return
+            }
             store.log(p.chatName, "ERR", "Reply button expired (notification was cleared)")
             store.noteReason(p.chatKey, "opened in WhatsApp, waiting for the next message")
             AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – waiting for the next message")
@@ -490,6 +515,7 @@ class WaListenerService : NotificationListenerService() {
             // Do not keep retrying a cancelled RemoteInput; the next customer message brings a new one.
             ReplyQueue.remove(this, p.chatKey)
             working.remove(p.chatKey)
+            sending.remove(p.chatKey)
         } catch (e: Exception) {
             val msg = AutoReplyLog.scrub(e.message ?: "send failed")
             store.log(p.chatName, "ERR", "Send failed: $msg")
@@ -497,6 +523,7 @@ class WaListenerService : NotificationListenerService() {
             AutoReplyLog.record(this, p.chatName, "ERR", "Send failed: $msg")
             p.onDone?.invoke("Send failed: $msg")
             scheduleRetry(p, "send failed: $msg")
+            sending.remove(p.chatKey)
         }
     }
 
@@ -596,6 +623,8 @@ class WaListenerService : NotificationListenerService() {
                 // tried on the next send; if Android has cancelled it we wait for the next message.
                 store.noteReason(chatKey, "opened in WhatsApp, waiting for the next message")
                 store.log(name, "INFO", "Chat opened or notification cleared; auto-reply not paused")
+                // A027: if this waiting chat is now on screen, reply through accessibility
+                main.postDelayed({ engageOpenWaiting() }, 800L)
             }
         }
     }
@@ -733,7 +762,7 @@ class WaListenerService : NotificationListenerService() {
                 continue
             }
             if (working.containsKey(ch.key) || waiting.containsKey(ch.key)) continue
-            if (latestAction[ch.key] == null) {
+            if (latestAction[ch.key] == null || !isLive(ch.key)) {
                 store.noteReason(ch.key, "waiting for a WhatsApp notification to reply through")
                 AutoReplyLog.record(this, ch.name, "WAIT", "No live Reply action ($origin)")
                 continue
@@ -742,6 +771,7 @@ class WaListenerService : NotificationListenerService() {
             armed++
         }
         if (armed > 0) store.log("-", "INFO", "Catch-up ($origin): scheduled $armed waiting chat(s)")
+        engageOpenWaiting()
     }
 
     private fun bindActionsFromActive() {
@@ -885,6 +915,195 @@ class WaListenerService : NotificationListenerService() {
             )
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + 1_000L, pi)
         } catch (_: Exception) { }
+    }
+
+    // A027: the open WhatsApp chat changed — if it is a waiting unanswered chat and the
+    // notification Reply action is gone, engage through the accessibility path.
+    fun onOpenChatMaybeChanged() {
+        val now = System.currentTimeMillis()
+        if (now - lastOpenCheck < 700L) return
+        lastOpenCheck = now
+        val open = WaAccessibilityService.instance?.readOpenChat() ?: return
+        val ch = store.waitingUnanswered().firstOrNull { it.name.equals(open.name, true) }
+        if (ch != null && userTyping(open.name)) {
+            if (waiting.containsKey(ch.key) || working.containsKey(ch.key) ||
+                (ch.reason ?: "").contains("SINNO is replying")) {
+                backOffUserTyped(ch.key, ch.name)
+                return
+            }
+        }
+        engageOpenWaiting()
+    }
+
+    fun replyNowOnScreen(onDone: (String) -> Unit): Boolean {
+        val open = WaAccessibilityService.instance?.readOpenChat() ?: run {
+            onDone("Open the chat in WhatsApp first"); return false
+        }
+        val key = store.keyForName(open.name, open.pkg)
+        val stored = store.chat(key)
+        val isGroup = stored?.group == true || chatGroup[key] == true ||
+            WaAccessibilityService.instance?.isLikelyGroupChat() == true ||
+            GroupGuard.looksLikeGroup(GroupGuard.Signals(
+                storedGroup = stored?.group == true, notificationTitle = open.name
+            ))
+        if (userTyping(open.name) && screenDraft[open.name] == null) {
+            backOffUserTyped(key, open.name)
+            onDone("replied by you")
+            return false
+        }
+        if (replyInFlight(key)) {
+            onDone("SINNO is already replying")
+            return false
+        }
+        val why = skipReason(key, open.name, isGroup)
+        if (why != null) {
+            store.noteReason(key, why)
+            bubble?.noteScreenReply(why)
+            onDone(why)
+            return false
+        }
+        waiting.remove(key)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
+        working.remove(key)?.let { it.cancelled = true }
+        val p = Pending(key, open.name, isGroup, open.pkg.ifBlank { stored?.pkg ?: WAB },
+            force = false, approvedByTap = true, viaScreen = true)
+        p.onDone = onDone
+        store.noteReason(key, "SINNO is replying…")
+        bubble?.noteScreenReply("SINNO is replying…")
+        think(p)
+        return true
+    }
+
+    private fun replyInFlight(chatKey: String): Boolean =
+        working.containsKey(chatKey) || waiting.containsKey(chatKey) || sending.contains(chatKey)
+
+    fun engageOpenWaiting() {
+        val open = WaAccessibilityService.instance?.readOpenChat() ?: return
+        val ch = store.waitingUnanswered().firstOrNull { it.name.equals(open.name, true) } ?: return
+        if (replyInFlight(ch.key)) return
+        if (isLive(ch.key)) return
+        if (justSent(ch.key, ch.name)) return
+        if (userTyping(ch.name)) {
+            backOffUserTyped(ch.key, ch.name)
+            return
+        }
+        val why = skipReason(ch.key, ch.name, ch.group)
+        if (why != null) {
+            deferStored(ch.key, ch.name, ch.group, ch.pkg ?: WAB, why)
+            return
+        }
+        val p = Pending(ch.key, ch.name, ch.group, ch.pkg ?: WAB, force = false, viaScreen = true)
+        waiting[ch.key] = p
+        store.noteReason(ch.key, "SINNO is replying…")
+        bubble?.noteScreenReply("SINNO is replying…")
+        val r = Runnable { if (!p.cancelled) think(p) }
+        p.timer = r
+        main.postDelayed(r, 1200L)
+    }
+
+    private fun visibleHistory(chatName: String): List<AiClient.Msg> {
+        val chat = WaAccessibilityService.instance?.readOpenChat() ?: return emptyList()
+        if (!chat.name.equals(chatName, true)) return emptyList()
+        return chat.messages.map { AiClient.Msg(if (it.first) "assistant" else "user", it.second) }
+    }
+
+    private fun canSendViaScreen(p: Pending): Boolean {
+        val open = WaAccessibilityService.instance?.readOpenChat() ?: return false
+        return open.name.equals(p.chatName, true)
+    }
+
+    private fun userTyping(name: String): Boolean {
+        val a11y = WaAccessibilityService.instance ?: return false
+        val chat = a11y.readOpenChat() ?: return false
+        if (!chat.name.equals(name, true)) return false
+        val entry = a11y.entryText()?.trim().orEmpty()
+        if (entry.isEmpty()) return false
+        if (entry == screenDraft[name]) return false
+        return true
+    }
+
+    private fun backOffUserTyped(chatKey: String, name: String) {
+        waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
+        working.remove(chatKey)?.let { it.cancelled = true }
+        store.markReplied(chatKey, "replied by you")
+        store.log(name, "INFO", "You started typing; SINNO backed off")
+        AutoReplyLog.record(this, name, "SENT", "Replied by you")
+        bubble?.noteScreenReply("replied by you")
+        userTookOver(chatKey, name, "you started typing")
+    }
+
+    private fun watchUserTyping(p: Pending) {
+        val r = object : Runnable {
+            override fun run() {
+                if (p.cancelled) return
+                if (working[p.chatKey] !== p && waiting[p.chatKey] !== p) return
+                if (userTyping(p.chatName)) {
+                    backOffUserTyped(p.chatKey, p.chatName)
+                    return
+                }
+                main.postDelayed(this, 400)
+            }
+        }
+        main.postDelayed(r, 400)
+    }
+
+    private fun sendViaScreen(p: Pending, provider: String, text: String) {
+        val a11y = WaAccessibilityService.instance
+        if (a11y == null || !canSendViaScreen(p)) {
+            store.log(p.chatName, "ERR", "Open-chat reply not available")
+            store.noteReason(p.chatKey, "opened in WhatsApp, waiting for the next message")
+            AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – waiting for the next message")
+            p.onDone?.invoke("Opened in WhatsApp – will answer the next message")
+            sending.remove(p.chatKey)
+            return
+        }
+        if (userTyping(p.chatName)) {
+            backOffUserTyped(p.chatKey, p.chatName)
+            p.onDone?.invoke("replied by you")
+            sending.remove(p.chatKey)
+            return
+        }
+        val pressSend = prefs.autoSendScreen
+        store.noteReason(p.chatKey, "SINNO is replying…")
+        bubble?.noteScreenReply("SINNO is replying…")
+        screenDraft[p.chatName] = text
+        if (pressSend) {
+            sentByUsAt[p.chatKey] = System.currentTimeMillis()
+            sentByName[p.chatName] = System.currentTimeMillis()
+        }
+        a11y.fillAndSend(text, pressSend) { msg ->
+            main.post {
+                if (screenDraft[p.chatName] == text) screenDraft.remove(p.chatName)
+                sending.remove(p.chatKey)
+                if (p.cancelled) return@post
+                if (msg == "Sent") {
+                    sentTimes.getOrPut(p.chatKey) { mutableListOf() }.add(System.currentTimeMillis())
+                    store.add(p.chatKey, "assistant", text, prefs.historySize)
+                    store.log(p.chatName, "OUT", "[${AiClient.label(provider)} / open chat] $text")
+                    store.markReplied(p.chatKey)
+                    ReplyQueue.remove(this, p.chatKey)
+                    AutoReplyLog.record(this, p.chatName, "SENT", "Sent on screen with ${AiClient.label(provider)}")
+                    p.onDone?.invoke("Sent: $text")
+                    bubble?.noteScreenReply("Sent: $text")
+                    val ch = store.chat(p.chatKey)
+                    GroupAddAfterReply.enqueue(
+                        this, prefs, store, p.chatKey, p.chatName,
+                        ch?.number, p.pkg, p.isGroup || ch?.group == true
+                    )
+                } else if (msg.startsWith("Reply written")) {
+                    store.noteReason(p.chatKey, "draft written – check it and tap Send")
+                    store.log(p.chatName, "OUT", "[${AiClient.label(provider)} / draft] $text")
+                    AutoReplyLog.record(this, p.chatName, "INFO", "Draft written on screen")
+                    p.onDone?.invoke("$msg: $text")
+                    bubble?.noteScreenReply("$msg: $text")
+                    ManualReplyWatch.start(this, p.chatKey, p.chatName)
+                } else {
+                    store.noteReason(p.chatKey, msg)
+                    AutoReplyLog.record(this, p.chatName, "ERR", msg)
+                    p.onDone?.invoke(msg)
+                    bubble?.noteScreenReply(msg)
+                }
+            }
+        }
     }
 
     private val catchUpTick = Runnable { catchUpWaiting("timer") }

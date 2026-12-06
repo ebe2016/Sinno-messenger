@@ -373,6 +373,9 @@ class Prefs(ctx: Context) {
     var halfH: Int
         get() = int("half_h", 0)
         set(v) = put("half_h", v)
+    var halfW: Int
+        get() = int("half_w", 0)
+        set(v) = put("half_w", v)
     var panelTab: String
         get() = str("panel_tab", "quick")
         set(v) = put("panel_tab", v)

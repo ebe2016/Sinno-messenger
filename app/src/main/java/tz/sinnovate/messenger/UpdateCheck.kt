@@ -83,7 +83,7 @@ object UpdateCheck {
         if (!LockNotify.canNotify(ctx)) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
-            val ch = NotificationChannel(CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_LOW)
+            val ch = NotificationChannel(CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_DEFAULT)
             ch.description = "Tells you when a newer SINNOGRAM is ready to install."
             nm.createNotificationChannel(ch)
         }
@@ -91,7 +91,7 @@ object UpdateCheck {
             ctx, NOTIF_ID,
             Intent(ctx, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(SettingsActivity.EXTRA_CHECK_UPDATE, true),
+                .putExtra(SettingsActivity.EXTRA_START_INSTALL, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = Notification.Builder(ctx, CHANNEL_ID)

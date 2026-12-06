@@ -954,8 +954,14 @@ class FloatingBubble(
             setPadding(dp(6), dp(2), dp(6), dp(4))
         }
         InfoMode.mark(grip, "resize")
-        if (m == "float" && !embedded) {
-            val gripRow = LinearLayout(ctx).apply { gravity = Gravity.END; addView(grip, LinearLayout.LayoutParams(dp(36), dp(28))) }
+        // A027: visible 40dp bottom-right grip in the floating card and the half-screen
+        // overlay (including the three-state cycle). Full-screen has nothing to squeeze.
+        if ((m == "float" || m == "half") && !embedded) {
+            grip.setPadding(dp(4), dp(4), dp(4), dp(4))
+            val gripRow = LinearLayout(ctx).apply {
+                gravity = Gravity.END
+                addView(grip, LinearLayout.LayoutParams(dp(40), dp(40)))
+            }
             root.addView(gripRow)
         }
         val shell = FrameLayout(ctx)
@@ -986,7 +992,8 @@ class FloatingBubble(
         val defH = (dm.heightPixels * 0.72).toInt()
         val lp = when (m) {
             "full" -> overlayParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            "half" -> overlayParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            "half" -> overlayParams(
+                if (prefs.halfW > 0) prefs.halfW else ViewGroup.LayoutParams.MATCH_PARENT,
                 if (prefs.halfH > 0) prefs.halfH else dm.heightPixels / 2).apply { gravity = Gravity.BOTTOM or Gravity.START }
             else -> overlayParams(if (prefs.panelW > 0) prefs.panelW else defW, if (prefs.panelH > 0) prefs.panelH else defH).apply {
                 x = (dm.widthPixels - width) / 2
@@ -1002,6 +1009,10 @@ class FloatingBubble(
             "half" -> {
                 resizeWith(handle, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
                 resizeWith(title, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
+                resizeWith(grip, lp, shell, widthToo = true, fromTop = true) {
+                    prefs.halfH = lp.height
+                    if (lp.width > 0) prefs.halfW = lp.width
+                }
             }
         }
         try {
@@ -1038,7 +1049,7 @@ class FloatingBubble(
                     safeUpdate(window, lp)
                     true
                 }
-                MotionEvent.ACTION_UP -> { onEnd(); true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { onEnd(); true }
                 else -> false
             }
         }
@@ -1210,7 +1221,21 @@ class FloatingBubble(
                 .apply { setMargins(0, 0, dp(4), 0) }
             InfoMode.mark(reply, "reply")
             replyRow.addView(reply)
+            val replyNow = pill(if (quickBusy) "Writing…" else "Reply now", true) {
+                if (open != null) replyNowOpen()
+            }
+            val waitingOpen = open != null && store.waitingUnanswered().any { it.name.equals(open.name, true) }
+            replyNow.isEnabled = chatOpen && !quickBusy
+            replyNow.isClickable = chatOpen && !quickBusy
+            replyNow.alpha = if (chatOpen) 1f else 0.4f
+            replyNow.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            InfoMode.mark(replyNow, "reply_now")
+            replyRow.addView(replyNow)
             b.addView(replyRow)
+            if (waitingOpen) {
+                b.addView(text("This chat is waiting. Reply now writes the answer into WhatsApp.",
+                    size() - 2f, INK, false).apply { setPadding(dp(4), dp(2), 0, dp(4)) })
+            }
             if (!chatOpen) {
                 b.addView(text(
                     if (embedded) "Open a WhatsApp chat to use this, or use the floating icon over WhatsApp."
@@ -1631,6 +1656,43 @@ class FloatingBubble(
         }
     }
 
+    // A027: start the shared install flow at once (spinner + notification), from any
+    // overlay or embedded button. Does not wait for Settings to come to the front.
+    private fun beginInstall(retry: Boolean = false) {
+        val act = embedAct
+        val ctx = act ?: host
+        UpdateProgress.requestNotifications(ctx)
+        if (retry) UpdateProgress.retry(ctx) else UpdateProgress.installLatest(ctx)
+        refreshUpdateBanner()
+        renderBody()
+    }
+
+    // A027: Reply now on the open chat — uses the listener's on-screen path (guards,
+    // draft vs send, no double-send). Visible status: "SINNO is replying…".
+    private fun replyNowOpen() {
+        val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
+        val chat = a11y.readOpenChat() ?: return toast("Open a chat in WhatsApp first")
+        val listener = svc ?: WaListenerService.instance
+        if (listener == null) return toast("Grant notification access so SINNO can reply")
+        quickBusy = true
+        quickStatus = "SINNO is replying…"
+        renderBody()
+        listener.replyNowOnScreen { msg ->
+            main.post {
+                quickBusy = false
+                quickStatus = msg
+                renderBody()
+            }
+        }
+    }
+
+    fun noteScreenReply(msg: String) {
+        main.post {
+            quickStatus = msg
+            renderBody()
+        }
+    }
+
     // [P013] Gear: everything that used to be on the panel, plus quick-action settings
     // A019: open the one main gear sheet, optionally scrolled to a section or with search focused
     fun openGear(section: String? = null, focusSearch: Boolean = false) {
@@ -1995,16 +2057,13 @@ class FloatingBubble(
             }
             updateModeRows(body)
             val inst = pill(if (UpdateProgress.isBusy) "Installing…" else "Install / Update now", true) {
-                if (!UpdateProgress.isBusy) {
-                    if (embedded) UpdateProgress.installLatest(host)
-                    else main.post { minimize(); SettingsActivity.launchInstall(host) }
-                }
+                if (!UpdateProgress.isBusy) beginInstall()
             }
             inst.isEnabled = !UpdateProgress.isBusy
             body.addView(inst)
-            val st = UpdateProgress.line()
-            if (st.isNotBlank()) body.addView(text(st, size() - 1f,
-                if (UpdateProgress.state.phase == UpdateProgress.Phase.FAILED) RED else MUTED, false))
+            val prog = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            UpdateProgress.attachUi(host, prog, installBtn = null)
+            body.addView(prog)
             body.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
         }
 
@@ -2853,8 +2912,7 @@ class FloatingBubble(
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(chip("Install", true) {
                 if (UpdateProgress.isBusy) return@chip
-                if (embedded) UpdateProgress.installLatest(host)
-                else main.post { minimize(); SettingsActivity.launchInstall(host) }
+                beginInstall()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(dp(4), 0, 0, 0) })
             row.addView(chip("Later", false) {
@@ -2865,26 +2923,12 @@ class FloatingBubble(
             InfoMode.mark(row, "update_banner")
             h.addView(row)
         }
-        val st = UpdateProgress.state
-        if (st.phase != UpdateProgress.Phase.IDLE) {
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(0x33128C7E)
-                setPadding(dp(10), dp(4), dp(6), dp(6))
-            }
-            row.addView(text(UpdateProgress.line(st), size() - 1f,
-                if (st.phase == UpdateProgress.Phase.FAILED) RED else GREEN_DARK, true))
-            if (st.phase == UpdateProgress.Phase.FAILED || st.phase == UpdateProgress.Phase.CANCELLED) {
-                row.addView(chip("Retry", true) {
-                    if (embedded) UpdateProgress.retry(host)
-                    else main.post { minimize(); SettingsActivity.launchInstall(host) }
-                })
-            } else if (tag != null && !UpdateProgress.isBusy) {
-                // already have an install button above
-            }
-            InfoMode.mark(row, "update_progress")
-            h.addView(row)
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(4), dp(6), dp(6))
         }
+        UpdateProgress.attachUi(host, row)
+        if (row.childCount > 0) h.addView(row)
     }
 
     // A small panel over the body: left = modules drawer, right = a dropdown menu. Tap outside to close.

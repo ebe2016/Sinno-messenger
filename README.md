@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNOGRAM — A026
+# SINNOGRAM — A027
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -90,7 +90,8 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `HomeLaunch.kt` | Opens the main screen from the floating icon via PendingIntent, with a "Tap to open" notification fallback (A024) |
 | `BubbleCycle.kt` | Floating-icon cycle: icon → full screen → half-screen panel → icon (A026) |
 | `App.kt` | Counts resumed activities so the icon knows if SINNOGRAM is in the foreground (A026) |
-| `UpdateProgress.kt` | Shared install/update progress (bar, %, notification, Retry) (A025) |
+| `UpdateProgress.kt` | Shared install/update progress (spinner from tap, %, notification, FGS, Retry) (A027) |
+| `UpdateInstallService.kt` | Foreground service that keeps the install-progress notification visible (A027) |
 | `TabSettings.kt` | Maps each tab to its Settings sections; Profile holds app-wide settings (A025) |
 | `ProviderConnect.kt` | Connect API: opens a provider key page, picks the key up from the clipboard, tests and saves it (A024) |
 | `UnansweredActivity.kt` | Unanswered list and its buttons |

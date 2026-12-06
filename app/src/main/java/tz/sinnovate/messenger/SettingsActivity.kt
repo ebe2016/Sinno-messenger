@@ -165,6 +165,7 @@ class SettingsActivity : Activity() {
         if (pendingInstall) {
             pendingInstall = false
             intent?.removeExtra(EXTRA_START_INSTALL)
+            UpdateProgress.requestNotifications(this)
             UpdateProgress.installLatest(this)
         }
         window?.decorView?.post { if (hasWindowFocus()) ProviderConnect.checkClipboard(this) { ok, msg -> afterConnect(ok, msg) } }
@@ -200,6 +201,12 @@ class SettingsActivity : Activity() {
         build()
         if (pendingSearch) focusSearch()
         pendingSection?.let { UiKit.scrollToSection(this, it) }
+        if (pendingInstall) {
+            pendingInstall = false
+            intent?.removeExtra(EXTRA_START_INSTALL)
+            UpdateProgress.requestNotifications(this)
+            UpdateProgress.installLatest(this)
+        }
     }
 
     private fun focusSearch() {
@@ -218,6 +225,9 @@ class SettingsActivity : Activity() {
         if (requestCode == 7) Toast.makeText(this,
             if (ImageUtil.canReadPhotos(this)) "Photo access allowed" else
                 "Photo access not allowed (choose \"Allow all\" if Android asks)", Toast.LENGTH_LONG).show()
+        if (requestCode == UpdateProgress.REQ_POST_NOTIFICATIONS) {
+            UpdateProgress.notify(this)
+        }
     }
 
     private fun showInstallStatus(i: Intent?) {

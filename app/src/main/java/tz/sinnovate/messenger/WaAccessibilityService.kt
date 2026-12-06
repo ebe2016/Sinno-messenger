@@ -61,6 +61,11 @@ class WaAccessibilityService : AccessibilityService() {
         }
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             try { onWindowChange?.invoke() } catch (_: Exception) { }
+            try { WaListenerService.instance?.onOpenChatMaybeChanged() } catch (_: Exception) { }
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            try { WaListenerService.instance?.onOpenChatMaybeChanged() } catch (_: Exception) { }
         }
     }
 

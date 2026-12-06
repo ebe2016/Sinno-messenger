@@ -25,6 +25,7 @@ object HelpTexts {
         "tab_gear" to "In the title-bar gear under Tabs & lists: confirm before clearing, how long answered (green) chats stay, and which quick actions are shown.",
         "follow_up" to "If a customer sends several messages, SINNO answers all the unanswered ones together in one reply. With more than one distinct question it quotes each question with a > line and answers it underneath.",
         "reply" to "Writes a reply to the WhatsApp chat that is open, using the website knowledge. In Automatic send mode it also taps Send; in Manual it only fills the box. If the customer sent several messages since the last reply, SINNO answers all of them together and quotes each question with a > line.",
+        "reply_now" to "Writes SINNO's reply for the WhatsApp chat that is open, including a waiting unanswered chat whose notification was cleared when you opened it. The answer is typed into WhatsApp. In Automatic send mode SINNO also taps Send; in Manual it leaves a draft. Group approval, quiet hours, sleep, the ignore list, per-chat pause and the hourly cap still apply. If you start typing, SINNO backs off and marks the row as replied by you.",
         "send_mode" to "In the title-bar gear under Auto-reply / Send mode: turn auto-reply on, choose whether new contacts are added to the default SINNOVATE group after an auto-reply, pick that default group, and choose whether SINNO only writes a screen reply (Manual) or also taps WhatsApp's Send (Automatic). Also sets the after-reply group check for replies you send from the panel.",
         "add_after_reply" to "After an auto-reply is actually sent to a 1-to-1 chat, SINNO checks whether that number is already in either SINNOVATE WhatsApp group and, if not, adds them to the default group (group 2 unless you change it below). Group chats are skipped. Numbers already added or already members are not checked again. A failed check is tried again after a few hours, and the work waits if another group check is running or during sleep and quiet hours. Each attempt is written to the auto-reply log.",
         "post_reply_group" to "After a reply is actually sent, SINNO can look in the person's contact info under Groups in common for any group whose name contains SINNOVATE. It never adds them to a group unless you tap Add.",
@@ -106,7 +107,7 @@ object HelpTexts {
         "profile_backup" to "Saves your settings to a file in Downloads/SINNO. AI keys, the PIN and the lock state are never included.",
         "profile_restore" to "Loads settings from a backup file you pick. You will need to enter your AI keys again.",
         "profile_soon" to "Planned, not built yet.",
-        "resize" to "Drag this corner to make the floating panel larger or smaller.",
+        "resize" to "Drag this bottom-right corner (the dotted diagonal arrow) to change the floating or half-screen panel's width and height. The size is kept and restored. Full screen has no grip. Dragging this corner is not a tap on the icon or the header.",
         "section_save" to "This Save button is grey until you change a value in this section, then it turns green and can be tapped. After a successful save it shows Saved briefly and goes grey again until you edit this section. It stores only this section. Switches still apply as soon as you flip them.",
         "window_layout" to "Window size is its own Settings and panel section. Choose Floating card, Half screen or Full screen for the panel that sits over other apps (not the in-app full-screen view). Tap Save in Settings, or the choice itself in the panel, to apply and keep it.",
 
@@ -126,7 +127,7 @@ object HelpTexts {
 
         "ai" to "AI setup: the main AI, fallback, and Connect API for each provider (OpenAI, Claude, Gemini).",
         "backup" to "Backup mode for when a Cloud API bot is also answering. SINNOGRAM stays silent while the bot is active.",
-        "update_progress" to "Shows the progress of an install or update: download with % and MB, then Verifying, then Installing, then Installed or a clear error with Retry. The same status appears in a notification while the system installer is on top.",
+        "update_progress" to "Shows the progress of an install or update from the first tap: Starting download, then % and MB, Verifying, Opening installer, then Installed or a clear error with Retry. The same status stays in a notification, including when another screen is in front.",
         "update_install" to "Downloads and installs the newer SINNOGRAM. A bar shows the download, then Verifying and Installing. The button is disabled while it runs so it cannot be double-tapped. If you back out of the Android installer, the status shows Cancelled and you can Retry.",
         "update_banner" to "A newer SINNOGRAM is ready. Install starts the download and shows progress here and in a notification. Later hides the prompt until a newer version appears.",
         "all_settings_profile" to "Opens Profile, where app-wide settings live: text size, window, floating icon, sleep, AI, updates, backup, PIN and about.",
@@ -185,6 +186,7 @@ object HelpTexts {
         "auto_reply" to "Auto-reply",
         "pause" to "Pause this chat",
         "reply" to "Reply to this chat",
+        "reply_now" to "Reply now",
         "version" to "Version"
     )
 }
