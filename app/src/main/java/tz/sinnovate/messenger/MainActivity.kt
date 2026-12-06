@@ -17,18 +17,11 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     companion object {
-        // Shared by the launcher icon and a short tap on the floating icon (A023)
-        fun openHome(ctx: Context) {
-            val i = Intent(ctx, MainActivity::class.java)
-                .setAction(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                )
-            ctx.startActivity(i)
-        }
+        // Set when the main screen comes to the front (HomeLaunch checks it after a floating-icon tap)
+        @Volatile var lastShownAt = 0L
+
+        // Shared by the launcher shortcuts and the floating icon: one launch path (A024)
+        fun openHome(ctx: Context): Boolean = HomeLaunch.open(ctx)
     }
 
     private lateinit var prefs: Prefs
@@ -56,11 +49,23 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        lastShownAt = System.currentTimeMillis()
+        HomeLaunch.clearNotification(this)
         if (isOpenFloater(intent)) openFloater(rebuild = true)
+    }
+
+    // A024: back from a provider's key page (Settings > AI setup): connect the copied key
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ProviderConnect.checkClipboard(this) { _, msg ->
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        lastShownAt = System.currentTimeMillis()
+        HomeLaunch.clearNotification(this)
         if (home == null) attachHome() else home?.refreshEmbedded()
         WaListenerService.instance?.ensureBubble()
     }

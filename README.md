@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNOGRAM — A023
+# SINNOGRAM — A024
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -87,6 +87,8 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `ChatStore.kt` | Short chat history for the AI and the activity log |
 | `MainActivity.kt` | Home screen: permissions, on/off, AI picker, log |
 | `SettingsActivity.kt` | ⚙ Settings screen, including Check for update |
+| `HomeLaunch.kt` | Opens the main screen from the floating icon via PendingIntent, with a "Tap to open" notification fallback (A024) |
+| `ProviderConnect.kt` | Connect API: opens a provider key page, picks the key up from the clipboard, tests and saves it (A024) |
 | `UnansweredActivity.kt` | Unanswered list and its buttons |
 | `ImportActivity.kt` / `ChatImport.kt` | Receives and reads WhatsApp "Export chat" files |
 | `ImageUtil.kt` | Shrinks photos for the AI and finds WhatsApp's auto-downloaded photos |

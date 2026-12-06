@@ -119,6 +119,7 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (firstResume) firstResume = false else build()
+        window?.decorView?.post { if (hasWindowFocus()) ProviderConnect.checkClipboard(this) { ok, msg -> afterConnect(ok, msg) } }
         if (pendingCheck) {
             pendingCheck = false
             intent?.removeExtra(EXTRA_CHECK_UPDATE)
@@ -221,56 +222,9 @@ class SettingsActivity : Activity() {
         })
         c.addView(profCard)
 
-        // [P002] AI choice
-        val ai = UiKit.card(this, "AI", "🤖")
-        ai.tag = "ai"
-        InfoMode.mark(ai, "settings_ai")
-        ai.addView(UiKit.label(this, "Main AI", 0.9f, true))
-        val provider = Spinner(this).apply {
-            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
-                AiClient.PROVIDERS.map { AiClient.label(it) })
-            setSelection(AiClient.PROVIDERS.indexOf(prefs.provider).coerceAtLeast(0))
-        }
-        ai.addView(provider)
-        val fallback = UiKit.switch(this, "If it fails, try the other AIs (that have keys)", prefs.fallback) { on -> prefs.fallback = on }
-        ai.addView(fallback)
-        val aiSave = SectionSave(this).track("provider", prefs.provider)
-        provider.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
-                aiSave.set("provider", AiClient.PROVIDERS[pos])
-            }
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-        })
-        ai.addView(aiSave.button {
-            prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
-            true
-        })
-        c.addView(ai)
-
-        // [P003] One card per provider: key, model, test
-        val keys = HashMap<String, EditText>()
-        val models = HashMap<String, EditText>()
-        for (p in AiClient.PROVIDERS) {
-            val card = UiKit.card(this, AiClient.label(p))
-            val k = UiKit.input(this, "API key", prefs.apiKey(p), secret = true)
-            val m = UiKit.input(this, "Model (default ${prefs.defaultModel(p)})", prefs.model(p))
-            keys[p] = k
-            models[p] = m
-            card.addView(UiKit.label(this, "API key", 0.85f, false, UiKit.MUTED))
-            card.addView(k)
-            card.addView(UiKit.label(this, "Model", 0.85f, false, UiKit.MUTED))
-            card.addView(m)
-            card.addView(UiKit.button(this, "Test ${AiClient.label(p)}", primary = false) {
-                testProvider(p, k.text.toString(), m.text.toString())
-            })
-            val keySave = SectionSave(this).watch("key", k).watch("model", m)
-            card.addView(keySave.button {
-                prefs.setApiKey(p, k.text.toString())
-                prefs.setModel(p, m.text.toString())
-                true
-            })
-            c.addView(card)
-        }
+        // [P002] A024: AI jobs (what the AI does) and AI setup (provider, key, model, fallback)
+        addAiJobsCard(c)
+        addAiSetupCards(c)
 
         // [P004] Persona prompt
         val persona = UiKit.card(this, "How the AI should reply", "✍")
@@ -709,7 +663,9 @@ class SettingsActivity : Activity() {
         "rules" -> "current rules groups reply delay sleep quiet hours pause limit"
         "log" -> "activity log refresh clear history sent"
         "profile" -> "profile pin lock backup restore export signature photo security"
-        "ai" -> "ai provider chatgpt claude gemini api key model fallback"
+        "ai" -> "ai setup provider chatgpt openai claude anthropic gemini google api key model fallback connect"
+        "ai_provider" -> "connect api key openai chatgpt anthropic claude google gemini ai studio disconnect connected paste clipboard model test"
+        "ai_jobs" -> "ai jobs auto-reply follow-up officer hand over group check course answers photos role persona instructions fallback work"
         "persona" -> "prompt persona instructions knowledge"
         "chats" -> "chats groups ignore reply-only whatsapp business auto-reply"
         "lists" -> "waiting officer lists clear confirm answered tabs quick actions"
@@ -1020,6 +976,156 @@ class SettingsActivity : Activity() {
             true
         })
         c.addView(card)
+    }
+
+    // ---- A024: AI jobs --------------------------------------------------------------------------
+    private fun jobRow(card: android.widget.LinearLayout, title: String, on: Boolean?, detail: String, section: String) {
+        val mark = when (on) { true -> "✔ "; false -> "✖ "; null -> "• " }
+        val col = when (on) { true -> UiKit.GREEN; false -> UiKit.MUTED; null -> UiKit.INK }
+        card.addView(UiKit.label(this, mark + title, 0.95f, true, col))
+        card.addView(UiKit.label(this, detail, 0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.button(this, "Open", primary = false) { UiKit.scrollToSection(this, section) })
+    }
+
+    private fun addAiJobsCard(c: android.widget.LinearLayout) {
+        val card = UiKit.card(this, "AI jobs", "🧠")
+        card.tag = "ai_jobs"
+        InfoMode.mark(card, "ai_jobs")
+        card.addView(UiKit.label(this,
+            "The work the AI does for you. Each row shows whether it is on; tap Open to change it. " +
+            "Which AI does the work (provider, key, model) is set in AI setup below.", 0.85f, false, UiKit.MUTED))
+        jobRow(card, "Auto-reply to customers", prefs.enabled,
+            AutoReplyLog.statusLine(this), "send")
+        jobRow(card, "Reply in group chats", prefs.groups,
+            "Lets the AI answer inside WhatsApp groups too.", "chats")
+        jobRow(card, "Look at photos", prefs.livePhotos,
+            "The AI reads photos customers send (for example the course on an advert).", "photos")
+        jobRow(card, "Answer course and website questions", null,
+            "Uses the svt.ac.tz website text, the course timetable and your extra notes.", "knowledge")
+        jobRow(card, "Hand over to the Officer", null,
+            "The AI adds a hidden tag when it cannot answer, so the chat appears in the Officer list.", "lists")
+        jobRow(card, "Group check after a reply",
+            prefs.postReplyGroupCheck != "off",
+            "Mode: " + prefs.postReplyGroupCheck + ". Checks whether the customer joined your WhatsApp group.", "group")
+        jobRow(card, "How the AI should reply (role and instructions)", null,
+            "Your instruction text: tone, language rules and what to say.", "persona")
+        jobRow(card, "Try another AI if the main one fails", prefs.fallback,
+            "Main AI: " + AiClient.label(prefs.provider) + ". Fallback uses any other AI that is connected.", "ai")
+        c.addView(card)
+    }
+
+    // ---- A024: AI setup -------------------------------------------------------------------------
+    private fun addAiSetupCards(c: android.widget.LinearLayout) {
+        val ai = UiKit.card(this, "AI setup", "🔑")
+        ai.tag = "ai"
+        InfoMode.mark(ai, "settings_ai")
+        ai.addView(UiKit.label(this,
+            "Choose the main AI, then connect each provider below. Tap Connect API, copy the key on the page " +
+            "that opens, and come back: SINNOGRAM finds the key, tests it and connects by itself.",
+            0.85f, false, UiKit.MUTED))
+        ai.addView(UiKit.label(this, "Main AI", 0.9f, true))
+        val provider = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                AiClient.PROVIDERS.map { AiClient.label(it) })
+            setSelection(AiClient.PROVIDERS.indexOf(prefs.provider).coerceAtLeast(0))
+        }
+        ai.addView(provider)
+        ai.addView(UiKit.switch(this, "If it fails, try the other AIs (that have keys)", prefs.fallback) { on -> prefs.fallback = on })
+        val aiSave = SectionSave(this).track("provider", prefs.provider)
+        provider.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                aiSave.set("provider", AiClient.PROVIDERS[pos])
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        })
+        ai.addView(aiSave.button {
+            prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
+            true
+        })
+        c.addView(ai)
+        for (p in AiClient.PROVIDERS) addProviderCard(c, p)
+    }
+
+    private fun afterConnect(ok: Boolean, msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        if (!isFinishing && !isDestroyed) build()
+    }
+
+    private fun addProviderCard(c: android.widget.LinearLayout, p: String) {
+        val label = AiClient.label(p)
+        val card = UiKit.card(this, label, "🔌")
+        card.tag = "ai_provider"
+        InfoMode.mark(card, "ai_connect")
+        val key = prefs.apiKey(p)
+        val st = ProviderConnect.status[p]
+        val connected = key.isNotBlank() && prefs.keyVerified(p)
+        val (text, col) = when {
+            st == "checking" -> "Checking the key…" to UiKit.MUTED
+            st != null && st.startsWith("error") -> ("✖ " + st.removePrefix("error: ")) to UiKit.RED
+            connected -> ("Connected ✓   key " + ProviderConnect.mask(key)) to UiKit.GREEN
+            key.isNotBlank() -> ("Key saved, not tested yet   key " + ProviderConnect.mask(key)) to UiKit.MUTED
+            else -> "Not connected" to UiKit.MUTED
+        }
+        card.addView(UiKit.label(this, text, 0.95f, true, col))
+        if (key.isBlank()) {
+            card.addView(UiKit.button(this, "Connect API", primary = true) {
+                if (ProviderConnect.begin(this, p)) {
+                    Toast.makeText(this, "Copy your $label key, then come back to SINNOGRAM", Toast.LENGTH_LONG).show()
+                    build()
+                } else Toast.makeText(this, "No browser found to open ${ProviderConnect.keyUrl(p)}", Toast.LENGTH_LONG).show()
+            })
+            if (ProviderConnect.pending == p) {
+                card.addView(UiKit.label(this,
+                    "Waiting for you to copy the key. Come back here and it connects automatically.",
+                    0.85f, false, UiKit.MUTED))
+            }
+        } else {
+            if (!connected) card.addView(UiKit.button(this, "Test connection", primary = true) {
+                ProviderConnect.connect(this, p, key) { ok, msg -> afterConnect(ok, msg) }
+                build()
+            })
+            card.addView(UiKit.button(this, "Disconnect", primary = false) {
+                AlertDialog.Builder(this)
+                    .setTitle("Disconnect $label?")
+                    .setMessage("The saved key is removed from this phone. You can connect again any time.")
+                    .setPositiveButton("Disconnect") { _, _ ->
+                        ProviderConnect.disconnect(this, p)
+                        build()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            })
+        }
+        card.addView(UiKit.label(this,
+            if (key.isBlank()) "Or paste a key yourself" else "Replace the key",
+            0.85f, false, UiKit.MUTED))
+        val manual = UiKit.input(this, "Paste API key", "", secret = true)
+        card.addView(manual)
+        card.addView(UiKit.button(this, "Connect with this key", primary = false) {
+            val k = ProviderConnect.extractKey(p, manual.text.toString()) ?: manual.text.toString().trim()
+            if (k.isBlank()) {
+                Toast.makeText(this, "Paste the API key first", Toast.LENGTH_SHORT).show()
+            } else {
+                manual.setText("")
+                ProviderConnect.connect(this, p, k) { ok, msg -> afterConnect(ok, msg) }
+                build()
+            }
+        })
+        card.addView(UiKit.label(this, "Model", 0.85f, false, UiKit.MUTED))
+        val m = UiKit.input(this, "Model (default ${prefs.defaultModel(p)})", prefs.model(p))
+        card.addView(m)
+        val modelSave = SectionSave(this).watch("model", m)
+        card.addView(modelSave.button {
+            prefs.setModel(p, m.text.toString())
+            true
+        })
+        c.addView(card)
+    }
+
+    // Back from the provider's key page: look at the clipboard (needs window focus on Android 10+)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ProviderConnect.checkClipboard(this) { ok, msg -> afterConnect(ok, msg) }
     }
 
     // [P010] Send one short test question with the key/model typed on screen (not yet saved)

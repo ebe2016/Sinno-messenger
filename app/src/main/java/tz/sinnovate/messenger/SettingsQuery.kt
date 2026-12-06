@@ -39,7 +39,9 @@ object SettingsQuery {
         listOf("activity log", "log", "history"),
         listOf("text size", "font", "presets", "small", "medium", "large", "extra large"),
         listOf("window size", "window layout", "half screen", "full screen", "floating card"),
-        listOf("auto-reply status", "answer all", "attempts")
+        listOf("auto-reply status", "answer all", "attempts"),
+        listOf("ai jobs", "jobs", "work", "role", "follow-up", "course answers", "officer hand over"),
+        listOf("ai setup", "connect api", "connect", "api key", "key", "openai", "chatgpt", "anthropic", "claude", "google", "gemini", "ai studio", "disconnect", "connected", "clipboard", "paste")
     )
 
     fun norm(s: String): String =

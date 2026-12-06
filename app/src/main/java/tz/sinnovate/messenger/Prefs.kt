@@ -57,6 +57,9 @@ class Prefs(ctx: Context) {
     // API key and model per provider
     fun apiKey(p: String): String = str("key_$p", "")
     fun setApiKey(p: String, v: String) = put("key_$p", v.trim())
+    // A024: true once the key passed a "list models" test (never holds the key itself)
+    fun keyVerified(p: String): Boolean = bool("keyok_$p", false)
+    fun setKeyVerified(p: String, v: Boolean) = put("keyok_$p", v)
     fun model(p: String): String = str("model_$p", defaultModel(p))
     fun setModel(p: String, v: String) = put("model_$p", v.trim().ifEmpty { defaultModel(p) })
 
@@ -439,14 +442,14 @@ class Prefs(ctx: Context) {
     // Removes every saved AI key (used when the PIN is reset because it was forgotten)
     fun clearApiKeys() {
         val e = sp.edit()
-        sp.all.keys.filter { it.startsWith("key_") }.forEach { e.remove(it) }
+        sp.all.keys.filter { it.startsWith("key_") || it.startsWith("keyok_") }.forEach { e.remove(it) }
         e.apply()
     }
 
     // Settings backup: everything except secrets (AI keys, PIN, lock state), the downloaded
     // knowledge text and the update bookkeeping. Each value keeps its type.
     private fun backupSkips(k: String) =
-        k.startsWith("key_") || k.startsWith("pin_") || k == "locked" ||
+        k.startsWith("key_") || k.startsWith("keyok_") || k.startsWith("pin_") || k == "locked" ||
             k.startsWith("know") || k.startsWith("courses") || k.startsWith("update_found") ||
             k == "update_dismissed" || k == "update_last_auto" ||
             k.startsWith("prof_photo")

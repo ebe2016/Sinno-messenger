@@ -154,6 +154,8 @@ class FloatingBubble(
     private var closeTargetLp: WindowManager.LayoutParams? = null
     private var closeCircle: GradientDrawable? = null
     private var closeArmed = false
+    @Volatile private var pointerDown = false
+    private var pointerDownAt = 0L
     private var closeVibrated = false
     private var bubbleView: View? = null
     private var badge: TextView? = null
@@ -309,6 +311,8 @@ class FloatingBubble(
 
     // [P003] Show the icon: on all apps (default), or only while WhatsApp is in front
     private fun update() {
+        // A024: never remove the icon from under a finger; wait for UP/CANCEL (stale after 5 s)
+        if (pointerDown && System.currentTimeMillis() - pointerDownAt < 5_000L && bubbleView != null) return
         if (!prefs.bubbleOn) { hideAll(); return }
         if (!canOverlay(host)) {
             hideAll()
@@ -508,6 +512,16 @@ class FloatingBubble(
         }
         box.addView(b, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20), Gravity.TOP or Gravity.END))
         badge = b
+        // A024: only the root takes touches; children never swallow the tap
+        for (child in listOf<View>(circle, moon, b)) {
+            child.isClickable = false
+            child.isFocusable = false
+            child.isLongClickable = false
+        }
+        box.isClickable = true
+        box.isFocusable = false
+        box.contentDescription = "SINNOGRAM – tap to open"
+        box.setOnClickListener { openHomeScreen() }   // TalkBack / accessibility click only
 
         val screenW = ctx.resources.displayMetrics.widthPixels
         val lp = overlayParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -565,23 +579,15 @@ class FloatingBubble(
                     sx = ev.rawX; sy = ev.rawY; ox = lp.x; oy = lp.y
                     moved = false; closeArmed = false; closeVibrated = false
                     downAt = ev.eventTime
+                    pointerDown = true; pointerDownAt = System.currentTimeMillis()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - sx; val dy = ev.rawY - sy
-                    val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                    val held = ev.eventTime - downAt
-                    if (abs(dx) > slop || abs(dy) > slop) {
-                        // Do not treat short jitter as a drag (and do not show the close target yet)
-                        if (!moved && !BubbleTap.isTap(true, held, dist, slop)) {
-                            moved = true
-                            showCloseTarget()
-                        } else if (moved) {
-                            // already dragging
-                        } else if (held >= BubbleTap.TAP_MAX_MS) {
-                            moved = true
-                            showCloseTarget()
-                        }
+                    // The close target only appears once this is really a drag, never on DOWN or a shaky tap
+                    if (!moved && BubbleTap.startsDrag(dx, dy, ev.eventTime - downAt, slop)) {
+                        moved = true
+                        showCloseTarget()
                     }
                     if (moved) {
                         lp.x = ox + dx.toInt()
@@ -596,21 +602,24 @@ class FloatingBubble(
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dx = ev.rawX - sx; val dy = ev.rawY - sy
-                    val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                    val held = ev.eventTime - downAt
-                    val tap = ev.actionMasked == MotionEvent.ACTION_UP &&
-                        BubbleTap.isTap(moved, held, dist, slop)
-                    val dropOnClose = moved && closeArmed && !tap
+                    pointerDown = false
+                    val isUp = ev.actionMasked == MotionEvent.ACTION_UP
+                    val rel = BubbleTap.onRelease(moved, isUp, ev.eventTime - downAt)
+                    val dropOnClose = moved && closeArmed && isUp
                     hideCloseTarget()
-                    if (dropOnClose) closeByUser()
-                    else if (tap) {
-                        // A023: a short tap opens the same full-screen activity as the launcher icon
-                        openHomeScreen()
-                    } else if (moved) {
-                        lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
-                        lp.y = lp.y.coerceAtLeast(0)
-                        safeUpdate(handle, lp)
+                    when {
+                        dropOnClose -> closeByUser()
+                        rel == BubbleTap.Release.TAP -> openHomeScreen()   // same screen as the launcher icon
+                        rel == BubbleTap.Release.DRAG_END -> {
+                            lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
+                            lp.y = lp.y.coerceAtLeast(0)
+                            safeUpdate(handle, lp)
+                            prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
+                        }
+                        else -> { }   // long press without movement, or a cancelled touch: do nothing
+                    }
+                    if (!isUp && moved) {
+                        // cancelled mid-drag: keep the icon where it is, remember the spot
                         prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
                     }
                     true
@@ -621,7 +630,9 @@ class FloatingBubble(
     }
 
     private fun openHomeScreen() {
-        try { MainActivity.openHome(host) } catch (_: Exception) { toast("Could not open SINNOGRAM") }
+        try { MainActivity.openHome(host) } catch (e: Exception) {
+            toast("Could not open SINNOGRAM: " + AutoReplyLog.scrub(e.message))
+        }
     }
 
     private fun showCloseTarget() {
@@ -720,6 +731,7 @@ class FloatingBubble(
     }
 
     private fun hideAll() {
+        pointerDown = false
         hideCloseTarget()
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
@@ -1652,6 +1664,23 @@ class FloatingBubble(
                 openApp { SettingsActivity.open(host, "chats") }
             })
             body.addView(sendModePicker())
+        }
+
+        add("ai_jobs", "🧠", "AI jobs", "ai_jobs",
+            "ai jobs auto-reply follow-up officer group check course answers photos role") { body ->
+            body.addView(text(AutoReplyLog.statusLine(host), size() - 1f, INK, false))
+            body.addView(pill("Open AI jobs", true) { openGear("ai_jobs") })
+        }
+
+        add("ai", "🔑", "AI setup", "ai_setup",
+            "ai setup provider api key connect openai chatgpt claude gemini model fallback") { body ->
+            for (pv in AiClient.PROVIDERS) {
+                val has = prefs.apiKey(pv).isNotBlank()
+                val ok = has && prefs.keyVerified(pv)
+                body.addView(text(AiClient.label(pv) + ": " + (if (ok) "Connected ✓" else if (has) "key saved" else "not connected"),
+                    size() - 1f, if (ok) GREEN_DARK else MUTED, false))
+            }
+            body.addView(pill("Open AI setup / Connect API", true) { openGear("ai") })
         }
 
         add("timing", "⏱", "Reply & timing", "reply_delay",
@@ -2775,6 +2804,8 @@ class FloatingBubble(
         box.addView(menuItem("😴  Sleep schedule", "drawer_sleep") { openGear("sleep") })
         box.addView(menuItem("👥  Group check", "drawer_group") { openGear("group") })
         box.addView(menuItem("🤖  Auto-reply / Send mode", "drawer_send") { openGear("send") })
+        box.addView(menuItem("🧠  AI jobs", "drawer_ai_jobs") { openGear("ai_jobs") })
+        box.addView(menuItem("🔑  AI setup", "drawer_ai_setup") { openGear("ai") })
         box.addView(menuItem("📚  Knowledge / AI", "drawer_knowledge") { openApp { SettingsActivity.open(host, "knowledge") } })
         box.addView(menuItem("⬆  Updates", "drawer_updates") { openGear("updates") })
         box.addView(menuItem("⚙  Settings", "drawer_settings") { openApp { SettingsActivity.open(host) } })
