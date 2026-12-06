@@ -230,7 +230,7 @@ class ChatStore(ctx: Context) {
         val cutoff = System.currentTimeMillis() - hours * 3_600_000L
         val all = loadAll()
         var changed = false
-        all.keys().toList().forEach { k ->
+        all.keys().forEach { k ->
             val o = all.optJSONObject(k) ?: return@forEach
             if ((o.optJSONArray("pending")?.length() ?: 0) == 0) return@forEach
             if (isUnanswered(k)) return@forEach
