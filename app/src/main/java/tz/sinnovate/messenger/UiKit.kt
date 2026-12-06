@@ -54,6 +54,15 @@ object UiKit {
 
     private fun full() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
+    // A022: host a full-screen panel in an activity (PIN cover on top; the panel draws its own title bar)
+    fun attachRoot(act: Activity, content: View) {
+        val wrap = FrameLayout(act)
+        wrap.addView(content, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addPinGate(act, wrap)
+        act.setContentView(wrap)
+    }
+
     // [P001] Whole screen: title bar + text-size bar + scrolling content; returns the content column
     fun screen(act: Activity, title: String, onGear: (() -> Unit)?, onBack: (() -> Unit)?,
                extraTop: View? = null, showGear: Boolean = true): LinearLayout {
@@ -246,7 +255,7 @@ object UiKit {
             val p = dp(act, 28)
             setPadding(p, p, p, p)
         }
-        cover.addView(label(act, "🔒  SINNO MESSENGER is locked", 1.3f, true, GREEN_DARK))
+        cover.addView(label(act, "🔒  SINNOGRAM is locked", 1.3f, true, GREEN_DARK))
         cover.addView(label(act, "Enter your PIN to sign in on this phone.", 1f, false, MUTED).apply {
             setPadding(0, dp(act, 6), 0, dp(act, 12))
         })

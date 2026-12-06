@@ -1,7 +1,7 @@
 # File: .github/workflows/build-apk.yml
 # Purpose: Builds the SINNO MESSENGER APK on GitHub, so no Android Studio is needed.
 # What it does: On every push to main (or when run by hand), installs Java and the Android SDK,
-#               builds the app, names the file SINNO_MESSENGER_<version>.apk (version A017 … A999,
+#               builds the app, names the file SINNOGRAM_<version>.apk (version A017 … A999,
 #               then B001 … Z999; ver001 … ver017 before that) and attaches it to a
 #               GitHub Release for that version, ready to download on the phone. If the
 #               RELEASES_TOKEN secret exists, also publishes it to the public releases repo.
@@ -53,19 +53,19 @@ jobs:
         run: |
           V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "v=$V" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/debug/app-debug.apk "SINNO_MESSENGER_${V}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "SINNOGRAM_${V}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SINNO_MESSENGER_${{ steps.ver.outputs.v }}
-          path: SINNO_MESSENGER_*.apk
+          name: SINNOGRAM_${{ steps.ver.outputs.v }}
+          path: SINNOGRAM_*.apk
 
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.v }}
-          name: SINNO MESSENGER ${{ steps.ver.outputs.v }}
+          name: SINNOGRAM ${{ steps.ver.outputs.v }}
           body_path: RELEASE_NOTES.md
-          files: SINNO_MESSENGER_*.apk
+          files: SINNOGRAM_*.apk
           overwrite_files: true
 
       # Copies the APK to the PUBLIC repo ebe2016/sinno-messenger-releases, where the app's
@@ -82,7 +82,7 @@ jobs:
           repository: ebe2016/sinno-messenger-releases
           token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ steps.ver.outputs.v }}
-          name: SINNO MESSENGER ${{ steps.ver.outputs.v }}
+          name: SINNOGRAM ${{ steps.ver.outputs.v }}
           body_path: RELEASE_NOTES.md
-          files: SINNO_MESSENGER_*.apk
+          files: SINNOGRAM_*.apk
           overwrite_files: true

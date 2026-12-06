@@ -71,7 +71,7 @@ class ImportActivity : Activity() {
             "1. In WhatsApp, open the customer's chat.\n" +
             "2. Tap ⋮ → More → Export chat.\n" +
             "3. Choose \"Include media\" so the AI can see the photos (or \"Without media\").\n" +
-            "4. In the share list, choose SINNO MESSENGER.\n\n" +
+            "4. In the share list, choose SINNOGRAM.\n\n" +
             "Or, if you saved the export as a file, pick it here (.txt or .zip).", 0.95f))
         c.addView(UiKit.button(this, "Pick export file") {
             @Suppress("DEPRECATION")

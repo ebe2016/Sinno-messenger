@@ -84,7 +84,7 @@ object UpdateCheck {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_LOW)
-            ch.description = "Tells you when a newer SINNO MESSENGER is ready to install."
+            ch.description = "Tells you when a newer SINNOGRAM is ready to install."
             nm.createNotificationChannel(ch)
         }
         val open = PendingIntent.getActivity(
@@ -96,7 +96,7 @@ object UpdateCheck {
         )
         val n = Notification.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("SINNO MESSENGER update $tag")
+            .setContentTitle("SINNOGRAM update $tag")
             .setContentText("A new version is ready. Tap to install.")
             .setContentIntent(open)
             .setAutoCancel(true)

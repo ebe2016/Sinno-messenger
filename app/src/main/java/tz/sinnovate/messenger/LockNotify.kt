@@ -119,7 +119,7 @@ object LockNotify {
         )
         val b = Notification.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-            .setContentTitle("SINNO MESSENGER")
+            .setContentTitle("SINNOGRAM")
             .setContentText(status)
             .setStyle(Notification.BigTextStyle().bigText(status))
             .setOngoing(true)

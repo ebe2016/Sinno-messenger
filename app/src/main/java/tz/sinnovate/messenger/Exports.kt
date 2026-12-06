@@ -58,7 +58,7 @@ object Exports {
 
     fun backupJson(prefs: Prefs): String {
         val j = JSONObject()
-        j.put("app", "SINNO MESSENGER")
+        j.put("app", "SINNOGRAM")
         j.put("kind", "settings-backup")
         j.put("version", AppVersion.label(AppVersion.installedCode(prefs.context)))
         j.put("saved", when_(System.currentTimeMillis()))
@@ -95,8 +95,9 @@ object Exports {
     // Applies a backup file's text; returns how many settings were restored
     fun restoreBackup(ctx: Context, text: String): Int {
         val j = JSONObject(text)
-        if (j.optString("app") != "SINNO MESSENGER" || j.optString("kind") != "settings-backup")
-            throw java.io.IOException("This is not a SINNO settings backup")
+        val app = j.optString("app")
+        if ((app != "SINNOGRAM" && app != "SINNO MESSENGER") || j.optString("kind") != "settings-backup")
+            throw java.io.IOException("This is not a SINNOGRAM settings backup")
         return Prefs(ctx).importAll(j.getJSONObject("settings"))
     }
 }

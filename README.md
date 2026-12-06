@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNO MESSENGER — ver005
+# SINNOGRAM — A022
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -13,7 +13,7 @@ WhatsApp API, so Meta can still restrict or ban the number. Use it at your own r
 
 ## Get the APK
 Every push to `main` builds the app on GitHub (Actions → *Build APK*) and attaches
-`SINNO_MESSENGER_<version>.apk` to a release of that version in this private repo.
+`SINNOGRAM_<version>.apk` to a release of that version in this private repo.
 
 Public downloads and in-app updates come from **github.com/ebe2016/sinno-messenger-releases**.
 The build copies each APK there automatically when the repo secret `RELEASES_TOKEN` is set
@@ -23,7 +23,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 
 ## Install on the phone (one time)
 1. Open the APK and allow "Install unknown apps" for your browser or file manager.
-2. Open **SINNO MESSENGER** and tap **Grant notification access**, then switch it on.
+2. Open **SINNOGRAM**, tap the **⚙ gear**, and under **Phone permissions** tap **Grant notification access**, then switch it on.
    - **Android 13 and newer:** if the switch is greyed out, go to *App info → ⋮ → Allow restricted settings*, then try again.
 3. Tap **Allow running in background** so the battery saver does not stop it.
 4. Tap the **⚙ gear** and add at least one API key. Use **Test** to check it, then tap **Save**.
@@ -31,7 +31,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 
 ## Updating
 ⚙ → **App updates → Check for update**. The first time, Android asks you to turn on
-*Allow from this source* for SINNO MESSENGER. After that each update is **Update → Install**.
+*Allow from this source* for SINNOGRAM. After that each update is **Update → Install**.
 
 ## How it behaves
 - **Human-like timing:** it waits a random reading time (20–90 s by default) and restarts the wait
@@ -53,7 +53,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
   **Draft reply** (AI writes a reply you can edit, then WhatsApp opens with it typed),
   **Open in WhatsApp**, **Mark handled**.
 - **Import a WhatsApp chat:** in WhatsApp open the chat → ⋮ → More → **Export chat** → *Include media*
-  → share to **SINNO MESSENGER**. The customer's messages after your last reply go on the Unanswered list.
+  → share to **SINNOGRAM**. The customer's messages after your last reply go on the Unanswered list.
 - **Photos:** the AI sees photos from imported chats (with media) and, for live messages, the photo
   WhatsApp auto-downloads (⚙ → Photos; needs photo access and WhatsApp photo auto-download).
 
@@ -63,7 +63,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 - **Officer to respond:** when the AI hands a chat to the Officer it is listed in its own tab
   (Unanswered → *Officer to respond*, and on the home screen). Tap **Done** when handled.
 - **Tap to open:** names/numbers in the activity log and lists open that chat in WhatsApp.
-- **Floating SINNO-MSG icon:** appears while WhatsApp is open (⚙ → Floating icon; needs
+- **Floating SINNOGRAM icon:** appears while WhatsApp is open (⚙ → Floating icon; needs
   *Display over other apps* and *Usage access*). Panel: auto-reply on/off, AI choice, Officer and
   Waiting lists, Draft reply / Pause AI for the latest chat, recent activity; drag handle, text
   size with Save size, full screen, minimize.
@@ -74,7 +74,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 - Main area tabs: **⚡ Quick actions · Officer · Waiting**.
 - Quick actions on the chat open in WhatsApp: **SINNO, reply to this chat**, **Send course link**,
   **Pause AI for this chat**, **Send to Officer list**, **Auto-reply ON/OFF**. They need *SINNO
-  accessibility* (Android Settings → Accessibility → SINNO-MSG).
+  accessibility* (Android Settings → Accessibility → SINNOGRAM).
 - Layouts: movable card, **half screen** (drag the ⠿ handle up/down to squeeze) and full screen;
   the card can be squeezed with the grip at its bottom-right corner.
 
@@ -92,7 +92,7 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 | `ImageUtil.kt` | Shrinks photos for the AI and finds WhatsApp's auto-downloaded photos |
 | `WaOpen.kt` | Opens a customer's chat in WhatsApp with a reply typed |
 | `CourseData.kt` | Downloads the live course list from svt.ac.tz for the AI |
-| `FloatingBubble.kt` | Floating SINNO-MSG icon and panel over WhatsApp |
+| `FloatingBubble.kt` | Floating SINNOGRAM icon and panel (also the full-screen launcher in A022) |
 | `WaAccessibilityService.kt` | Reads the open WhatsApp chat and types/sends SINNO's reply |
 | `Updater.kt` | Finds, downloads and installs new versions from the public releases repo |
 | `UiKit.kt` | Shared look, title bar, text-size control |

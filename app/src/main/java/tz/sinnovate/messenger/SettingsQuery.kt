@@ -32,7 +32,11 @@ object SettingsQuery {
         listOf("floating", "bubble", "overlay", "icon", "lock screen"),
         listOf("tabs", "lists", "waiting", "officer", "clear", "confirm", "answered"),
         listOf("chats", "groups", "ignore", "reply-only", "whatsapp", "business"),
-        listOf("info", "help", "about")
+        listOf("info", "help", "about"),
+        listOf("permissions", "notification access", "battery", "background", "display over other apps", "overlay permission"),
+        listOf("customers waiting", "unanswered", "waiting", "officer", "new customer"),
+        listOf("current rules", "rules"),
+        listOf("activity log", "log", "history")
     )
 
     fun norm(s: String): String =

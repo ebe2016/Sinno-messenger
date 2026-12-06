@@ -178,14 +178,19 @@ class SettingsActivity : Activity() {
         val upd = UiKit.card(this, "App updates", "⬆")
         upd.tag = "updates"
         InfoMode.mark(upd, "updates")
-        upd.addView(UiKit.label(this, "Installed: SINNO MESSENGER " + Updater.installedVersion(this), 0.9f))
+        AppInfoCards.addUpdateReady(this, upd) { build() }
+        upd.addView(UiKit.label(this, "Installed: SINNOGRAM " + Updater.installedVersion(this), 0.9f))
         val status = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
         updateStatusView = status
         upd.addView(status)
         upd.addView(UiKit.button(this, "Check for update") { checkForUpdate(status) })
         UiKit.updateModeRows(this, upd)
         c.addView(upd)
+        AppInfoCards.addPermissions(this, c)
         addSendModeCard(c)
+        AppInfoCards.addWaiting(this, c)
+        AppInfoCards.addRules(this, prefs, c)
+        AppInfoCards.addLog(this, prefs, c) { build() }
 
         // A018: profile, PIN lock, backup and export
         val profCard = UiKit.card(this, "Profile & security", "👤")
@@ -407,7 +412,7 @@ class SettingsActivity : Activity() {
         val fl = UiKit.card(this, "Floating icon over WhatsApp", "◉")
         fl.tag = "floating"
         InfoMode.mark(fl, "floating")
-        val bubbleOn = UiKit.switch(this, "Show the SINNO-MSG floating icon", prefs.bubbleOn) { on ->
+        val bubbleOn = UiKit.switch(this, "Show the SINNOGRAM floating icon", prefs.bubbleOn) { on ->
             FloatingBubble.setUserVisible(this, on)
             if (on && !FloatingBubble.canOverlay(this)) FloatingBubble.requestOverlayPermission(this)
         }
@@ -676,8 +681,12 @@ class SettingsActivity : Activity() {
 
     private fun extraKeywords(tag: Any?): String = when (tag?.toString()) {
         "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
-        "updates" -> "update version automatic manual check for update"
-        "send" -> "send mode automatic manual draft auto-reply auto reply after replying"
+        "updates" -> "update version automatic manual check for update ready install later"
+        "permissions" -> "phone permissions notification access battery background overlay display over other apps"
+        "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider"
+        "waiting" -> "customers waiting unanswered officer import chat new customer"
+        "rules" -> "current rules groups reply delay sleep quiet hours pause limit"
+        "log" -> "activity log refresh clear history sent"
         "profile" -> "profile pin lock backup restore export signature photo security"
         "ai" -> "ai provider chatgpt claude gemini api key model fallback"
         "persona" -> "prompt persona instructions knowledge"
@@ -711,10 +720,10 @@ class SettingsActivity : Activity() {
         InfoMode.mark(showSw, "floater_toggle")
         card.addView(showSw)
         card.addView(UiKit.label(this,
-            "When this is off, the floating icon is hidden (the same as dragging it onto the close target at the bottom of the screen). Auto-replies keep running. Turn it on, or open SINNO and tap Open floating icon, to show it again.",
+            "When this is off, the floating icon is hidden (the same as dragging it onto the close target at the bottom of the screen). Auto-replies keep running. Turn it on, or open SINNOGRAM and tap Open floating icon, to show it again.",
             0.85f, false, UiKit.MUTED))
         card.addView(UiKit.label(this,
-            "Makes the text on SINNO screens larger or smaller. Tap Save to keep the size (and, if you ticked Save size, to remember it after a restart).",
+            "Makes the text on SINNOGRAM screens larger or smaller. Tap Save to keep the size (and, if you ticked Save size, to remember it after a restart).",
             0.85f, false, UiKit.MUTED))
         val track = SectionSave(this)
         var appSize = UiKit.textSize(this)
@@ -797,6 +806,7 @@ class SettingsActivity : Activity() {
             prefs.enabled = on
             Toast.makeText(this, if (on) "Auto-reply ON" else "Auto-reply OFF", Toast.LENGTH_SHORT).show()
         })
+        AppInfoCards.addCoexistAndProvider(this, prefs, card)
         if (prefs.coexistActive) {
             card.addView(UiKit.label(this, "Backup mode: Cloud API bot is active", 0.85f, false, UiKit.RED))
         }
@@ -957,7 +967,7 @@ class SettingsActivity : Activity() {
                         status.text = "New version available: ${rel.version}"
                         AlertDialog.Builder(this)
                             .setTitle("Update to ${rel.version}?")
-                            .setMessage(rel.notes.ifBlank { "A new version of SINNO MESSENGER is ready." })
+                            .setMessage(rel.notes.ifBlank { "A new version of SINNOGRAM is ready." })
                             .setPositiveButton("Update") { _, _ -> startUpdate(rel, status) }
                             .setNegativeButton("Later", null)
                             .show()

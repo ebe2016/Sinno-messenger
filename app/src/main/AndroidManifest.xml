@@ -84,7 +84,7 @@
         <service
             android:name=".WaAccessibilityService"
             android:exported="false"
-            android:label="SINNO-MSG (reply to open chat)"
+            android:label="SINNOGRAM (reply to open chat)"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -108,7 +108,7 @@
         <activity
             android:name=".ImportActivity"
             android:exported="true"
-            android:label="SINNO MESSENGER – import chat">
+            android:label="SINNOGRAM – import chat">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

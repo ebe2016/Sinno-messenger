@@ -58,7 +58,7 @@ class LockPanelActivity : Activity() {
     }
 
     private fun build() {
-        val c = UiKit.screen(this, "SINNO lock panel", onBack = { finish() }, onGear = null)
+        val c = UiKit.screen(this, "SINNOGRAM lock panel", onBack = { finish() }, onGear = null)
         c.addView(UiKit.label(this,
             "These controls work on the lock screen. Customer messages are never shown here. " +
                 "Anyone holding the phone can pause or wake the AI.",
@@ -140,7 +140,7 @@ class LockPanelActivity : Activity() {
         })
         c.addView(know)
 
-        c.addView(UiKit.button(this, "Open SINNO MESSENGER", primary = false) {
+        c.addView(UiKit.button(this, "Open SINNOGRAM", primary = false) {
             unlockThen {
                 startActivity(Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

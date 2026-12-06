@@ -47,7 +47,7 @@ object HelpTexts {
         "clear" to "Removes this chat from the Waiting or Officer list. It does not delete the WhatsApp conversation. If Confirm before clearing is on, you must tap twice.",
         "status_unanswered" to "Red ✖: the customer's latest message does not yet have a reply after it, from SINNO or from a manual WhatsApp reply.",
         "status_answered" to "Green ✓: a reply was already sent after the customer's last message. The chat stays here until you clear it, or until it expires if you chose 24 hours.",
-        "updates" to "Checks the public releases list for a newer SINNO MESSENGER app and offers to install it.",
+        "updates" to "Checks the public releases list for a newer SINNOGRAM app and offers to install it.",
         "floating" to "The floating icon can sit on all apps or only on WhatsApp. Android will not draw it over the lock screen.",
         "lock_screen" to "Adds a lock-screen notification and a small SINNO panel for pause, sleep and auto-reply. Anyone holding the phone could use those controls. Customer messages are never shown there.",
         "confirm_clear" to "When on, Clear (and the swipe delete icon) asks for a second tap. When off, one tap removes the row straight away.",
@@ -63,7 +63,7 @@ object HelpTexts {
         "header_menu" to "The three lines open the modules drawer: Quick actions, Officer list, Waiting, Sleep schedule, Group check, Auto-reply / Send mode, Knowledge / AI, Updates, Settings, Help / Info and About. Tap outside the drawer to close it.",
         "header_profile" to "Your profile: profile setup, lock with a PIN (sign in / sign out on this phone), daily stats, working hours, export and backup. Shows your photo if you added one.",
         "header_more" to "Window layout (Half screen, Full screen, or the floating card) now lives in the Text size & display section of the settings panel that the title-bar gear opens.",
-        "version" to "The version of SINNO MESSENGER installed on this phone. Versions count A017, A018 … A999, then B001 … Z999.",
+        "version" to "The version of SINNOGRAM installed on this phone. Versions count A017, A018 … A999, then B001 … Z999.",
         "status_sleeping" to "SINNO is asleep, so it will not send automatic replies. This is on while the sleep schedule window is running, or after you tap Sleep now. Tap the badge to open the sleep editor (turn the schedule off, change Start and End, or tap Wake now).",
         "status_quiet" to "Quiet hours are on, so automatic replies are paused for this part of the day. Tap the badge to open the Quiet hours setting, where you can turn it off or change the hours.",
         "status_auto_off" to "The Auto-reply switch is off, so SINNO records messages but does not answer them by itself. Tap the badge to go to the Auto-reply switch.",
@@ -103,10 +103,15 @@ object HelpTexts {
         "resize" to "Drag this corner to make the floating panel larger or smaller.",
         "section_save" to "This Save button is grey and cannot be tapped until you change a value in this section. After a successful save it goes grey again. It stores only this section. Switches still apply as soon as you flip them.",
         "window_layout" to "Choose how the floating panel is shown: a movable floating card, half the screen (pinned at the bottom), or full screen. Tap Save in this section to apply it. The ⋮ button on the panel no longer changes this.",
-        "floater_close" to "Drag the floating icon (past a short slide) and a round close target appears at the bottom of the screen. Move the icon onto it — it snaps closer, the target grows, and the phone buzzes briefly — then let go to hide the icon and the panel. Auto-replies keep running. Open SINNO and tap Open floating icon to bring it back. Releasing anywhere else just drops the icon and hides the target.",
-        "floater_open" to "Shows the floating SINNO icon again after you closed it by dragging it to the close target, or by turning off Show floating icon. If Display over other apps is not allowed, you will be asked to allow it first.",
-        "floater_toggle" to "Shows or hides the floating icon. This is the same as dragging the icon onto the close target (off) or tapping Open floating icon (on). Auto-replies keep running when it is hidden. You can also long-press the SINNO MESSENGER launcher icon and choose Open floating icon.",
-        "floater_shortcut" to "Long-press the SINNO MESSENGER app icon on the home screen and choose Open floating icon to show the floater again, without hunting for the button on the home screen.",
+        "floater_close" to "Drag the floating icon (past a short slide) and a round close target appears at the bottom of the screen. Move the icon onto it — it snaps closer, the target grows, and the phone buzzes briefly — then let go to hide the icon and the panel. Auto-replies keep running. Open SINNOGRAM and tap Open floating icon to bring it back. Releasing anywhere else just drops the icon and hides the target.",
+        "floater_open" to "Shows the floating SINNOGRAM icon again after you closed it by dragging it to the close target, or by turning off Show floating icon. If Display over other apps is not allowed, you will be asked to allow it first.",
+        "floater_toggle" to "Shows or hides the floating icon. This is the same as dragging the icon onto the close target (off) or tapping Open floating icon (on). Auto-replies keep running when it is hidden. You can also long-press the SINNOGRAM launcher icon and choose Open floating icon.",
+        "floater_shortcut" to "Long-press the SINNOGRAM app icon on the home screen and choose Open floating icon to show the floater again, without hunting for the button on the home screen.",
+
+        "phone_permissions" to "These are the phone permissions SINNOGRAM needs: notification access (to read WhatsApp messages), running in the background, and Display over other apps (for the floating icon). They used to be on the home screen; they now live here in Settings so the launcher can open the same panel as the floating icon.",
+        "customers_waiting" to "Shows how many chats have not been answered, and opens the Unanswered and Officer lists. You can also reach these from the Waiting and Officer tabs on the main screen or the floating panel.",
+        "current_rules" to "A short summary of groups, reply delay, sleep, quiet hours, pause and the hourly limit. Change the values in the sections below, or search for them at the top of Settings.",
+        "activity_log" to "Recent messages SINNOGRAM read or sent. Tap a line to open that chat in WhatsApp. Refresh reloads the list; Clear empties it.",
     )
 
     operator fun get(key: String): String? = all[key]
