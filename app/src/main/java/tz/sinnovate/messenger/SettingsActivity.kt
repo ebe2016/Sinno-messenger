@@ -995,7 +995,7 @@ class SettingsActivity : Activity() {
             "The work the AI does for you. Each row shows whether it is on; tap Open to change it. " +
             "Which AI does the work (provider, key, model) is set in AI setup below.", 0.85f, false, UiKit.MUTED))
         jobRow(card, "Auto-reply to customers", prefs.enabled,
-            AutoReplyLog.statusLine(this), "send")
+            AutoReplyLog.statusLine(this, prefs, ChatStore(this)), "send")
         jobRow(card, "Reply in group chats", prefs.groups,
             "Lets the AI answer inside WhatsApp groups too.", "chats")
         jobRow(card, "Look at photos", prefs.livePhotos,

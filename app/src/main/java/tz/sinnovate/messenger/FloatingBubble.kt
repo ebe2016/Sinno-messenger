@@ -1668,7 +1668,7 @@ class FloatingBubble(
 
         add("ai_jobs", "🧠", "AI jobs", "ai_jobs",
             "ai jobs auto-reply follow-up officer group check course answers photos role") { body ->
-            body.addView(text(AutoReplyLog.statusLine(host), size() - 1f, INK, false))
+            body.addView(text(AutoReplyLog.statusLine(ctx, prefs, store), size() - 1f, INK, false))
             body.addView(pill("Open AI jobs", true) { openGear("ai_jobs") })
         }
 
