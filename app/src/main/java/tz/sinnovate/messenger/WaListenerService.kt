@@ -247,8 +247,13 @@ class WaListenerService : NotificationListenerService() {
             store.add(chatKey, "user", t, maxOf(prefs.historySize, 30))
             if (ImageUtil.isPhotoText(t)) synchronized(photoMsgs) { photoMsgs.add(Pair(chatKey, time)) }
         }
-        store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
         lastChatKey = chatKey
+        // A026: group chats stay off the Waiting list when that option is on (still logged)
+        if (prefs.hideGroupFromWaiting(isGroup)) {
+            store.log(chatName, "SKIP", "group chat (groups are off; hidden from Waiting)")
+            return
+        }
+        store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
         val why = skipReason(chatKey, chatName, isGroup)
         if (why != null) {
             store.log(chatName, "SKIP", why)

@@ -79,6 +79,14 @@ class Prefs(ctx: Context) {
         get() = bool("groups", false)
         set(v) = put("groups", v)
 
+    // A026: when groups (auto-reply in groups) is off, hide those chats from Waiting (default on)
+    var hideGroupsFromWaiting: Boolean
+        get() = bool("hide_groups_waiting", true)
+        set(v) = put("hide_groups_waiting", v)
+
+    fun hideGroupFromWaiting(isGroup: Boolean): Boolean =
+        isGroup && !groups && hideGroupsFromWaiting
+
     // Which WhatsApp apps to watch
     var watchWhatsApp: Boolean
         get() = bool("watch_wa", true)

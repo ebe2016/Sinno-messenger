@@ -1132,6 +1132,16 @@ class FloatingBubble(
                         onOpen = { WaOpen.open(host, ch.number, ch.pkg, null) },
                         onClear = { store.noteAnswered(ch.key); renderBody() }
                     ))
+                    if (ch.reason.isNotBlank()) {
+                        val why = text(ch.reason, size() - 2f, if (unanswered) RED else MUTED, unanswered).apply {
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(dp(8), 0, dp(8), dp(6))
+                            setOnClickListener { showFullReason(ch.reason) }
+                            setOnLongClickListener { showFullReason(ch.reason); true }
+                        }
+                        b.addView(why)
+                    }
                 }
             }
             else -> renderQuick(b)
@@ -2901,7 +2911,19 @@ class FloatingBubble(
     }
 
     // Our own screens would sit under the panel, so fold the panel into the icon first
-    private fun openApp(block: () -> Unit) {
+    private fun showFullReason(reason: String) {
+        val dlg = android.app.AlertDialog.Builder(ctx)
+            .setTitle("Reason")
+            .setMessage(reason)
+            .setPositiveButton("OK", null)
+            .create()
+        if (!embedded) {
+            dlg.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        }
+        runCatching { dlg.show() }
+    }
+
+        private fun openApp(block: () -> Unit) {
         if (embedded) { block(); return }
         main.post { minimize(); block() }
     }
@@ -2921,7 +2943,7 @@ class FloatingBubble(
         box.addView(menuItem("👥  Group check", "drawer_group") { openGear("group") })
         box.addView(menuItem("🤖  Auto-reply / Send mode", "drawer_send") { openGear("send") })
         box.addView(menuItem("📚  Knowledge / courses", "drawer_knowledge") { openGear("knowledge") })
-        box.addView(menuItem("👤  Profile (app-wide settings)", "header_profile") { openAppProfile() })
+        box.addView(menuItem("👤  Profile (app-wide settings)", "header_profile") { openProfileMenu() })
         box.addView(menuItem("⚙  App settings", "drawer_settings") { openApp { SettingsActivity.open(host) } })
         box.addView(menuItem("ℹ  Help / Info", "drawer_help", sub = "Turns on Info mode: tap any control to read what it does") {
             InfoMode.enter(body, TabSettings.introKey(prefs.panelTab))
@@ -2933,7 +2955,7 @@ class FloatingBubble(
     private fun profileButton(): View {
         val bmp = Profile.loadPhoto(host)
         if (bmp == null) {
-            val b = imgBtn(R.drawable.ic_profile, if (prefs.locked) "Profile (locked)" else "Profile", sheetKind == "profile") { openAppProfile() }
+            val b = imgBtn(R.drawable.ic_profile, if (prefs.locked) "Profile (locked)" else "Profile", sheetKind == "profile") { openProfileMenu() }
             InfoMode.mark(b, "header_profile")
             return b
         }
@@ -2947,7 +2969,7 @@ class FloatingBubble(
                 override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
             }
             clipToOutline = true
-            setOnClickListener { openAppProfile() }
+            setOnClickListener { openProfileMenu() }
             InfoMode.mark(this, "header_profile")
         }
     }
@@ -2988,6 +3010,10 @@ class FloatingBubble(
         box.addView(menuItem("☁  Sign in to SINNOVATE account", "profile_signin", enabled = false,
             sub = "Coming soon – not available yet") {
             toast("Coming soon: there is no SINNOVATE account service yet. Nothing is sent anywhere.")
+        })
+        box.addView(menuItem("⚙  General settings", "app_settings",
+            sub = "Text size, window, floating icon, sleep, AI, updates and other app-wide settings") {
+            openApp { SettingsActivity.openProfile(host) }
         })
         box.addView(menuHeading("Tools"))
         box.addView(menuItem("📊  Daily stats", "profile_stats", sub = "Replies sent, waiting, answered today") { openPage("stats") })

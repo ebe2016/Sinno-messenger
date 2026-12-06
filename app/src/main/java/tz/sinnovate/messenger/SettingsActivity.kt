@@ -57,7 +57,10 @@ class SettingsActivity : Activity() {
         // the screen to one tab (quick / officer / waiting) or to Profile (app-wide settings).
         fun open(ctx: Context, section: String? = null, filter: String? = null) {
             val i = Intent(ctx, SettingsActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // A026: SINGLE_TOP|CLEAR_TOP delivers a new filter to an already-running Settings
+            // (the A025 bug: a previous full Settings was reused and kept showing every section).
+            i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val sec = when (section) {
                 "pause" -> "timing"
                 "display" -> "text"
@@ -66,7 +69,8 @@ class SettingsActivity : Activity() {
             }
             if (section == "search") i.putExtra(EXTRA_SEARCH, true)
             if (!sec.isNullOrBlank()) i.putExtra(EXTRA_SECTION, sec)
-            if (!filter.isNullOrBlank()) i.putExtra(EXTRA_FILTER, filter)
+            // Always set the extra so a stale unfiltered intent cannot linger
+            i.putExtra(EXTRA_FILTER, filter ?: "")
             ctx.startActivity(i)
         }
 
@@ -132,13 +136,13 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        filterArg = intent?.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
         TextScale.bind(this) {
             if (previewingSize) return@bind
             savedScroll = findViewById<android.view.View>(android.R.id.content)
                 ?.findViewWithTag<android.widget.ScrollView>("sinno_scroll")?.scrollY ?: 0
             build()
         }
-        filterArg = intent?.getStringExtra(EXTRA_FILTER)
         UpdateProgress.reconcile(this)
         build()
         showInstallStatus(intent)
@@ -185,15 +189,17 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        filterArg = intent?.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
         if (intent?.getBooleanExtra(EXTRA_START_INSTALL, false) == true) pendingInstall = true
-        intent?.getStringExtra(EXTRA_FILTER)?.let { filterArg = it }
         intent?.getStringExtra(EXTRA_SECTION)?.let { pendingSection = it }
         if (intent?.getBooleanExtra(EXTRA_SEARCH, false) == true) {
             pendingSearch = true
-            focusSearch()
         }
+        build()
+        if (pendingSearch) focusSearch()
+        pendingSection?.let { UiKit.scrollToSection(this, it) }
     }
 
     private fun focusSearch() {
@@ -224,6 +230,7 @@ class SettingsActivity : Activity() {
 
     // [P001] Build the screen
     private fun build() {
+        filterArg = intent?.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
         val empty = UiKit.label(this, "No settings match. Clear the search (✕) or try another word.",
             0.95f, true, UiKit.MUTED).apply {
             tag = "sinno_search_empty"
@@ -311,11 +318,16 @@ class SettingsActivity : Activity() {
         chats.tag = "chats"
         InfoMode.mark(chats, "settings_chats")
         val groups = UiKit.switch(this, "Reply in group chats", prefs.groups) { on -> prefs.groups = on }
+        val hideGroups = UiKit.switch(this,
+            "Hide group chats from Waiting when groups are off",
+            prefs.hideGroupsFromWaiting) { on -> prefs.hideGroupsFromWaiting = on }
+        InfoMode.mark(hideGroups, "hide_groups_waiting")
         val wa = UiKit.switch(this, "Watch WhatsApp", prefs.watchWhatsApp) { on -> prefs.watchWhatsApp = on }
         val wab = UiKit.switch(this, "Watch WhatsApp Business", prefs.watchBusiness) { on -> prefs.watchBusiness = on }
         val ignore = UiKit.input(this, "e.g. Mama, +255712…", prefs.ignoreList)
         val only = UiKit.input(this, "leave empty to answer everyone", prefs.onlyList)
         chats.addView(groups)
+        chats.addView(hideGroups)
         chats.addView(wa)
         chats.addView(wab)
         chats.addView(UiKit.label(this, "Never reply to (comma-separated names/numbers)", 0.85f, false, UiKit.MUTED))
@@ -750,6 +762,12 @@ class SettingsActivity : Activity() {
 
 
         if (searchQuery.isNotBlank()) filterSettings(searchQuery, empty)
+        if (savedScroll > 0) {
+            val y = savedScroll
+            findViewById<android.view.View>(android.R.id.content)
+                ?.findViewWithTag<android.widget.ScrollView>("sinno_scroll")
+                ?.post { it.scrollTo(0, y) }
+        }
     }
 
     private fun filterSettings(q: String, empty: android.widget.TextView) {
@@ -836,7 +854,7 @@ class SettingsActivity : Activity() {
         card.tag = "text"
         InfoMode.mark(card, "text_size")
         card.addView(UiKit.label(this,
-            "Makes the text on every SINNOGRAM screen and on the floating panel larger or smaller. The number is the size in sp. All text is scaled from the default of 16. Tap a preset or ▼ ▲ for a live preview, then Save to keep it.",
+            "Makes the text on every SINNOGRAM screen and on the floating panel larger or smaller. The number is the size in sp. All text is scaled from the default of 16. Each tap of ▼ or ▲ (or a preset) immediately re-scales all the text on this page by one step, so you can see the size right away. Tap Save to keep it.",
             0.85f, false, UiKit.MUTED))
         val track = SectionSave(this)
         var appSize = draftTextSize ?: TextScale.size(this)
@@ -855,8 +873,13 @@ class SettingsActivity : Activity() {
         }
         fun live() {
             paintPreview()
+            // A026: re-scale this Settings page immediately (one step per press).
+            // previewingSize stops the TextScale bind from also rebuilding (which would double-build).
+            savedScroll = findViewById<android.view.View>(android.R.id.content)
+                ?.findViewWithTag<android.widget.ScrollView>("sinno_scroll")?.scrollY ?: 0
             previewingSize = true
             TextScale.preview(this, appSize)
+            build()
             previewingSize = false
         }
         paintPreview()
@@ -885,7 +908,7 @@ class SettingsActivity : Activity() {
         }
         TextScale.PRESETS.forEach { pre ->
             val on = kotlin.math.abs(appSize - pre.size) < 0.4f
-            val b = UiKit.button(this, pre.label, primary = on) { appSize = pre.size; live(); build() }
+            val b = UiKit.button(this, pre.label, primary = on) { appSize = pre.size; live() }
             InfoMode.mark(b, "text_size_presets")
             presets.addView(b, android.widget.LinearLayout.LayoutParams(0,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {

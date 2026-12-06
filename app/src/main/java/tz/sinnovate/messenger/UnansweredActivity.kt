@@ -140,8 +140,14 @@ class UnansweredActivity : Activity() {
             card.addView(UiKit.label(this, "✓ Joined " + prefs.groupCheckName, 0.9f, true, UiKit.GREEN))
         }
         val reason = ch.reason.ifBlank { if (unanswered) "not answered" else "replied" }
-        card.addView(UiKit.label(this, "Reason: $reason", 0.95f, true,
-            if (unanswered) UiKit.RED else UiKit.GREEN))
+        val reasonView = UiKit.label(this, "Reason: $reason", 0.95f, true,
+            if (unanswered) UiKit.RED else UiKit.GREEN).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { showFullReason(reason) }
+            setOnLongClickListener { showFullReason(reason); true }
+        }
+        card.addView(reasonView)
         card.addView(UiKit.label(this,
             "Waiting ${ago(ch.lastInAt)}" + (ch.number?.let { "\n+$it" } ?: ""),
             0.85f, false, if (ch.isNew) UiKit.RED else UiKit.MUTED))
@@ -331,5 +337,13 @@ class UnansweredActivity : Activity() {
             m < 1440 -> "${m / 60} h"
             else -> "${m / 1440} day(s)"
         }
+    }
+
+    private fun showFullReason(reason: String) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Reason")
+            .setMessage(reason)
+            .setPositiveButton("OK", null)
+            .show()
     }
 }

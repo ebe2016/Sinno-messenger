@@ -208,11 +208,15 @@ class ChatStore(ctx: Context) {
     @Synchronized
     fun waiting(): List<Chat> {
         pruneAnswered()
+        val hideGroups = Prefs(app).hideGroupFromWaiting(true)
         val all = loadAll()
         val out = mutableListOf<Chat>()
         all.keys().forEach { k ->
             val c = toChat(all.getJSONObject(k))
-            if (c.pending.isNotEmpty()) out.add(c)
+            if (c.pending.isEmpty()) return@forEach
+            // A026: hide stored group chats from Waiting, badges and counts while the option is on
+            if (hideGroups && c.group) return@forEach
+            out.add(c)
         }
         return sortWaiting(out)
     }

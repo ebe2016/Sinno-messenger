@@ -16,8 +16,10 @@
  *     Officer / Waiting lists, confirm-clear & keep-answered (lists), persona,
  *     customers waiting
  *   Waiting        ("waiting")
- *     auto-reply / send mode, auto-reply status, reply delay & pause, customers waiting,
- *     lists, which chats
+ *     auto-reply / send mode, auto-reply status, reply delay & pause, which chats
+ *     (groups switch, "Hide group chats from Waiting when groups are off", ignore /
+ *     reply-only lists), quiet hours, sleep, customers waiting, list options.
+ *     Nothing app-wide (text size, updates, AI, floating icon, …) — those stay in Profile.
  *   Profile        ("profile")  — opened from the profile icon, not the gear
  *     text size, window size, floating icon, sleep & quiet hours (including 12/24-hour
  *     clock), AI jobs, AI setup (and each provider), app updates (with install progress),
@@ -42,7 +44,7 @@ object TabSettings {
     )
     val OFFICER_SECTIONS = listOf("lists", "waiting", "persona")
     val WAITING_SECTIONS = listOf(
-        "send", "auto_status", "timing", "waiting", "lists", "chats"
+        "send", "auto_status", "timing", "chats", "quiet", "sleep", "waiting", "lists"
     )
     val PROFILE_SECTIONS = listOf(
         "text", "window", "floating", "sleep", "quiet", "ai_jobs", "ai", "ai_provider",

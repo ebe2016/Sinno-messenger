@@ -11,7 +11,7 @@ object HelpTexts {
 
     private val all = mapOf(
         "info" to "The i button turns on a short walkthrough of the buttons on this tab or screen. A card shows each name and what it does, with Next, Back and Exit (step 3 of 12). Browse lets you tap any button for its help instead. Nothing is changed until you leave Info mode.",
-        "text_size" to "Makes the text on every SINNOGRAM screen and on the floating panel larger or smaller. The number is the size in sp. All text is scaled from the default of 16 (scale = size ÷ 16). Use Small / Medium / Large / Extra large or ▼ ▲ for a live preview, then tap Save in the Text size section. Tick Save size to remember it after a restart.",
+        "text_size" to "Makes the text on every SINNOGRAM screen and on the floating panel larger or smaller. The number is the size in sp. All text is scaled from the default of 16 (scale = size ÷ 16). Each tap of ▼ or ▲ (or a preset) immediately re-scales all the text on the Settings page so you can see the size. Then tap Save in the Text size section to keep it. Tick Save size to remember it after a restart.",
         "save_size" to "When ticked, the text size you set is remembered the next time you open SINNOGRAM. If it is off, Save still applies the size for this session only.",
         "text_size_gear" to "Reset the text size to 16. The section's Save button stays grey until you change the size or the Save size tick, then becomes coloured so you can store it.",
         "header_gear" to "Opens the settings for the tab you are on (for example auto-reply, delay and pause on Waiting; group check and courses on Quick actions). App-wide settings such as text size, updates and AI live under the profile icon. A link at the bottom opens all settings in Profile.",
@@ -66,7 +66,7 @@ object HelpTexts {
         "settings_photos" to "Whether the AI may look at photos from live or imported chats.",
         "settings_backup" to "When the Cloud API bot is answering this number, turn this on so this app stays silent and only logs.",
         "header_menu" to "The three lines open the modules drawer: Quick actions, Officer list, Waiting, Sleep schedule, Group check, Auto-reply / Send mode, Knowledge / AI, Updates, Settings, Help / Info and About. Tap outside the drawer to close it.",
-        "header_profile" to "Opens Profile: app-wide settings (text size, window size, floating icon, sleep and quiet hours, AI jobs and setup, updates, backup, PIN, about). App settings with search is at the bottom.",
+        "header_profile" to "Opens the profile menu: profile setup, lock with a PIN, daily stats, working hours, export and backup, plus General settings for text size, window, floating icon, sleep, AI, updates and other app-wide settings.",
         "header_more" to "Window layout (Half screen, Full screen, or the floating card) now lives in the Text size & display section of the settings panel that the title-bar gear opens.",
         "version" to "The version of SINNOGRAM installed on this phone. Versions count A017, A018 … A999, then B001 … Z999.",
         "status_sleeping" to "SINNO is asleep, so it will not send automatic replies. This is on while the sleep schedule window is running, or after you tap Sleep now. Tap the badge to open the sleep editor (turn the schedule off, change Start and End, or tap Wake now).",
@@ -129,8 +129,9 @@ object HelpTexts {
         "update_install" to "Downloads and installs the newer SINNOGRAM. A bar shows the download, then Verifying and Installing. The button is disabled while it runs so it cannot be double-tapped. If you back out of the Android installer, the status shows Cancelled and you can Retry.",
         "update_banner" to "A newer SINNOGRAM is ready. Install starts the download and shows progress here and in a notification. Later hides the prompt until a newer version appears.",
         "all_settings_profile" to "Opens Profile, where app-wide settings live: text size, window, floating icon, sleep, AI, updates, backup, PIN and about.",
-        "app_settings" to "Opens the complete Settings screen with search, including every section.",
+        "app_settings" to "Opens General settings: text size, window size, floating icon, sleep, AI, updates, backup, PIN and other app-wide settings.",
         "about" to "The name and version of SINNOGRAM installed on this phone.",
+        "hide_groups_waiting" to "When Reply in group chats is off, group chats stay off the Waiting list and are not counted or auto-replied by catch-up. Turn this off if you still want to see group chats in Waiting.",
         "header_expand" to "Expands the half-screen panel back to the full-screen SINNOGRAM app. You can also double-tap this header.",
         "floater_tap" to "Tap: open full screen → half screen → close. A tap opens SINNOGRAM full screen; the next tap puts the app behind (for example WhatsApp) and shows the panel at half screen over it; the next tap closes the panel and leaves only this icon. Drag still moves the icon, and drag-to-X hides it. Auto-replies keep running.",
     )
@@ -163,7 +164,8 @@ object HelpTexts {
         "update_install" to "Install / Update now",
         "update_banner" to "Update ready",
         "all_settings_profile" to "All settings in Profile",
-        "app_settings" to "App settings",
+        "app_settings" to "General settings",
+        "hide_groups_waiting" to "Hide group chats from Waiting",
         "text_size" to "Text size",
         "window_layout" to "Window size",
         "send_mode" to "Auto-reply / Send mode",
