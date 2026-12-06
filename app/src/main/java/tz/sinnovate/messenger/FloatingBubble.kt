@@ -806,14 +806,16 @@ class FloatingBubble(
         statusChip = status
         head.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { rightMargin = dp(4); leftMargin = dp(2) })
-        val iBtn = InfoMode.infoButton(ctx, true, onDark = true) { applyInfoChrome() }
+        val iBtn = InfoMode.infoButton(ctx, true, onDark = true, refresh = { applyInfoChrome() },
+            onEnter = { InfoMode.enter(body, TabSettings.introKey(prefs.panelTab)) })
         (iBtn.layoutParams as? ViewGroup.MarginLayoutParams)?.rightMargin = dp(2)
         InfoMode.mark(iBtn, "info")
         infoBtnView = iBtn
         head.addView(iBtn)
-        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", false) {
+        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings for this tab", false) {
             closeSheet()
-            openApp { SettingsActivity.open(host) }
+            val tab = prefs.panelTab.ifBlank { "quick" }
+            openApp { SettingsActivity.openFilter(host, tab) }
         }
         InfoMode.mark(gearBtn, "header_gear")
         head.addView(gearBtn)
@@ -832,7 +834,7 @@ class FloatingBubble(
         refreshUpdateBanner()
 
         val banner = TextView(ctx).apply {
-            text = "Info mode: tap any button to see what it does"
+            text = "Info mode: a short walkthrough of this tab. Next, Back or Exit, or choose Browse to tap any button."
             setTextColor(0xFF075E54.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
             setBackgroundColor(0x33128C7E)
@@ -864,25 +866,12 @@ class FloatingBubble(
         }
         val shell = FrameLayout(ctx)
         shell.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val intercept = object : View(ctx) {
-            override fun onTouchEvent(ev: MotionEvent): Boolean {
-                if (!InfoMode.on) return false
-                val btn = infoBtnView
-                if (ev.action == MotionEvent.ACTION_DOWN) return true
-                if (ev.action == MotionEvent.ACTION_UP) {
-                    if (btn != null && InfoMode.inView(btn, ev)) {
-                        InfoMode.toggle(); applyInfoChrome(); return true
-                    }
-                    val hit = InfoMode.findAt(shell, ev.rawX, ev.rawY)
-                    val key = hit?.let { InfoMode.keyOf(it) }
-                    if (key != null) InfoMode.showHelp(ctx, key, !embedded)
-                    else { InfoMode.exit(); applyInfoChrome() }
-                    return true
-                }
-                return true
-            }
-        }
-        shell.addView(intercept, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val infoLayer = InfoLayer(ctx)
+        shell.addView(infoLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        infoLayer.attach(shell, root, overlay = !embedded,
+            infoBtn = { infoBtnView },
+            scope = { body },
+            intro = { TabSettings.introKey(prefs.panelTab) })
         shellView = shell
         applyInfoChrome()
         infoListener?.let { InfoMode.removeOnChange(it) }
@@ -1541,7 +1530,10 @@ class FloatingBubble(
         gearOpen = false
         page = null
         if (focusSearch || section == "search") openApp { SettingsActivity.openSearch(host) }
-        else openApp { SettingsActivity.open(host, section) }
+        else {
+            val filter = section?.let { TabSettings.filterOwning(it) } ?: prefs.panelTab.ifBlank { TabSettings.FILTER_QUICK }
+            openApp { SettingsActivity.open(host, section, filter) }
+        }
     }
 
     private fun scrollPanelTo(v: View) {
@@ -1894,6 +1886,17 @@ class FloatingBubble(
                     .apply { setPadding(0, dp(4), 0, 0) })
             }
             updateModeRows(body)
+            val inst = pill(if (UpdateProgress.isBusy) "Installing…" else "Install / Update now", true) {
+                if (!UpdateProgress.isBusy) {
+                    if (embedded) UpdateProgress.installLatest(host)
+                    else main.post { minimize(); SettingsActivity.launchInstall(host) }
+                }
+            }
+            inst.isEnabled = !UpdateProgress.isBusy
+            body.addView(inst)
+            val st = UpdateProgress.line()
+            if (st.isNotBlank()) body.addView(text(st, size() - 1f,
+                if (UpdateProgress.state.phase == UpdateProgress.Phase.FAILED) RED else MUTED, false))
             body.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
         }
 
@@ -1936,7 +1939,7 @@ class FloatingBubble(
             body.addView(text("Info mode: the i in the title bar turns this on. Then tap any control to read what it does. Nothing is changed until you leave Info mode.",
                 size() - 1f, MUTED, false))
             body.addView(pill(if (InfoMode.on) "Leave Info mode" else "Turn on Info mode", false) {
-                if (InfoMode.on) InfoMode.exit() else InfoMode.enter()
+                if (InfoMode.on) InfoMode.exit() else InfoMode.enter(body, TabSettings.introKey(prefs.panelTab))
                 renderBody()
             })
             body.addView(pill("About", false) { openPage("about") })
@@ -2689,8 +2692,9 @@ class FloatingBubble(
             row.addView(text("⬆  Update $tag is ready", size() - 1f, GREEN_DARK, true),
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(chip("Install", true) {
-                if (embedded) SettingsActivity.launchCheck(host)
-                else main.post { minimize(); SettingsActivity.launchCheck(host) }
+                if (UpdateProgress.isBusy) return@chip
+                if (embedded) UpdateProgress.installLatest(host)
+                else main.post { minimize(); SettingsActivity.launchInstall(host) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(dp(4), 0, 0, 0) })
             row.addView(chip("Later", false) {
@@ -2699,6 +2703,26 @@ class FloatingBubble(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(dp(4), 0, 0, 0) })
             InfoMode.mark(row, "update_banner")
+            h.addView(row)
+        }
+        val st = UpdateProgress.state
+        if (st.phase != UpdateProgress.Phase.IDLE) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0x33128C7E)
+                setPadding(dp(10), dp(4), dp(6), dp(6))
+            }
+            row.addView(text(UpdateProgress.line(st), size() - 1f,
+                if (st.phase == UpdateProgress.Phase.FAILED) RED else GREEN_DARK, true))
+            if (st.phase == UpdateProgress.Phase.FAILED || st.phase == UpdateProgress.Phase.CANCELLED) {
+                row.addView(chip("Retry", true) {
+                    if (embedded) UpdateProgress.retry(host)
+                    else main.post { minimize(); SettingsActivity.launchInstall(host) }
+                })
+            } else if (tag != null && !UpdateProgress.isBusy) {
+                // already have an install button above
+            }
+            InfoMode.mark(row, "update_progress")
             h.addView(row)
         }
     }
@@ -2795,22 +2819,17 @@ class FloatingBubble(
             box.addView(menuItem("🔒  Locked – unlock with PIN", "drawer_unlock") { openApp { ProfileActivity.open(host) } })
             return@openSheet
         }
-        box.addView(menuItem("🔎  Search settings", "settings_search") { openGear("search", focusSearch = true) })
-        box.addView(menuItem("Aa  Text size", "text_size") { openGear("text") })
-        box.addView(menuItem("▢  Window size", "window_layout") { openGear("window") })
+        box.addView(menuItem("🔎  Search app settings", "settings_search") { openApp { SettingsActivity.openSearch(host) } })
         box.addView(menuItem("⚡  Quick actions", "drawer_quick") { goTab("quick") })
         box.addView(menuItem("🧑‍💼  Officer list", "drawer_officer") { goTab("officer") })
         box.addView(menuItem("⏳  Waiting", "drawer_waiting") { goTab("waiting") })
-        box.addView(menuItem("😴  Sleep schedule", "drawer_sleep") { openGear("sleep") })
         box.addView(menuItem("👥  Group check", "drawer_group") { openGear("group") })
         box.addView(menuItem("🤖  Auto-reply / Send mode", "drawer_send") { openGear("send") })
-        box.addView(menuItem("🧠  AI jobs", "drawer_ai_jobs") { openGear("ai_jobs") })
-        box.addView(menuItem("🔑  AI setup", "drawer_ai_setup") { openGear("ai") })
-        box.addView(menuItem("📚  Knowledge / AI", "drawer_knowledge") { openApp { SettingsActivity.open(host, "knowledge") } })
-        box.addView(menuItem("⬆  Updates", "drawer_updates") { openGear("updates") })
-        box.addView(menuItem("⚙  Settings", "drawer_settings") { openApp { SettingsActivity.open(host) } })
+        box.addView(menuItem("📚  Knowledge / courses", "drawer_knowledge") { openGear("knowledge") })
+        box.addView(menuItem("👤  Profile (app-wide settings)", "header_profile") { openAppProfile() })
+        box.addView(menuItem("⚙  App settings", "drawer_settings") { openApp { SettingsActivity.open(host) } })
         box.addView(menuItem("ℹ  Help / Info", "drawer_help", sub = "Turns on Info mode: tap any control to read what it does") {
-            InfoMode.enter()
+            InfoMode.enter(body, TabSettings.introKey(prefs.panelTab))
         })
         box.addView(menuItem("About", "drawer_about") { openPage("about") })
     }
@@ -2819,7 +2838,7 @@ class FloatingBubble(
     private fun profileButton(): View {
         val bmp = Profile.loadPhoto(host)
         if (bmp == null) {
-            val b = imgBtn(R.drawable.ic_profile, if (prefs.locked) "Profile (locked)" else "Profile", sheetKind == "profile") { openProfileMenu() }
+            val b = imgBtn(R.drawable.ic_profile, if (prefs.locked) "Profile (locked)" else "Profile", sheetKind == "profile") { openAppProfile() }
             InfoMode.mark(b, "header_profile")
             return b
         }
@@ -2833,9 +2852,16 @@ class FloatingBubble(
                 override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
             }
             clipToOutline = true
-            setOnClickListener { openProfileMenu() }
+            setOnClickListener { openAppProfile() }
             InfoMode.mark(this, "header_profile")
         }
+    }
+
+    // A025: the profile icon opens app-wide settings (text size, updates, AI, sleep, PIN…)
+    private fun openAppProfile() {
+        closeSheet()
+        if (prefs.locked) openApp { ProfileActivity.open(host) }
+        else openApp { SettingsActivity.openProfile(host) }
     }
 
     private fun openProfileMenu() = openSheet("profile", left = false, widthDp = 270, topPx = headHeight()) { box ->

@@ -73,36 +73,38 @@ object Updater {
     }
 
     // [P004] Download the APK straight into an install session and commit it (call off the main thread)
-    fun downloadAndInstall(ctx: Context, apkUrl: String, onProgress: (Int) -> Unit) {
-        // Keep SINNO's floating icon out of the way while Android's installer is on screen
+    // onProgress(doneBytes, totalBytes) — total is -1 when the size is not known.
+    fun downloadAndInstall(ctx: Context, apkUrl: String, version: String = "", onProgress: (Long, Long) -> Unit) {
+        // A019: keep the floating icon out of the way while Android's installer is on screen
         FloatingBubble.suppressUntil = System.currentTimeMillis() + 3 * 60_000L
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
         val sessionId = installer.createSession(params)
+        UpdateProgress.sessionId = sessionId
         val session = installer.openSession(sessionId)
         try {
             val c = openFollowingRedirects(apkUrl)
             val total = c.contentLengthLong
+            onProgress(0L, total)
             c.inputStream.use { input ->
                 session.openWrite("update.apk", 0, if (total > 0) total else -1).use { out ->
                     val buf = ByteArray(64 * 1024)
                     var done = 0L
-                    var last = -1
+                    var last = -1L
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
                         done += n
-                        if (total > 0) {
-                            val pct = (done * 100 / total).toInt()
-                            if (pct != last) { last = pct; onProgress(pct) }
-                        }
+                        val step = if (total > 0) done * 100 / total else done / (64 * 1024)
+                        if (step != last) { last = step; onProgress(done, total) }
                     }
                     session.fsync(out)
                 }
             }
             c.disconnect()
+            UpdateProgress.verifying(version)
 
             // [P005] Android reports back to SettingsActivity, which shows the "Install?" prompt
             val intent = Intent(ctx, SettingsActivity::class.java)
@@ -148,11 +150,16 @@ object Updater {
         if (intent?.action != ACTION_INSTALL_STATUS) return null
         return when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                UpdateProgress.installing()
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                if (confirm != null) act.startActivity(confirm)
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    act.startActivity(confirm)
+                }
                 null
             }
             PackageInstaller.STATUS_SUCCESS -> { FloatingBubble.suppressUntil = 0L; "Update installed" }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> { FloatingBubble.suppressUntil = 0L; "cancelled" }
             else -> { FloatingBubble.suppressUntil = 0L; "Update not installed (" + status + "): " +
                 (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled") }
         }

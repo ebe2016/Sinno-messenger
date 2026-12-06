@@ -33,11 +33,14 @@ object AppInfoCards {
         card.addView(UiKit.label(act,
             "You are on ${AppVersion.installedLabel(act)}. Install the new version now, or later.",
             0.9f, false, UiKit.MUTED))
-        card.addView(UiKit.button(act, "Install $tag") { SettingsActivity.launchCheck(act) })
+        val install = UiKit.button(act, "Install $tag") { UpdateProgress.installLatest(act) }
+        InfoMode.mark(install, "update_install")
+        card.addView(install)
         card.addView(UiKit.button(act, "Later", primary = false) {
             UpdateCheck.later(act)
             onLater()
         })
+        UpdateProgress.attachUi(act, card, install)
     }
 
     fun addPermissions(act: Activity, parent: LinearLayout) {

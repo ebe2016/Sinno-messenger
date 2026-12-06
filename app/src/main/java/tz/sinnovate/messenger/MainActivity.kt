@@ -65,6 +65,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         lastShownAt = System.currentTimeMillis()
+        UpdateProgress.reconcile(this)
+        UpdateProgress.justUpdatedMessage(this)?.let {
+            android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show()
+        }
         HomeLaunch.clearNotification(this)
         if (home == null) attachHome() else home?.refreshEmbedded()
         WaListenerService.instance?.ensureBubble()

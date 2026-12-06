@@ -167,9 +167,9 @@ object ReplyStatus {
 
     fun openSetting(ctx: Context, kind: Kind) {
         when (kind) {
-            Kind.SLEEPING -> SettingsActivity.open(ctx, "sleep")
-            Kind.QUIET -> SettingsActivity.open(ctx, "quiet")
-            Kind.AUTO_OFF -> SettingsActivity.open(ctx, "send")
+            Kind.SLEEPING -> SettingsActivity.openProfile(ctx, "sleep")
+            Kind.QUIET -> SettingsActivity.openProfile(ctx, "quiet")
+            Kind.AUTO_OFF -> SettingsActivity.openFilter(ctx, TabSettings.FILTER_WAITING, "send")
             Kind.AWAKE -> { }
         }
     }

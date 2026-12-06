@@ -40,6 +40,8 @@ class SettingsActivity : Activity() {
 
         const val EXTRA_SECTION = "section"
         const val EXTRA_SEARCH = "focus_search"
+        const val EXTRA_FILTER = "filter"
+        const val EXTRA_START_INSTALL = "start_install"
 
         // Open Settings and run the existing update check (used by the floating panel gear)
         fun launchCheck(ctx: Context) {
@@ -51,8 +53,9 @@ class SettingsActivity : Activity() {
         }
 
         // Open Settings, optionally scrolled to a section tag (updates, ai, persona, chats,
-        // photos, knowledge, floating, timing, sleep, quiet)
-        fun open(ctx: Context, section: String? = null) {
+        // photos, knowledge, floating, timing, sleep, quiet). A025: optional filter limits
+        // the screen to one tab (quick / officer / waiting) or to Profile (app-wide settings).
+        fun open(ctx: Context, section: String? = null, filter: String? = null) {
             val i = Intent(ctx, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val sec = when (section) {
@@ -63,7 +66,29 @@ class SettingsActivity : Activity() {
             }
             if (section == "search") i.putExtra(EXTRA_SEARCH, true)
             if (!sec.isNullOrBlank()) i.putExtra(EXTRA_SECTION, sec)
+            if (!filter.isNullOrBlank()) i.putExtra(EXTRA_FILTER, filter)
             ctx.startActivity(i)
+        }
+
+        // Open the filtered settings for a tab, or Profile. Scrolls to a section when given.
+        fun openFilter(ctx: Context, filter: String, section: String? = null) {
+            open(ctx, section, filter)
+        }
+
+        // Open Profile (app-wide settings). The full searchable Settings stays at open(ctx).
+        fun openProfile(ctx: Context, section: String? = null) {
+            open(ctx, section, TabSettings.FILTER_PROFILE)
+        }
+
+        // Start an install from the overlay / a notification (needs this activity for the confirm)
+        fun launchInstall(ctx: Context) {
+            ctx.startActivity(
+                Intent(ctx, SettingsActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_FILTER, TabSettings.FILTER_PROFILE)
+                    .putExtra(EXTRA_SECTION, "updates")
+                    .putExtra(EXTRA_START_INSTALL, true)
+            )
         }
 
         // Open Settings and put the cursor in the search box (title-bar gear / ☰ drawer)
@@ -78,6 +103,9 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private val io = Executors.newSingleThreadExecutor()
     private var updateStatusView: TextView? = null
+    private var filterArg: String? = null
+    private var pendingInstall = false
+    private var updateProgressListener: (() -> Unit)? = null
     private var pendingCheck = false
     private var pendingSection: String? = null
     private var pendingSearch = false
@@ -94,6 +122,9 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        updateProgressListener?.let { UpdateProgress.removeListener(it) }
+        updateProgressListener = null
+
         TextScale.removeListener(this)
         super.onDestroy()
     }
@@ -107,11 +138,18 @@ class SettingsActivity : Activity() {
                 ?.findViewWithTag<android.widget.ScrollView>("sinno_scroll")?.scrollY ?: 0
             build()
         }
+        filterArg = intent?.getStringExtra(EXTRA_FILTER)
+        UpdateProgress.reconcile(this)
         build()
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
+        if (intent?.getBooleanExtra(EXTRA_START_INSTALL, false) == true) pendingInstall = true
         pendingSection = intent?.getStringExtra(EXTRA_SECTION)
         if (intent?.getBooleanExtra(EXTRA_SEARCH, false) == true) pendingSearch = true
+        if (updateProgressListener == null) {
+            updateProgressListener = { if (!isFinishing) { /* status views paint themselves */ } }
+            UpdateProgress.addListener(updateProgressListener!!)
+        }
     }
 
     // Coming back from Android's permission screens: redraw so the ✔ / ✖ marks are current
@@ -119,6 +157,12 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (firstResume) firstResume = false else build()
+        UpdateProgress.justUpdatedMessage(this)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        if (pendingInstall) {
+            pendingInstall = false
+            intent?.removeExtra(EXTRA_START_INSTALL)
+            UpdateProgress.installLatest(this)
+        }
         window?.decorView?.post { if (hasWindowFocus()) ProviderConnect.checkClipboard(this) { ok, msg -> afterConnect(ok, msg) } }
         if (pendingCheck) {
             pendingCheck = false
@@ -143,6 +187,8 @@ class SettingsActivity : Activity() {
         setIntent(intent)
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
+        if (intent?.getBooleanExtra(EXTRA_START_INSTALL, false) == true) pendingInstall = true
+        intent?.getStringExtra(EXTRA_FILTER)?.let { filterArg = it }
         intent?.getStringExtra(EXTRA_SECTION)?.let { pendingSection = it }
         if (intent?.getBooleanExtra(EXTRA_SEARCH, false) == true) {
             pendingSearch = true
@@ -169,10 +215,12 @@ class SettingsActivity : Activity() {
     }
 
     private fun showInstallStatus(i: Intent?) {
-        Updater.handleStatus(this, i)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        UpdateProgress.handleInstallerStatus(this, i)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
     }
 
     private fun num(e: EditText, d: Int): Int = e.text.toString().trim().toIntOrNull() ?: d
+
+    private fun include(tag: String) = TabSettings.include(filterArg, tag)
 
     // [P001] Build the screen
     private fun build() {
@@ -183,16 +231,22 @@ class SettingsActivity : Activity() {
             setPadding(0, UiKit.dp(this@SettingsActivity, 24), 0, UiKit.dp(this@SettingsActivity, 12))
         }
         InfoMode.mark(empty, "search_empty")
-        val searchBar = UiKit.searchBox(this, "Search settings", searchQuery) { q ->
+        val showSearch = filterArg == null   // search stays on the full App settings screen
+        val searchBar = if (showSearch) UiKit.searchBox(this, "Search settings", searchQuery) { q ->
             searchQuery = q
             filterSettings(q, empty)
+        } else null
+        val c = UiKit.screen(this, TabSettings.title(filterArg), onGear = null, onBack = { finish() },
+            extraTop = searchBar, showGear = false)
+
+        UpdateProgress.justUpdatedMessage(this)?.let {
+            c.addView(UiKit.label(this, "✓  $it", 1f, true, UiKit.GREEN))
         }
-        val c = UiKit.screen(this, "Settings", onGear = null, onBack = { finish() }, extraTop = searchBar, showGear = false)
+        if (showSearch) c.addView(empty)
+        if (include("text")) addTextSizeCard(c)
+        if (include("window")) addWindowSizeCard(c)
 
-        c.addView(empty)
-        addTextSizeCard(c)
-        addWindowSizeCard(c)
-
+        if (include("updates")) {
         // [P011] App updates from the public releases repo
         val upd = UiKit.card(this, "App updates", "⬆")
         upd.tag = "updates"
@@ -202,16 +256,23 @@ class SettingsActivity : Activity() {
         val status = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
         updateStatusView = status
         upd.addView(status)
-        upd.addView(UiKit.button(this, "Check for update") { checkForUpdate(status) })
+        val checkBtn = UiKit.button(this, "Check for update") { checkForUpdate(status) }
+        upd.addView(checkBtn)
+        val installBtn = UiKit.button(this, "Install / Update now") { UpdateProgress.installLatest(this) }
+        InfoMode.mark(installBtn, "update_install")
+        upd.addView(installBtn)
+        UpdateProgress.attachUi(this, upd, installBtn)
         UiKit.updateModeRows(this, upd)
         c.addView(upd)
-        AppInfoCards.addPermissions(this, c)
-        addSendModeCard(c)
-        addAutoReplyStatusCard(c)
-        AppInfoCards.addWaiting(this, c)
-        AppInfoCards.addRules(this, prefs, c)
-        AppInfoCards.addLog(this, prefs, c) { build() }
+        }
+        if (include("permissions")) AppInfoCards.addPermissions(this, c)
+        if (include("send")) addSendModeCard(c)
+        if (include("auto_status")) addAutoReplyStatusCard(c)
+        if (include("waiting")) AppInfoCards.addWaiting(this, c)
+        if (include("rules")) AppInfoCards.addRules(this, prefs, c)
+        if (include("log")) AppInfoCards.addLog(this, prefs, c) { build() }
 
+        if (include("profile")) {
         // A018: profile, PIN lock, backup and export
         val profCard = UiKit.card(this, "Profile & security", "👤")
         profCard.tag = "profile"
@@ -221,11 +282,13 @@ class SettingsActivity : Activity() {
             ProfileActivity.open(this)
         })
         c.addView(profCard)
+        }
 
         // [P002] A024: AI jobs (what the AI does) and AI setup (provider, key, model, fallback)
-        addAiJobsCard(c)
-        addAiSetupCards(c)
+        if (include("ai_jobs")) addAiJobsCard(c)
+        if (include("ai")) addAiSetupCards(c)
 
+        if (include("persona")) {
         // [P004] Persona prompt
         val persona = UiKit.card(this, "How the AI should reply", "✍")
         persona.tag = "persona"
@@ -240,7 +303,9 @@ class SettingsActivity : Activity() {
             true
         })
         c.addView(persona)
+        }
 
+        if (include("chats")) {
         // [P005] Which chats
         val chats = UiKit.card(this, "Which chats", "💬")
         chats.tag = "chats"
@@ -264,7 +329,9 @@ class SettingsActivity : Activity() {
             true
         })
         c.addView(chats)
+        }
 
+        if (include("lists")) {
         val lists = UiKit.card(this, "Waiting and Officer lists", "📑")
         lists.tag = "lists"
         val confirmSw = UiKit.switch(this, "Confirm before clearing", prefs.confirmClear) { on ->
@@ -307,8 +374,10 @@ class SettingsActivity : Activity() {
             })
         }
         c.addView(lists)
+        }
 
         // [P006] Backup mode for the Cloud API bot on the same number
+        if (include("backup")) {
         val backup = UiKit.card(this, "Backup mode (Cloud API bot)", "☁")
         backup.tag = "backup"
         InfoMode.mark(backup, "settings_backup")
@@ -319,8 +388,10 @@ class SettingsActivity : Activity() {
         val coexist = UiKit.switch(this, "Cloud API bot is active on this number", prefs.coexistActive) { on -> prefs.coexistActive = on }
         backup.addView(coexist)
         c.addView(backup)
+        }
 
         // [P014] Photos (ver003): let the AI look at photos customers send
+        if (include("photos")) {
         val photosCard = UiKit.card(this, "Photos", "📷")
         photosCard.tag = "photos"
         InfoMode.mark(photosCard, "settings_photos")
@@ -339,8 +410,10 @@ class SettingsActivity : Activity() {
             requestPermissions(arrayOf(ImageUtil.photoPermission()), 7)
         })
         c.addView(photosCard)
+        }
 
         // [P015] Course information (ver004): live list from svt.ac.tz + your own notes
+        if (include("knowledge")) {
         val courses = UiKit.card(this, "Knowledge for the AI", "📚")
         courses.tag = "knowledge"
         InfoMode.mark(courses, "settings_knowledge")
@@ -380,8 +453,10 @@ class SettingsActivity : Activity() {
             true
         })
         c.addView(courses)
+        }
 
         // [P016] Floating SINNO-MSG icon over WhatsApp (ver004)
+        if (include("floating")) {
         val fl = UiKit.card(this, "Floating icon over WhatsApp", "◉")
         fl.tag = "floating"
         InfoMode.mark(fl, "floating")
@@ -444,8 +519,10 @@ class SettingsActivity : Activity() {
             startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
         })
         c.addView(fl)
+        }
 
         // [P007] Human-like timing and limits
+        if (include("timing")) {
         val timing = UiKit.card(this, "Timing and limits", "⏱")
         timing.tag = "timing"
         InfoMode.mark(timing, "settings_timing")
@@ -497,9 +574,11 @@ class SettingsActivity : Activity() {
             true
         })
         c.addView(timing)
-        addGroupCard(c)
+        }
+        if (include("group")) addGroupCard(c)
 
         // [P017] Overnight sleep schedule (ver010)
+        if (include("sleep")) {
         val sleep = UiKit.card(this, "Sleep schedule", "😴")
         sleep.tag = "sleep"
         InfoMode.mark(sleep, "settings_sleep")
@@ -615,8 +694,10 @@ class SettingsActivity : Activity() {
             applySleepNow(SleepSchedule.todayOrTomorrow(mins), SleepSchedule.untilChip(mins, prefs))
         })
         c.addView(sleep)
+        }
 
         // [P008] Quiet hours
+        if (include("quiet")) {
         val quiet = UiKit.card(this, "Quiet hours", "🌙")
         quiet.tag = "quiet"
         InfoMode.mark(quiet, "settings_quiet")
@@ -635,6 +716,38 @@ class SettingsActivity : Activity() {
             true
         })
         c.addView(quiet)
+        }
+
+        if (include("about")) {
+            val about = UiKit.card(this, "About", "ℹ")
+            about.tag = "about"
+            InfoMode.mark(about, "about")
+            about.addView(UiKit.label(this, "SINNOGRAM " + AppVersion.installedLabel(this) +
+                "  (build ${AppVersion.installedCode(this)})", 0.95f, true))
+            about.addView(UiKit.label(this,
+                "The assistant that answers WhatsApp customers from the svt.ac.tz knowledge base.",
+                0.85f, false, UiKit.MUTED))
+            c.addView(about)
+        }
+
+        // A025: tab settings end with a link to Profile; Profile ends with a link to App settings
+        if (filterArg != null && filterArg != TabSettings.FILTER_PROFILE) {
+            c.addView(UiKit.divider(this))
+            val all = UiKit.button(this, "All settings in Profile  →", primary = true) {
+                openProfile(this)
+            }
+            InfoMode.mark(all, "all_settings_profile")
+            c.addView(all)
+        }
+        if (filterArg == TabSettings.FILTER_PROFILE) {
+            c.addView(UiKit.divider(this))
+            val app = UiKit.button(this, "App settings  →", primary = true) {
+                open(this)   // full searchable Settings
+            }
+            InfoMode.mark(app, "app_settings")
+            c.addView(app)
+        }
+
 
         if (searchQuery.isNotBlank()) filterSettings(searchQuery, empty)
     }
@@ -656,13 +769,14 @@ class SettingsActivity : Activity() {
         "text" -> "text size font display zoom save size small medium large extra large presets preview"
         "window" -> "window size layout half full floating card panel resize"
         "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
-        "updates" -> "update version automatic manual check for update ready install later"
+        "updates" -> "update version automatic manual check for update ready install later progress retry verifying installing cancelled failed"
         "permissions" -> "phone permissions notification access battery background overlay display over other apps"
         "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider"
         "waiting" -> "customers waiting unanswered officer import chat new customer"
         "rules" -> "current rules groups reply delay sleep quiet hours pause limit"
         "log" -> "activity log refresh clear history sent"
-        "profile" -> "profile pin lock backup restore export signature photo security"
+        "profile" -> "profile pin lock backup restore export signature photo security app settings text size window floating sleep ai updates"
+        "about" -> "about version sinnogram"
         "ai" -> "ai setup provider chatgpt openai claude anthropic gemini google api key model fallback connect"
         "ai_provider" -> "connect api key openai chatgpt anthropic claude google gemini ai studio disconnect connected paste clipboard model test"
         "ai_jobs" -> "ai jobs auto-reply follow-up officer hand over group check course answers photos role persona instructions fallback work"
@@ -1185,16 +1299,6 @@ class SettingsActivity : Activity() {
                 .show()
             return
         }
-        status.text = "Downloading ${rel.version}… 0%"
-        io.execute {
-            try {
-                Updater.downloadAndInstall(this, rel.apkUrl) { pct ->
-                    runOnUiThread { status.text = "Downloading ${rel.version}… $pct%" }
-                }
-                runOnUiThread { status.text = "Downloaded – confirm Install when Android asks." }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Update failed: ${e.message}" }
-            }
-        }
+        UpdateProgress.start(this, rel)
     }
 }

@@ -465,10 +465,12 @@ class WaListenerService : NotificationListenerService() {
             p.onDone?.invoke("Sent: $text")
         } catch (e: PendingIntent.CanceledException) {
             store.log(p.chatName, "ERR", "Reply button expired (notification was cleared)")
-            store.noteReason(p.chatKey, "notification gone – reply from WhatsApp")
-            AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – reply from WhatsApp")
-            p.onDone?.invoke("Notification is gone – use Draft reply instead")
-            scheduleRetry(p, "notification gone")
+            store.noteReason(p.chatKey, "opened in WhatsApp, waiting for the next message")
+            AutoReplyLog.record(this, p.chatName, "ERR", "Notification gone – waiting for the next message")
+            p.onDone?.invoke("Opened in WhatsApp – will answer the next message")
+            // Do not keep retrying a cancelled RemoteInput; the next customer message brings a new one.
+            ReplyQueue.remove(this, p.chatKey)
+            working.remove(p.chatKey)
         } catch (e: Exception) {
             val msg = AutoReplyLog.scrub(e.message ?: "send failed")
             store.log(p.chatName, "ERR", "Send failed: $msg")
@@ -489,7 +491,9 @@ class WaListenerService : NotificationListenerService() {
         store.log(chatName, "INFO", "Paused $mins min: $reason" + if (hadPending) " (pending reply cancelled)" else "")
     }
 
-    // [P016] A notification was cleared: opening it or reading the chat elsewhere means a person took over
+    // [P016] A025: opening or clearing a notification is not a takeover. Only a real
+    // reply from the owner (MessagingStyle "self", or an outgoing message we did not send)
+    // pauses auto-reply. Keep the cached Reply action — it often still works after a view.
     override fun onNotificationRemoved(
         sbn: StatusBarNotification?,
         rankingMap: NotificationListenerService.RankingMap?,
@@ -501,16 +505,14 @@ class WaListenerService : NotificationListenerService() {
         if (ours) return
         val name = chatNames[chatKey] ?: chatKey.substringAfter("|")
         when (reason) {
-            NotificationListenerService.REASON_CLICK -> {
-                userTookOver(chatKey, name, "you opened the chat")
-                store.noteReason(chatKey, "you opened the chat but have not replied")
-            }
+            NotificationListenerService.REASON_CLICK,
             NotificationListenerService.REASON_APP_CANCEL,
-            NotificationListenerService.REASON_APP_CANCEL_ALL ->
-                if (waiting.containsKey(chatKey) || working.containsKey(chatKey)) {
-                    userTookOver(chatKey, name, "chat was read elsewhere")
-                    store.noteReason(chatKey, "chat was read but not replied")
-                }
+            NotificationListenerService.REASON_APP_CANCEL_ALL -> {
+                // Keep the chat waiting. The RemoteInput is cached in latestAction and is
+                // tried on the next send; if Android has cancelled it we wait for the next message.
+                store.noteReason(chatKey, "opened in WhatsApp, waiting for the next message")
+                store.log(name, "INFO", "Chat opened or notification cleared; auto-reply not paused")
+            }
         }
     }
 

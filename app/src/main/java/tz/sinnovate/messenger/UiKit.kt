@@ -117,7 +117,7 @@ object UiKit {
         root.addView(bar, full())
         val banner = TextView(act).apply {
             tag = "sinno_info_banner"
-            text = "Info mode: tap any button to see what it does"
+            text = "Info mode: a short walkthrough of this screen. Next, Back or Exit, or choose Browse to tap any button."
             setTextColor(GREEN_DARK)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(act) * 0.85f)
             setBackgroundColor(0x33128C7E)

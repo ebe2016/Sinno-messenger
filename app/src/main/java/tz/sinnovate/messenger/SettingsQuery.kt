@@ -41,6 +41,7 @@ object SettingsQuery {
         listOf("window size", "window layout", "half screen", "full screen", "floating card"),
         listOf("auto-reply status", "answer all", "attempts"),
         listOf("ai jobs", "jobs", "work", "role", "follow-up", "course answers", "officer hand over"),
+        listOf("install progress", "verifying", "installing", "retry", "cancelled", "updated to"),
         listOf("ai setup", "connect api", "connect", "api key", "key", "openai", "chatgpt", "anthropic", "claude", "google", "gemini", "ai studio", "disconnect", "connected", "clipboard", "paste")
     )
 

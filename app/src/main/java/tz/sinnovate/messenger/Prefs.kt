@@ -181,7 +181,7 @@ class Prefs(ctx: Context) {
         get() = int("quiet_end", 7)
         set(v) { put("quiet_end", v.coerceIn(0, 23)); ReplyStatus.notifyChanged() }
 
-    // Pause a chat for this many minutes after you reply or open it yourself
+    // Pause a chat for this many minutes after you reply yourself (viewing a chat does not pause)
     var pauseMinutes: Int
         get() = int("pause_min", 60)
         set(v) = put("pause_min", v.coerceIn(0, 10080))
@@ -401,6 +401,23 @@ class Prefs(ctx: Context) {
     var updateDismissed: String
         get() = str("update_dismissed", "")
         set(v) = put("update_dismissed", v)
+
+    // A025: last versionCode this install has acknowledged, plus in-flight update progress
+    var lastSeenVersionCode: Int
+        get() = int("last_seen_vcode", 0)
+        set(v) = put("last_seen_vcode", v)
+    var updatePhase: String
+        get() = str("update_phase", "")
+        set(v) = put("update_phase", v)
+    var updateTarget: String
+        get() = str("update_target", "")
+        set(v) = put("update_target", v)
+    var updateError: String
+        get() = str("update_error", "")
+        set(v) = put("update_error", v)
+    var updateApkUrl: String
+        get() = str("update_apk_url", "")
+        set(v) = put("update_apk_url", v)
 
     // Profile (kept only on this phone)
     var profName: String
