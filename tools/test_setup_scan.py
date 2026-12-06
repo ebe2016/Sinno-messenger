@@ -87,3 +87,11 @@ if fail:
     for f in fail: print(" -", f)
     sys.exit(1)
 print("PASS test_setup_scan.py")
+
+
+# ---- A040: invite link recommended when the after-each-reply switch needs a link ----
+ok("Kind.ADD_INVITE_LINK" in SS, "ADD_INVITE_LINK kind")
+ok("invite_link" in SS and "Group invite link" in SS, "invite_link check")
+ok("GroupInvitePolicy.needsInviteLink" in SS, "only when the switch needs a link")
+ok("recommended" in SS.lower(), "labelled recommended")
+ok("ADD_INVITE_LINK" in UI and 'SettingsActivity.open(act, "group")' in UI, "button opens Group check")

@@ -255,9 +255,17 @@ class GroupCheck(
             return Row(p.name, "already in group", found)
         }
         if (checkOnly) {
+            if (!scan.groupsKnown) { backToChat(a11y); return fail(p, "find Groups in common", "section not found") }
+            // A040: "Send the invite link (don't add)" — still invite from the open chat, once.
+            if (prefs.groupInviteOnFail) {
+                SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
+                if (SleepSchedule.inQuietHours(prefs)) {
+                    backToChat(a11y); return Row(p.name, "stopped", "quiet hours")
+                }
+                return inviteByLinkInChat(p, number, group, a11y, "not in group")
+            }
             backToChat(a11y)
-            return if (scan.groupsKnown) Row(p.name, "not in group", "check only – nothing tapped")
-            else fail(p, "find Groups in common", "section not found")
+            return Row(p.name, "not in group", "check only – nothing tapped")
         }
         SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
         if (!scan.sawAdd) {
@@ -374,7 +382,50 @@ class GroupCheck(
         return alreadyWords.any { w.contains(it) }
     }
 
+    // A040: send the invite template in the 1-to-1 chat (no Add to groups). Once per customer.
+    private fun inviteByLinkInChat(
+        p: ChatStore.Chat, number: String, group: String,
+        a11y: WaAccessibilityService, why: String
+    ): Row {
+        if (store.isInvited(group, number, p.name)) {
+            backToChat(a11y)
+            return Row(p.name, "invite sent", "invite already sent in an earlier run")
+        }
+        val link = prefs.groupInviteLink
+        if (link.isBlank()) {
+            backToChat(a11y)
+            return Row(p.name, "failed", "$why – no invite link set")
+        }
+        backToChat(a11y)
+        sleep(600)
+        main.post { WaOpen.open(ctx, number, p.pkg, null) }
+        if (!waitFor(10_000) { a11y.readOpenChat() != null }) {
+            return Row(p.name, "failed", "$why – could not reopen the chat to send the invite")
+        }
+        sleep(500)
+        val msg = prefs.groupInviteTemplate
+            .replace("{name}", p.name.substringBefore(" ").ifBlank { p.name })
+            .replace("{link}", link)
+        var sent = false
+        var err = "no response"
+        val done = java.util.concurrent.CountDownLatch(1)
+        main.post {
+            a11y.fillAndSend(msg, true) { r ->
+                sent = r == "Sent"
+                err = r
+                done.countDown()
+            }
+        }
+        try { done.await(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) { }
+        if (sent) {
+            store.markInvited(group, number, p.name)
+            return Row(p.name, "invite sent", "via chat message")
+        }
+        return Row(p.name, "failed", "$why – invite not sent ($err)")
+    }
+
     private fun maybeInvite(
+
         p: ChatStore.Chat, number: String, group: String,
         a11y: WaAccessibilityService, why: String
     ): Row {
@@ -384,7 +435,7 @@ class GroupCheck(
         }
         if (store.isInvited(group, number, p.name)) {
             backToChat(a11y)
-            return Row(p.name, "failed", "$why – invite already sent in an earlier run")
+            return Row(p.name, "invite sent", "invite already sent in an earlier run")
         }
         // A036: WhatsApp's own "Couldn't add … / Cancel · Invite" dialog: tap Invite (no link needed),
         // then Send on the invite screen that opens

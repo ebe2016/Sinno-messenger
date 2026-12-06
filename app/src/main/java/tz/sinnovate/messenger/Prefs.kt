@@ -37,7 +37,7 @@ class Prefs(ctx: Context) {
     private fun long(k: String, d: Long) = spFor(k).getLong(k, d)
     private fun put(k: String, v: Long) = spFor(k).edit().putLong(k, v).apply()
 
-    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038() }
+    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038(); migrateCheckInviteA040() }
 
     // A031: one-time move of secrets out of sinno_messenger into sinno_secure (first run).
     private fun migrateSecretsA031() {
@@ -483,10 +483,61 @@ class Prefs(ctx: Context) {
         })
 
     // A026: after an auto-reply is actually sent, queue a check/add to the default
-    // SINNOVATE group for that 1-to-1 sender. Default on.
+    // SINNOVATE group for that 1-to-1 sender. Default on. A040: kept in sync with
+    // checkInviteAfterReply (the one switch on the Group check card).
     var addToGroupAfterAutoReply: Boolean
         get() = bool("add_group_after_auto_reply", true)
         set(v) = put("add_group_after_auto_reply", v)
+
+    // A040: Check the default group (SINNOVATE INSTITUTE GROUP 2) after each 1-to-1 reply
+    // and invite if not joined. Source of truth for the new switch; written to the older
+    // prefs so those controls stay in agreement.
+    var checkInviteAfterReply: Boolean
+        get() = bool("check_invite_after_reply", false)
+        set(v) { put("check_invite_after_reply", v); applyCheckInviteLegacy() }
+    var inviteIfNotJoined: String
+        get() = GroupInvitePolicy.normMode(str("invite_if_not_joined", GroupInvitePolicy.LINK))
+        set(v) { put("invite_if_not_joined", GroupInvitePolicy.normMode(v)); applyCheckInviteLegacy() }
+
+    fun applyCheckInviteLegacy() {
+        val on = bool("check_invite_after_reply", false)
+        val mode = GroupInvitePolicy.normMode(str("invite_if_not_joined", GroupInvitePolicy.LINK))
+        val leg = GroupInvitePolicy.toLegacy(on, mode)
+        addToGroupAfterAutoReply = leg.addAfterAutoReply
+        postReplyGroupCheck = leg.postReplyGroupCheck
+        if (on) {
+            groupCheckOnly = leg.groupCheckOnly
+            groupInviteOnFail = leg.groupInviteOnFail
+        }
+    }
+
+    fun setCheckInviteAfterReply(on: Boolean) {
+        put("check_invite_after_reply", on)
+        applyCheckInviteLegacy()
+    }
+
+    fun setInviteIfNotJoined(mode: String) {
+        put("invite_if_not_joined", GroupInvitePolicy.normMode(mode))
+        applyCheckInviteLegacy()
+    }
+
+    // After a change to the older controls, refresh the A040 switch and dropdown.
+    fun syncCheckInviteFromLegacy() {
+        val (on, mode) = GroupInvitePolicy.fromLegacy(
+            addToGroupAfterAutoReply, postReplyGroupCheck, groupCheckOnly, groupInviteOnFail)
+        put("check_invite_after_reply", on)
+        put("invite_if_not_joined", mode)
+    }
+
+    fun migrateCheckInviteA040() {
+        if (bool("check_invite_migrated_a040", false)) return
+        val (on, mode) = GroupInvitePolicy.fromLegacy(
+            addToGroupAfterAutoReply, postReplyGroupCheck, groupCheckOnly, groupInviteOnFail)
+        put("check_invite_after_reply", on)
+        put("invite_if_not_joined", mode)
+        applyCheckInviteLegacy()
+        put("check_invite_migrated_a040", true)
+    }
 
     // ---- A018 ----------------------------------------------------------------------------
 

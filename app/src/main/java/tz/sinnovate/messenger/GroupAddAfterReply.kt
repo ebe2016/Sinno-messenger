@@ -1,15 +1,16 @@
 /*
  * File: GroupAddAfterReply.kt
- * Purpose: After an auto-reply is actually sent, queue a WhatsApp group check/add for that sender (A026).
- * What it does: If the switch is on, each successful 1-to-1 auto-reply is queued. The existing
- *               GroupCheck accessibility flow then runs serially (never while another group
- *               check is running): it looks for the number in either SINNOVATE group and adds
- *               them to the default group only if they are in neither. Results are persisted
- *               per sender (ADDED, ALREADY_MEMBER, FAILED_OR_NOT_ADDED). ADDED and
- *               ALREADY_MEMBER are not checked again. FAILED (or not in either group) is retried
- *               on a later auto-reply, at most once per sender per few hours. Group chats are
- *               skipped. Sleep and quiet hours defer the queue. Each attempt is written to the
- *               auto-reply attempt log (never API keys).
+ * Purpose: After a 1-to-1 reply is actually sent, queue a WhatsApp group check / invite (A026, A040).
+ * What it does: If "Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined"
+ *               is on, each successful 1-to-1 auto-reply or on-screen SINNO reply is queued.
+ *               GroupCheck then runs serially: Groups in common for the default group; if Joined,
+ *               mark and stop; if not, follow inviteIfNotJoined (send the link, try to add then
+ *               send the link, or only mark). Results are persisted per sender (ADDED,
+ *               ALREADY_MEMBER, INVITED, FAILED_OR_NOT_ADDED). ADDED, ALREADY_MEMBER and INVITED
+ *               are not checked again. FAILED is retried later, at most once per sender per few
+ *               hours. Group chats are skipped. Sleep, quiet hours and the group delay window
+ *               defer the queue. Invites are once per customer (store.isInvited / markInvited).
+ *               Each attempt is written to the auto-reply attempt log (never API keys).
  */
 package tz.sinnovate.messenger
 
@@ -28,6 +29,7 @@ object GroupAddAfterReply {
 
     const val ADDED = "ADDED"
     const val ALREADY_MEMBER = "ALREADY_MEMBER"
+    const val INVITED = "INVITED"
     const val FAILED_OR_NOT_ADDED = "FAILED_OR_NOT_ADDED"
     const val COOLDOWN_MS = 4L * 60 * 60 * 1000   // at most one attempt per sender per 4 hours
 
@@ -42,7 +44,7 @@ object GroupAddAfterReply {
     fun shouldAttempt(record: Record?, now: Long, cooldownMs: Long = COOLDOWN_MS): Boolean {
         if (record == null) return true
         return when (record.result) {
-            ADDED, ALREADY_MEMBER -> false
+            ADDED, ALREADY_MEMBER, INVITED -> false
             else -> now - record.at >= cooldownMs
         }
     }
@@ -50,6 +52,7 @@ object GroupAddAfterReply {
     fun resultOf(outcome: String): String = when (outcome) {
         "added" -> ADDED
         "already in group" -> ALREADY_MEMBER
+        "invite sent" -> INVITED
         else -> FAILED_OR_NOT_ADDED
     }
 
@@ -71,16 +74,22 @@ object GroupAddAfterReply {
         ctx: Context, prefs: Prefs, store: ChatStore,
         chatKey: String, name: String, number: String?, pkg: String, isGroup: Boolean
     ) {
-        if (!prefs.addToGroupAfterAutoReply) return
+        if (!prefs.checkInviteAfterReply && !prefs.addToGroupAfterAutoReply) return
         if (isGroup) return
         val rec = recordOf(ctx, senderId(number, name))
         val now = System.currentTimeMillis()
         if (!shouldAttempt(rec, now)) {
-            store.log(name, "INFO", "Group add skipped: already ${rec?.result}")
+            store.log(name, "INFO", "Group check skipped: already ${rec?.result}")
+            return
+        }
+        if (store.isInvited(prefs.groupCheckName, number, name)) {
+            saveRecord(ctx, senderId(number, name),
+                Record(INVITED, now, (rec?.attempts ?: 0), "invite already sent"))
+            store.log(name, "INFO", "Group check skipped: invite already sent")
             return
         }
         addPending(ctx, Job(chatKey, name, number, pkg))
-        main.postDelayed({ pump(ctx.applicationContext) }, 2_000L)
+        main.postDelayed({ pump(ctx.applicationContext) }, delayMs(prefs))
     }
 
     fun resume(ctx: Context) {
@@ -90,13 +99,17 @@ object GroupAddAfterReply {
     private fun pump(ctx: Context) {
         if (pumping) return
         val prefs = Prefs(ctx)
-        if (!prefs.addToGroupAfterAutoReply) return
+        if (!prefs.checkInviteAfterReply && !prefs.addToGroupAfterAutoReply) return
         if (GroupCheck.busy) {
             main.postDelayed({ pump(ctx) }, 5_000L)
             return
         }
         SleepSchedule.skipNote(prefs)?.let {
             scheduleWake(ctx, SleepSchedule.nextCatchUpAt(prefs) ?: System.currentTimeMillis() + 60_000L)
+            return
+        }
+        if (SleepSchedule.inQuietHours(prefs)) {
+            scheduleWake(ctx, SleepSchedule.quietEndAt(prefs) ?: System.currentTimeMillis() + 60_000L)
             return
         }
         if (InfoMode.on) {
@@ -119,7 +132,15 @@ object GroupAddAfterReply {
             saveRecord(ctx, id, Record(ALREADY_MEMBER, now, (rec?.attempts ?: 0) + 1, "already on the joined list"))
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Already a member of a SINNOVATE group")
-            store.log(job.name, "INFO", "Group add: already a member")
+            store.log(job.name, "INFO", "Group check: already a member")
+            pump(ctx)
+            return
+        }
+        if (store.isInvited(prefs.groupCheckName, job.number, job.name)) {
+            saveRecord(ctx, id, Record(INVITED, now, (rec?.attempts ?: 0) + 1, "invite already sent"))
+            removePending(ctx, job.chatKey)
+            AutoReplyLog.record(ctx, job.name, "GROUP", "Invite already sent")
+            store.log(job.name, "INFO", "Group check: invite already sent")
             pump(ctx)
             return
         }
@@ -131,10 +152,10 @@ object GroupAddAfterReply {
         }
         pumping = true
         val run = GroupCheck(ctx, prefs, store, onProgress = { }, onDone = { })
-        run.startOne(job.name, job.number, job.pkg, checkOnly = false, alreadyOpen = false) { row ->
+        run.startOne(job.name, job.number, job.pkg, checkOnly = prefs.groupCheckOnly, alreadyOpen = false) { row ->
             pumping = false
             handleResult(ctx, store, job, id, rec, row)
-            main.post { pump(ctx) }
+            main.postDelayed({ pump(ctx) }, delayMs(Prefs(ctx)))
         }
     }
 
@@ -155,10 +176,18 @@ object GroupAddAfterReply {
         val line = when (result) {
             ADDED -> "Added to the default SINNOVATE group"
             ALREADY_MEMBER -> "Already a member of a SINNOVATE group"
+            INVITED -> "Invite sent (not in the group)"
             else -> "Failed or not added: $detail"
         }
         AutoReplyLog.record(ctx, job.name, "GROUP", line)
-        store.log(job.name, "INFO", "Group add: $line")
+        store.log(job.name, "INFO", "Group check: $line")
+    }
+
+    // A040: wait the Group check delay (at least 2 s so WhatsApp can settle after the reply)
+    fun delayMs(prefs: Prefs): Long {
+        val lo = prefs.groupDelayMin.coerceAtLeast(2)
+        val hi = prefs.groupDelayMax.coerceAtLeast(lo)
+        return (lo..hi).random() * 1000L
     }
 
     private fun recordOf(ctx: Context, id: String): Record? = synchronized(lock) {

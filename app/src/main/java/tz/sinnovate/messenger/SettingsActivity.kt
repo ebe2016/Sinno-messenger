@@ -843,7 +843,7 @@ class SettingsActivity : Activity() {
         "display" -> "text size font display zoom save size window layout half full floating card icon close drag"
         "updates" -> "update version automatic manual check for update ready install later progress retry verifying installing cancelled failed"
         "permissions" -> "phone permissions notification access battery background overlay display over other apps"
-        "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider add new contacts to group after auto-reply default group sinnovate"
+        "send" -> "send mode automatic manual draft auto-reply auto reply after replying cloud api bot provider add new contacts to group after auto-reply default group sinnovate check group 2 invite"
         "waiting" -> "customers waiting unanswered officer import chat new customer"
         "rules" -> "current rules groups reply delay sleep quiet hours pause limit"
         "log" -> "activity log refresh clear history sent"
@@ -861,7 +861,7 @@ class SettingsActivity : Activity() {
         "knowledge" -> "knowledge website course timetable extra notes"
         "floating" -> "floating bubble overlay icon lock screen accessibility"
         "timing" -> "timing reply delay pause hourly limit history pause ai pause auto-reply after I reply myself"
-        "group" -> "group check whatsapp group invite joined add to groups default group"
+        "group" -> "group check whatsapp group invite joined add to groups default group check sinnovate institute group 2 after each reply invite if not joined"
         "sleep" -> "sleep sleeping night schedule bedtime wake time format"
         "quiet" -> "quiet hours night silent mute dnd"
         else -> ""
@@ -1046,6 +1046,7 @@ class SettingsActivity : Activity() {
         val addAfter = UiKit.switch(this, "Add new contacts to group after auto-reply",
             prefs.addToGroupAfterAutoReply) { on ->
             prefs.addToGroupAfterAutoReply = on
+            prefs.syncCheckInviteFromLegacy()
             if (on) GroupAddAfterReply.resume(this)
         }
         InfoMode.mark(addAfter, "add_after_reply")
@@ -1117,6 +1118,7 @@ class SettingsActivity : Activity() {
         card.addView(track.button {
             prefs.autoSendScreen = sendAuto
             prefs.postReplyGroupCheck = post
+            prefs.syncCheckInviteFromLegacy()
             true
         })
         c.addView(card)
@@ -1126,6 +1128,50 @@ class SettingsActivity : Activity() {
         val card = UiKit.card(this, "Group check", "👥")
         card.tag = "group"
         InfoMode.mark(card, "group_gear")
+        card.addView(UiKit.sectionHeading(this, "After each reply", first = true))
+        val warnBox = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val link = UiKit.input(this, "Group invite link", prefs.groupInviteLink)
+        lateinit var refreshInviteWarn: () -> Unit
+        val checkSw = UiKit.switch(this, GroupInvitePolicy.SWITCH_LABEL, prefs.checkInviteAfterReply) { on ->
+            prefs.setCheckInviteAfterReply(on)
+            if (on) GroupAddAfterReply.resume(this)
+            refreshInviteWarn()
+        }
+        InfoMode.mark(checkSw, "check_invite_after_reply")
+        card.addView(checkSw)
+        card.addView(UiKit.label(this,
+            "After a reply is actually sent to a 1-to-1 customer (auto-reply or SINNO reply), SINNO looks under Groups in common for the default group. If they have already joined, they are marked and nothing more is sent. If not, the choice below is used, once per customer, and waits during delays, sleep and quiet hours.",
+            0.85f, false, UiKit.MUTED))
+        card.addView(UiKit.sectionHeading(this, GroupInvitePolicy.MODE_LABEL))
+        val modeDd = UiKit.dropdown(this, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { id ->
+            prefs.setInviteIfNotJoined(id)
+            refreshInviteWarn()
+        }
+        InfoMode.mark(modeDd, "invite_if_not_joined")
+        card.addView(modeDd)
+        card.addView(warnBox)
+        refreshInviteWarn = refreshInviteWarn@ {
+            warnBox.removeAllViews()
+            val need = GroupInvitePolicy.needsInviteLink(prefs.checkInviteAfterReply, prefs.inviteIfNotJoined)
+            val empty = link.text.toString().trim().isBlank() && prefs.groupInviteLink.isBlank()
+            if (!need || !empty) return@refreshInviteWarn
+            warnBox.addView(UiKit.label(this, "Add the group invite link — required to send an invite when the customer is not in the group.",
+                0.9f, true, UiKit.RED))
+            val warnLink = UiKit.input(this, "Paste the group invite link", link.text.toString())
+            warnBox.addView(warnLink)
+            warnBox.addView(UiKit.button(this, "Save invite link", primary = true) {
+                val v = warnLink.text.toString().trim().ifBlank { link.text.toString().trim() }
+                if (v.isBlank()) {
+                    android.widget.Toast.makeText(this, "Paste the invite link, then tap Save invite link.", android.widget.Toast.LENGTH_LONG).show()
+                    return@button
+                }
+                link.setText(v)
+                prefs.groupInviteLink = v
+                android.widget.Toast.makeText(this, "Invite link saved", android.widget.Toast.LENGTH_SHORT).show()
+                refreshInviteWarn()
+            })
+        }
+        refreshInviteWarn()
         card.addView(UiKit.label(this,
             "Opens each person's chat and contact info; if a SINNOVATE group is already under Groups in common they are marked Joined, otherwise Add to groups is used with the default group below, falling back to the invite link if adding is blocked.",
             0.85f, false, UiKit.MUTED))
@@ -1151,7 +1197,6 @@ class SettingsActivity : Activity() {
         InfoMode.mark(whichDd, "group_default_dropdown")
         card.addView(whichDd)
         card.addView(name)
-        val link = UiKit.input(this, "Group invite link", prefs.groupInviteLink)
         val tpl = UiKit.input(this, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
         val dmin = UiKit.input(this, "Delay min (s)", prefs.groupDelayMin.toString(), number = true)
         val dmax = UiKit.input(this, "Delay max (s)", prefs.groupDelayMax.toString(), number = true)
@@ -1168,8 +1213,18 @@ class SettingsActivity : Activity() {
         delays.addView(dmax, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(delays)
         card.addView(UiKit.sectionHeading(this, "Adding and invites"))
-        card.addView(UiKit.switch(this, "Check only, don't add", prefs.groupCheckOnly) { on -> prefs.groupCheckOnly = on })
-        card.addView(UiKit.switch(this, "Send invite link if adding fails", prefs.groupInviteOnFail) { on -> prefs.groupInviteOnFail = on })
+        card.addView(UiKit.switch(this, "Check only, don't add", prefs.groupCheckOnly) { on ->
+            prefs.groupCheckOnly = on
+            prefs.syncCheckInviteFromLegacy()
+            UiKit.setDropdown(modeDd, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined)
+            refreshInviteWarn()
+        })
+        card.addView(UiKit.switch(this, "Send invite link if adding fails", prefs.groupInviteOnFail) { on ->
+            prefs.groupInviteOnFail = on
+            prefs.syncCheckInviteFromLegacy()
+            UiKit.setDropdown(modeDd, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined)
+            refreshInviteWarn()
+        })
         card.addView(track.button {
             val group = when (chosen) {
                 "g2" -> GroupFlow.GROUP_2
@@ -1185,6 +1240,7 @@ class SettingsActivity : Activity() {
             prefs.groupInviteTemplate = tpl.text.toString()
             prefs.groupDelayMin = num(dmin, 8)
             prefs.groupDelayMax = num(dmax, 12)
+            refreshInviteWarn()
             true
         })
         c.addView(card)
@@ -1217,13 +1273,12 @@ class SettingsActivity : Activity() {
             "Uses the svt.ac.tz website text, the course timetable and your extra notes.", "knowledge")
         jobRow(card, "Hand over to the Officer", null,
             "The AI adds a hidden tag when it cannot answer, so the chat appears in the Officer list.", "lists")
-        jobRow(card, "Add new contacts to group after auto-reply",
-            prefs.addToGroupAfterAutoReply,
-            "After an auto-reply, add the sender to " + prefs.groupCheckName +
-                " if they are in neither SINNOVATE group.", "send")
-        jobRow(card, "Group check after a reply",
-            prefs.postReplyGroupCheck != "off",
-            "Mode: " + prefs.postReplyGroupCheck + ". Checks whether the customer joined your WhatsApp group.", "group")
+        jobRow(card, GroupInvitePolicy.SWITCH_LABEL,
+            prefs.checkInviteAfterReply,
+            if (prefs.checkInviteAfterReply)
+                GroupInvitePolicy.modeLabel(prefs.inviteIfNotJoined) + " · default group: " + prefs.groupCheckName
+            else "Off. Open Group check to turn it on and choose how to invite if they have not joined.",
+            "group")
         jobRow(card, "How the AI should reply (role and instructions)", null,
             "Your instruction text: tone, language rules and what to say. In AI setup.",
             if (include("ai")) "ai" else "persona")

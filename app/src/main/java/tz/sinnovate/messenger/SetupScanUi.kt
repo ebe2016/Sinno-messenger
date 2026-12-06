@@ -199,6 +199,7 @@ object SetupScanUi {
             SetupScan.Kind.ACCESSIBILITY -> start(act, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             SetupScan.Kind.SIGN_IN -> try { SignUpActivity.open(act) } catch (_: Exception) { openAppInfo(act) }
             SetupScan.Kind.ADD_AI_KEY -> try { SettingsActivity.open(act, "ai") } catch (_: Exception) { openAppInfo(act) }
+            SetupScan.Kind.ADD_INVITE_LINK -> try { SettingsActivity.open(act, "group") } catch (_: Exception) { openAppInfo(act) }
             SetupScan.Kind.ALLOW_NOTIFICATIONS -> try { NotifyPrompt.allow(act) } catch (_: Exception) { openAppInfo(act) }
         }
     }

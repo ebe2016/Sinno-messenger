@@ -1332,6 +1332,8 @@ class FloatingBubble(
         addPostCheckViews(head)
         b.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
+        b.addView(checkInviteQuickCard(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, 0, 0, dp(10)) })
 
         if (prefs.quickAction("reply")) {
             val chatOpen = open != null
@@ -1524,6 +1526,37 @@ class FloatingBubble(
         return wrap
     }
 
+    private fun checkInviteQuickCard(): LinearLayout {
+        val card = card()
+        val sw = UiKit.switch(ctx, GroupInvitePolicy.SWITCH_LABEL, prefs.checkInviteAfterReply) { on ->
+            prefs.setCheckInviteAfterReply(on)
+            if (on) GroupAddAfterReply.resume(ctx)
+            renderBody()
+        }
+        InfoMode.mark(sw, "check_invite_after_reply")
+        card.addView(sw)
+        if (prefs.checkInviteAfterReply) {
+            card.addView(text(GroupInvitePolicy.MODE_LABEL, size() - 2f, MUTED, false)
+                .apply { setPadding(0, dp(6), 0, 0) })
+            val dd = UiKit.dropdown(ctx, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { id ->
+                prefs.setInviteIfNotJoined(id)
+                renderBody()
+            }
+            InfoMode.mark(dd, "invite_if_not_joined")
+            card.addView(dd)
+            if (GroupInvitePolicy.needsInviteLink(true, prefs.inviteIfNotJoined) &&
+                prefs.groupInviteLink.isBlank()
+            ) {
+                card.addView(text("Add the group invite link — required to send an invite.",
+                    size() - 2f, RED, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+                val add = pill("Add invite link", true) { openGear("group") }
+                InfoMode.mark(add, "invite_link_warning")
+                card.addView(add)
+            }
+        }
+        return card
+    }
+
     private fun addPostCheckViews(head: LinearLayout) {
         val phase = postCheckPhase ?: return
         val pad = { v: android.widget.TextView -> v.apply { setPadding(0, dp(6), 0, 0) } }
@@ -1539,6 +1572,10 @@ class FloatingBubble(
             "checking" -> head.addView(pad(text(postCheckNote ?: "Checking WhatsApp group…", size() - 1f, INK, true)))
             "joined" -> {
                 val note = postCheckNote ?: "Already in a SINNOVATE group"
+                head.addView(pad(text("✓  $note", size() - 1f, GREEN, true)))
+            }
+            "invited" -> {
+                val note = postCheckNote ?: "Invite already sent"
                 head.addView(pad(text("✓  $note", size() - 1f, GREEN, true)))
             }
             "not_found" -> {
@@ -1583,6 +1620,35 @@ class FloatingBubble(
     private fun onReplyActuallySent(name: String, pkg: String, text: String) {
         clearPostCheckWatch()
         rememberPostCheckChat(name, pkg, text)
+        // A040: the one after-each-reply switch queues the check/invite (delays, sleep, quiet hours)
+        if (prefs.checkInviteAfterReply) {
+            when (val skip = skipPostReplyReason(name, pkg)) {
+                "joined" -> {
+                    val g = store.joinedGroupName(postCheckNumber, name, prefs.groupCheckName)
+                        ?: prefs.groupCheckName
+                    postCheckPhase = "joined"
+                    postCheckNote = "Already in $g"
+                }
+                "group", "info" -> {
+                    postCheckPhase = null
+                    postCheckNote = null
+                }
+                else -> {
+                    if (store.isInvited(prefs.groupCheckName, postCheckNumber, name)) {
+                        postCheckPhase = "invited"
+                        postCheckNote = "Invite already sent"
+                        return
+                    }
+                    val key = store.keyForName(name, pkg)
+                    GroupAddAfterReply.enqueue(
+                        ctx, prefs, store, key, name, postCheckNumber, pkg, isGroup = false
+                    )
+                    postCheckPhase = "checking"
+                    postCheckNote = "Will check ${prefs.groupCheckName} and invite if not joined…"
+                }
+            }
+            return
+        }
         val mode = prefs.postReplyGroupCheck
         if (mode == "off") return
         when (val skip = skipPostReplyReason(name, pkg)) {
@@ -1615,7 +1681,7 @@ class FloatingBubble(
     private fun beginWatchManualSend(name: String, pkg: String, text: String, key: String) {
         clearPostCheckWatch()
         rememberPostCheckChat(name, pkg, text)
-        if (prefs.postReplyGroupCheck == "off") return
+        if (!prefs.checkInviteAfterReply && prefs.postReplyGroupCheck == "off") return
         postCheckPhase = "waiting_send"
         postCheckNote = "Waiting for you to tap Send…"
         val started = System.currentTimeMillis()

@@ -1,3 +1,15 @@
+A040 – One switch to check SINNOVATE INSTITUTE GROUP 2 after each reply, and invite if the customer has not joined.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+The pieces for this used to be spread across Settings: "Add new contacts to group after auto-reply", "After replying: check WhatsApp group", and the Group check card (default group, invite link, "Check only, don't add", "Send invite link if adding fails"). There is now one clear switch at the top of ⚙ → Group check, and the same switch as a row on Quick actions (and in the AI jobs list): "Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined". Under it, a dropdown "If the customer is not in the group" offers "Send the invite link (don't add)" (the default for a new choice), "Try to add, then send link if it fails", or "Only mark Not joined". The older controls stay in step with this switch, so nothing double-invites.
+
+When the switch is on, after a reply is actually sent to a 1-to-1 customer (auto-reply or a SINNO reply), SINNO looks under Groups in common for the default group (GROUP 2 unless you change it). If they have already joined, they are marked and nothing more is sent. If not, SINNO follows the dropdown: it can send the invite message with the link in that same chat, try WhatsApp's Add to groups and then send the link if adding is blocked, or only mark Not joined. Each customer is invited at most once. The work waits for the group delay and is deferred during sleep and quiet hours. If the invite link is empty while the switch needs it, a warning row with a field and a Save button appears, and Check setup lists "Group invite link" as recommended, with a button that opens Group check.
+
+If you already had "Add new contacts to group after auto-reply" on (it was on by default), this switch is on after the update and set to "Try to add, then send link if it fails", so existing behaviour is kept. Change the dropdown to "Send the invite link (don't add)" if you only want the link, not an add. Choices use dropdowns, not radio buttons.
+
+tools/test_group_invite_after.py covers the switch-to-prefs mapping, migration, invite-on-check-only, INVITED as a finished result, the setup-scan recommended row, and the dropdown labels. A029–A039 behaviour is otherwise unchanged. Package id and signing key are unchanged, so this installs over A039. The release file is SINNOGRAM_A040.apk (exactly one APK).
+
 A039 – "SINNO, reply to this chat", "Reply now" and "Send course link" stay fully visible and tappable, even when no WhatsApp chat is open.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

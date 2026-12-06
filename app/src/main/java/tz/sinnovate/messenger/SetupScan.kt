@@ -31,7 +31,7 @@ object SetupScan {
     // What a button does (SetupScanUi.perform)
     enum class Kind {
         NOTIF_ACCESS, RESTRICTED_SETTINGS, WATCH_BUSINESS_ON, AUTO_REPLY_ON, BATTERY_OPT, APP_INFO,
-        OVERLAY, ACCESSIBILITY, SIGN_IN, ADD_AI_KEY, ALLOW_NOTIFICATIONS
+        OVERLAY, ACCESSIBILITY, SIGN_IN, ADD_AI_KEY, ALLOW_NOTIFICATIONS, ADD_INVITE_LINK
     }
 
     data class Action(val label: String, val kind: Kind)
@@ -193,6 +193,16 @@ object SetupScan {
         out.add(Check("account", "SINNOGRAM account (optional)", signed, false,
             "Sign in to keep your account linked. SINNOGRAM works without it.",
             if (signed) emptyList() else listOf(Action("Sign in / Sign up", Kind.SIGN_IN))))
+
+        // 11. A040: invite link is Recommended when the after-each-reply switch is on
+        val inviteOn = prefs.checkInviteAfterReply
+        val inviteMode = prefs.inviteIfNotJoined
+        if (GroupInvitePolicy.needsInviteLink(inviteOn, inviteMode)) {
+            val hasLink = prefs.groupInviteLink.trim().isNotEmpty()
+            out.add(Check("invite_link", "Group invite link (recommended)", hasLink, false,
+                "The switch to check SINNOVATE INSTITUTE GROUP 2 after each reply is on, but no invite link is saved, so SINNO cannot send an invite when the customer has not joined.",
+                if (hasLink) emptyList() else listOf(Action("Add invite link", Kind.ADD_INVITE_LINK))))
+        }
 
         return out
     }
