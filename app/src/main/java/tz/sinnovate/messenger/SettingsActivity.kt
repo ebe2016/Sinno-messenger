@@ -256,8 +256,14 @@ class SettingsActivity : Activity() {
             searchQuery = q
             filterSettings(q, empty)
         } else null
+        // A034: View (List / Cards / Steps), Sort and "Show only unattended" sit under the search box
+        val viewsUi = SettingsViews(this, prefs, { t -> extraKeywords(t) }) { savedScroll = 0; build() }
+        views = viewsUi
+        val top = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        searchBar?.let { top.addView(it) }
+        top.addView(viewsUi.bar())
         val c = UiKit.screen(this, TabSettings.title(filterArg), onGear = null, onBack = { finish() },
-            extraTop = searchBar, showGear = false)
+            extraTop = top, showGear = false)
 
         UpdateProgress.justUpdatedMessage(this)?.let {
             c.addView(UiKit.label(this, "✓  $it", 1f, true, UiKit.GREEN))
@@ -403,19 +409,10 @@ class SettingsActivity : Activity() {
             "When this is on, Clear and the swipe delete icon ask for a second tap. When it is off, one tap removes the row.",
             0.85f, false, UiKit.MUTED))
         lists.addView(UiKit.sectionHeading(this, "Keep answered chats"))
-        var keepH = prefs.keepAnsweredHours
-        val keep24 = UiKit.button(this, "24 hours" + if (keepH == 24) "  ●" else "", primary = keepH == 24) {}
-        val keepUntil = UiKit.button(this, "Until cleared" + if (keepH == 0) "  ●" else "", primary = keepH == 0) {}
-        fun refreshKeep() {
-            keep24.text = "24 hours" + if (keepH == 24) "  ●" else ""
-            keepUntil.text = "Until cleared" + if (keepH == 0) "  ●" else ""
-        }
-        keep24.setOnClickListener { keepH = 24; prefs.keepAnsweredHours = 24; refreshKeep() }
-        keepUntil.setOnClickListener { keepH = 0; prefs.keepAnsweredHours = 0; refreshKeep() }
-        InfoMode.mark(keep24, "keep_answered")
-        InfoMode.mark(keepUntil, "keep_answered")
-        lists.addView(keep24)
-        lists.addView(keepUntil)
+        val keepDd = UiKit.dropdown(this, listOf("24" to "24 hours", "0" to "Until cleared"),
+            if (prefs.keepAnsweredHours == 0) "0" else "24") { id -> prefs.keepAnsweredHours = id.toInt() }
+        InfoMode.mark(keepDd, "keep_answered")
+        lists.addView(keepDd)
         lists.addView(UiKit.label(this,
             "A green ✓ chat stays on the Waiting list until you clear it, or for 24 hours if you chose that. A new message from the customer turns it red and moves it to the top. The Waiting count only includes unanswered (red) chats.",
             0.85f, false, UiKit.MUTED))
@@ -526,19 +523,10 @@ class SettingsActivity : Activity() {
         fl.addView(bubbleOn)
         fl.addView(UiKit.sectionHeading(this, "Where the icon shows"))
         fl.addView(UiKit.label(this, "Floating icon: Show on all apps / WhatsApp only", 0.85f, false, UiKit.MUTED))
-        val modeAll = UiKit.button(this, "Show on all apps" + if (prefs.bubbleMode != "whatsapp") "  ●" else "",
-            primary = prefs.bubbleMode != "whatsapp") {}
-        val modeWa = UiKit.button(this, "WhatsApp only" + if (prefs.bubbleMode == "whatsapp") "  ●" else "",
-            primary = prefs.bubbleMode == "whatsapp") {}
-        var chosenMode = prefs.bubbleMode
-        fun refreshModes() {
-            modeAll.text = "Show on all apps" + if (chosenMode != "whatsapp") "  ●" else ""
-            modeWa.text = "WhatsApp only" + if (chosenMode == "whatsapp") "  ●" else ""
-        }
-        modeAll.setOnClickListener { chosenMode = "all"; prefs.bubbleMode = "all"; refreshModes() }
-        modeWa.setOnClickListener { chosenMode = "whatsapp"; prefs.bubbleMode = "whatsapp"; refreshModes() }
-        fl.addView(modeAll)
-        fl.addView(modeWa)
+        val bubbleDd = UiKit.dropdown(this, listOf("all" to "Show on all apps", "whatsapp" to "WhatsApp only"),
+            if (prefs.bubbleMode == "whatsapp") "whatsapp" else "all") { id -> prefs.bubbleMode = id }
+        InfoMode.mark(bubbleDd, "floating")
+        fl.addView(bubbleDd)
         fl.addView(UiKit.label(this,
             "On all apps the icon stays on the home screen and over other apps. WhatsApp only hides it when you leave WhatsApp.",
             0.85f, false, UiKit.MUTED))
@@ -626,19 +614,16 @@ class SettingsActivity : Activity() {
             .watch("dmin", readMin).watch("dmax", readMax)
             .watch("pause", pause).watch("hour", perHour).watch("hist", history)
             .track("pchat", pauseChat.toString())
-        listOf(pausePicks.take(3), pausePicks.drop(3)).forEach { line ->
-            val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
-            line.forEach { (v, label) ->
-                r.addView(UiKit.button(this, label, primary = pauseChat == v) {
-                    pauseChat = v
-                    pauseLab.text = PauseLen.label(v)
-                    timingSave.set("pchat", v.toString())
-                }, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(UiKit.dp(this@SettingsActivity, 2), 0, UiKit.dp(this@SettingsActivity, 2), 0)
-                })
-            }
-            timing.addView(r)
+        val pauseOpts = pausePicks.map { it.first.toString() to it.second }.toMutableList()
+        if (pauseOpts.none { it.first == pauseChat.toString() }) pauseOpts.add(pauseChat.toString() to PauseLen.label(pauseChat))
+        val pauseDd = UiKit.dropdown(this, pauseOpts, pauseChat.toString()) { id ->
+            val v = id.toIntOrNull() ?: return@dropdown
+            pauseChat = v
+            pauseLab.text = PauseLen.label(v)
+            timingSave.set("pchat", v.toString())
         }
+        InfoMode.mark(pauseDd, "pause_ai_length")
+        timing.addView(pauseDd)
         timing.addView(timingSave.button {
             prefs.setReplyDelay(num(readMin, 10), num(readMax, 60))
             prefs.pauseMinutes = num(pause, 60)
@@ -823,7 +808,8 @@ class SettingsActivity : Activity() {
         }
 
 
-        if (searchQuery.isNotBlank()) filterSettings(searchQuery, empty)
+        viewsUi.attach(c, empty)
+        viewsUi.update(searchQuery)
         if (savedScroll > 0) {
             val y = savedScroll
             val sv = findViewById<android.view.View>(android.R.id.content)
@@ -832,7 +818,14 @@ class SettingsActivity : Activity() {
         }
     }
 
+    // A034: SettingsViews decides what shows (search + view + sort + only unattended)
+    private var views: SettingsViews? = null
+
+    // UiKit.scrollToSection asks first, so a section hidden by Cards / Steps comes to the front
+    fun revealSection(tag: String) { views?.reveal(tag) }
+
     private fun filterSettings(q: String, empty: android.widget.TextView) {
+        views?.let { it.update(q); return }
         val content = empty.parent as? android.widget.LinearLayout ?: return
         var any = false
         for (i in 0 until content.childCount) {
@@ -874,8 +867,6 @@ class SettingsActivity : Activity() {
         else -> ""
     }
 
-    private fun choice(label: String, selected: Boolean, onClick: () -> Unit): android.widget.Button =
-        UiKit.button(this, (if (selected) "●  " else "○  ") + label, primary = selected, onClick = onClick)
 
     private fun addAutoReplyStatusCard(c: android.widget.LinearLayout) {
         val card = UiKit.card(this, "Auto-reply status", "⏺")
@@ -1011,27 +1002,23 @@ class SettingsActivity : Activity() {
         val track = SectionSave(this)
         var mode = draftPanelMode ?: prefs.panelMode
         track.track("mode", prefs.panelMode)
-        val modeHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         data class Mode(val id: String, val label: String, val hint: String)
         val modes = listOf(
             Mode("float", "Floating card", "A movable window you can drag and resize."),
             Mode("half", "Half screen", "Pinned to the bottom of the screen; drag the header to change the height."),
             Mode("full", "Full screen", "Fills the display over the app underneath.")
         )
-        fun paintModes() {
-            modeHost.removeAllViews()
-            modes.forEach { m ->
-                modeHost.addView(choice(m.label + " — " + m.hint, mode == m.id) {
-                    mode = m.id
-                    draftPanelMode = mode
-                    track.set("mode", mode)
-                    paintModes()
-                })
-            }
+        val modeHint = UiKit.label(this, modes.firstOrNull { it.id == mode }?.hint ?: "", 0.85f, false, UiKit.MUTED)
+        val modeDd = UiKit.dropdown(this, modes.map { it.id to it.label }, mode) { id ->
+            mode = id
+            draftPanelMode = mode
+            track.set("mode", mode)
+            modeHint.text = modes.firstOrNull { it.id == id }?.hint ?: ""
         }
-        paintModes()
+        InfoMode.mark(modeDd, "window_layout")
         track.set("mode", mode)
-        card.addView(modeHost)
+        card.addView(modeDd)
+        card.addView(modeHint)
         card.addView(track.button {
             prefs.panelMode = mode
             draftPanelMode = null
@@ -1067,25 +1054,19 @@ class SettingsActivity : Activity() {
             "After an auto-reply is actually sent to a 1-to-1 chat, SINNO checks whether that number is in either SINNOVATE WhatsApp group and adds them to the default group only if they are in neither. Group chats are skipped. Numbers already added or already members are not checked again. A failed check is tried again after a few hours, and is deferred during sleep or quiet hours.",
             0.85f, false, UiKit.MUTED))
         card.addView(UiKit.sectionHeading(this, "Default group to add to"))
-        val groupHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        fun paintDefaultGroup() {
-            groupHost.removeAllViews()
+        // A034: dropdown instead of big radio buttons, so a stray tap cannot change the group
+        run {
             val cur = prefs.groupCheckName
-            listOf(GroupFlow.GROUP_2 to (GroupFlow.GROUP_2 + "  (default)"), GroupFlow.GROUP_1 to GroupFlow.GROUP_1).forEach { (id, label) ->
-                val on = GroupFlow.norm(cur) == GroupFlow.norm(id)
-                groupHost.addView(choice(label, on) {
-                    prefs.groupCheckName = id
-                    paintDefaultGroup()
-                })
+            val opts = mutableListOf(GroupFlow.GROUP_2 to (GroupFlow.GROUP_2 + "  (default)"), GroupFlow.GROUP_1 to GroupFlow.GROUP_1)
+            val sel = opts.firstOrNull { GroupFlow.norm(it.first) == GroupFlow.norm(cur) }?.first
+                ?: cur.also { opts.add(cur to "Custom: $cur") }
+            val dd = UiKit.dropdown(this, opts, sel) { id ->
+                prefs.groupCheckName = id
+                Toast.makeText(this, "Default group: $id", Toast.LENGTH_SHORT).show()
             }
-            val isPreset = GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_2) ||
-                GroupFlow.norm(cur) == GroupFlow.norm(GroupFlow.GROUP_1)
-            if (!isPreset) {
-                groupHost.addView(UiKit.label(this, "Current custom name: $cur", 0.85f, false, UiKit.INK))
-            }
+            InfoMode.mark(dd, "default_group_dropdown")
+            card.addView(dd)
         }
-        paintDefaultGroup()
-        card.addView(groupHost)
         card.addView(UiKit.sectionHeading(this, "Send mode"))
         card.addView(UiKit.label(this,
             "Send mode is used when you tap SINNO, reply to this chat.",
@@ -1095,37 +1076,44 @@ class SettingsActivity : Activity() {
         var post = prefs.postReplyGroupCheck
         track.track("send", sendAuto.toString())
         track.track("post", post)
-        val sendHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        val postHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        fun paintSend() {
-            sendHost.removeAllViews()
-            listOf(false to ("Manual" to "SINNO drafts the reply; you review it and tap Send yourself."),
-                true to ("Automatic" to "SINNO sends the reply to the customer directly, with no extra tap.")
-            ).forEach { (auto, labels) ->
-                sendHost.addView(choice(labels.first + " — " + labels.second, sendAuto == auto) {
-                    sendAuto = auto; track.set("send", auto.toString()); paintSend()
-                })
+        // A034: dropdowns instead of radio buttons. Picking Automatic asks first; Save still applies it.
+        val sendOpts = listOf("false" to "Manual — SINNO drafts, you tap Send",
+            "true" to "Automatic — SINNO sends directly")
+        val sendHint = UiKit.label(this, "", 0.85f, false, UiKit.MUTED)
+        fun paintSendHint() {
+            sendHint.text = if (sendAuto) "SINNO sends the reply to the customer directly, with no extra tap."
+                else "SINNO drafts the reply; you review it and tap Send yourself."
+        }
+        lateinit var sendDd: android.widget.Spinner
+        sendDd = UiKit.dropdown(this, sendOpts, sendAuto.toString()) { id ->
+            if (id == "true") {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Switch Send mode to Automatic?")
+                    .setMessage("SINNO will send replies to customers directly, with no extra tap from you. Tap Save below to apply.")
+                    .setPositiveButton("Use Automatic") { _, _ ->
+                        sendAuto = true; track.set("send", "true"); paintSendHint()
+                    }
+                    .setNegativeButton("Keep Manual") { _, _ -> UiKit.setDropdown(sendDd, sendOpts, sendAuto.toString()) }
+                    .setOnCancelListener { UiKit.setDropdown(sendDd, sendOpts, sendAuto.toString()) }
+                    .show()
+            } else {
+                sendAuto = false; track.set("send", "false"); paintSendHint()
             }
         }
-        fun paintPost() {
-            postHost.removeAllViews()
-            listOf(
-                "off" to ("Off" to "Do not check after a reply."),
-                "manual" to ("Manual" to "After the reply is sent, a Check group button appears; tap it to check."),
-                "auto" to ("Automatic" to "After the reply is sent, SINNO checks by itself.")
-            ).forEach { (id, labels) ->
-                postHost.addView(choice(labels.first + " — " + labels.second, post == id) {
-                    post = id; track.set("post", id); paintPost()
-                })
-            }
-        }
-        paintSend(); paintPost()
-        card.addView(sendHost)
+        InfoMode.mark(sendDd, "send_mode_dropdown")
+        paintSendHint()
+        val postOpts = listOf("off" to "Off — do not check after a reply",
+            "manual" to "Manual — a Check group button appears",
+            "auto" to "Automatic — SINNO checks by itself")
+        val postDd = UiKit.dropdown(this, postOpts, post) { id -> post = id; track.set("post", id) }
+        InfoMode.mark(postDd, "post_check_dropdown")
+        card.addView(sendDd)
+        card.addView(sendHint)
         card.addView(UiKit.sectionHeading(this, "After replying: check WhatsApp group"))
         card.addView(UiKit.label(this,
             "Used after a reply is actually sent, to see whether this person is already in a SINNOVATE WhatsApp group. SINNO never adds them unless you tap Add.",
             0.85f, false, UiKit.MUTED))
-        card.addView(postHost)
+        card.addView(postDd)
         card.addView(track.button {
             prefs.autoSendScreen = sendAuto
             prefs.postReplyGroupCheck = post
@@ -1154,20 +1142,14 @@ class SettingsActivity : Activity() {
         val name = UiKit.input(this, "Custom group name (exact, as shown in WhatsApp)", if (!isG1 && !isG2) cur else "")
         name.isEnabled = chosen == "custom"
         track.track("which", chosen).watch("name", name)
-        val whichHost = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        fun paintWhich() {
-            whichHost.removeAllViews()
-            listOf("g2" to GroupFlow.GROUP_2 + "  (default)", "g1" to GroupFlow.GROUP_1, "custom" to "Custom name").forEach { (id, label) ->
-                whichHost.addView(choice(label, chosen == id) {
-                    chosen = id
-                    name.isEnabled = id == "custom"
-                    track.set("which", id)
-                    paintWhich()
-                })
-            }
+        val whichDd = UiKit.dropdown(this,
+            listOf("g2" to GroupFlow.GROUP_2 + "  (default)", "g1" to GroupFlow.GROUP_1, "custom" to "Custom name"), chosen) { id ->
+            chosen = id
+            name.isEnabled = id == "custom"
+            track.set("which", id)
         }
-        paintWhich()
-        card.addView(whichHost)
+        InfoMode.mark(whichDd, "group_default_dropdown")
+        card.addView(whichDd)
         card.addView(name)
         val link = UiKit.input(this, "Group invite link", prefs.groupInviteLink)
         val tpl = UiKit.input(this, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
@@ -1278,6 +1260,17 @@ class SettingsActivity : Activity() {
             prefs.provider = AiClient.PROVIDERS[provider.selectedItemPosition]
             true
         })
+        // A034: test path for the 🔔 bell
+        ai.addView(UiKit.sectionHeading(this, "Test the 🔔 AI alert"))
+        ai.addView(UiKit.label(this,
+            "Adds a fake \"API key rejected\" problem for the main AI so you can see the bell appear. Open the bell and tap Dismiss to remove it.",
+            0.85f, false, UiKit.MUTED))
+        val sim = UiKit.button(this, "Simulate rejected key", primary = false) {
+            AiAlerts.simulate(this)
+            Toast.makeText(this, "Test alert added – look at the 🔔 in the title bar", Toast.LENGTH_LONG).show()
+        }
+        InfoMode.mark(sim, "ai_bell_simulate")
+        ai.addView(sim)
         c.addView(ai)
         for (p in AiClient.PROVIDERS) addProviderCard(c, p)
     }

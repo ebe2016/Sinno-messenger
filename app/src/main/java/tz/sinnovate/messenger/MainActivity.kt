@@ -73,7 +73,8 @@ class MainActivity : Activity() {
         HomeLaunch.clearNotification(this)
         if (home == null) attachHome() else home?.refreshEmbedded()
         WaListenerService.instance?.ensureBubble()
-        firstRunCards()
+        // A034: the 🔔 list asked for from the floating panel opens first; the setup reminder waits
+        if (!AiAlertsUi.handleIntent(this)) firstRunCards()
     }
 
     // ---- A031: first launch after install ----

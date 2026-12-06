@@ -68,7 +68,7 @@ ok("SetupScanUi.runManual(act)" in AI and '"Check setup"' in AI, "Settings has a
 ok("drawer_check_setup" in FB and "SetupScanUi.openManual(host)" in FB, "floating drawer has Check setup")
 ok("SetupScanUi.nudge(host)" in FB, "floating panel nudge")
 ok('"check_setup" to' in HT and '"drawer_check_setup" to' in HT, "help texts")
-ok("versionCode = 33" in (ROOT / "app/build.gradle.kts").read_text() and 'versionName = "A033"' in (ROOT / "app/build.gradle.kts").read_text(), "A033 version")
+ok(int(re.search(r"versionCode = (\d+)", (ROOT / "app/build.gradle.kts").read_text()).group(1)) >= 33, "version at least A033")
 
 # ---- A033 settings headings ----
 ok("fun sectionHeading(ctx: Context, text: String, first: Boolean = false)" in UK and "space(ctx" in UK, "UiKit.sectionHeading uses TextScale spacing")

@@ -915,6 +915,10 @@ class FloatingBubble(
         statusChip = status
         head.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { rightMargin = dp(4); leftMargin = dp(2) })
+        // A034: 🔔 AI problems bell next to the status (hidden when there are none)
+        head.addView(AiAlertsUi.bell(ctx, compact = true) { closeSheet(); openApp { AiAlertsUi.open(host) } },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { rightMargin = dp(4) })
         val iBtn = InfoMode.infoButton(ctx, true, onDark = true, refresh = { applyInfoChrome() },
             onEnter = { InfoMode.enter(body, TabSettings.introKey(prefs.panelTab)) })
         (iBtn.layoutParams as? ViewGroup.MarginLayoutParams)?.rightMargin = dp(2)

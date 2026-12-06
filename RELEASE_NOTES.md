@@ -1,3 +1,20 @@
+A034 – Settings: dropdowns instead of big option buttons, three views (List, Cards, Steps), sort by unattended, ✔ Done / ✖ Not now on every section, and a 🔔 bell for AI problems.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Dropdowns. "Default group to add to", "Send mode", "After replying: check WhatsApp group", Group check's "Default group", "Window size", "Where the floating icon shows", "Keep answered chats" and "Pause AI length" are now dropdown boxes instead of large full-width option buttons, so a stray tap can no longer change them. A value only changes when you open the box and pick a different item. Picking Automatic for Send mode asks "Switch Send mode to Automatic?" first (Keep Manual puts it back); Save still applies Send mode, After replying, Group check, Window size and Pause AI length exactly as before.
+
+Settings views. Under the search box there is now a View box and a Sort box (both remembered):
+- List (all settings): the long page as before.
+- Cards (one at a time): one section per card, like a deck. Drag the ⠿ bar at the top of the card downwards: the card slides down and fades away, and the next card comes in from behind, a little smaller and higher, and settles in front. ◀ Previous / Next ▶ and a position such as "3 / 27" are above the card.
+- Steps (open one by one): numbered sections; tap a heading to open it (only one is open at a time) and use Next ▶ to go on.
+- Sort: Default order, or Unattended first (sections you have not marked Done come first, done ones last). "Show only unattended" hides the sections you marked Done. A counter shows "12 of 27 done".
+Every section now ends with ✔ Done (saves that section if it has unsaved changes, then marks it attended) and ✖ Not now (marks it not attended); the section title shows ✔ Done, ✖ Not now or • To do. Search works in every view: while you search, every matching section is shown and opened, and "Open" buttons bring a hidden section to the front.
+
+🔔 AI problems bell. A small red 🔔 with a number appears in the main screen's title bar (and the floating panel's) and on every Settings screen when an AI is failing: an API key rejected or missing (HTTP 401 / 403, or 400 "API key not valid") for the main AI or a fallback AI that has a key, a saved key that looks wrong, quota used up or rate limited (429), the AI service erroring (5xx), or not reachable (timeout / no internet). A later successful reply from that AI clears it; saving a new key clears an old key problem. Tap the bell for the list: which AI, what went wrong, when (last time, first time, how many times), with Fix AI key (opens Settings → AI setup), Test again (a quick check in the background) and Dismiss. It is hidden when everything works. To see it fire, open Settings → AI setup → "Simulate rejected key"; Dismiss removes the test alert. Key values and the AI's error text are never stored or shown.
+
+tools/test_settings_views.py and tools/test_ai_alerts.py cover the dropdowns, the Automatic confirm, the three views, sort, Done / Not now, search in every view, the failure kinds, clearing on success, the bell in both title bars and the simulate path. A029–A033 behaviour is otherwise unchanged. Package id and signing key are unchanged, so this installs over A033. The release file is SINNOGRAM_A034.apk (exactly one APK).
+
 A033 – "Check setup": SINNOGRAM now checks everything it needs and reminds you every time you open it until it is all done. Also clearer Settings sections.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

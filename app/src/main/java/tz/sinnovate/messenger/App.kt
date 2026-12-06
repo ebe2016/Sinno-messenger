@@ -19,6 +19,7 @@ class App : Application() {
         super.onCreate()
         // A031: before anything writes settings: fresh install, restored by Auto Backup, or upgrade?
         FirstRun.detect(this)
+        AiAlerts.init(this)   // A034: AI failures for the 🔔 bell
         GroupGuardUpgrade.purgeIfNeeded(this)
         // A031: renew the sign-in session (refresh token) and run the automatic backup if due
         AuthStore.refreshOnLaunch(this)

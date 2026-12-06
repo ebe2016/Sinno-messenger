@@ -103,13 +103,20 @@ object AiClient {
 
     // [P003] Ask one provider with a given key and model (also used by the Test buttons)
     fun askDirect(provider: String, key: String, model: String, system: String, msgs: List<Msg>): String {
-        if (key.isBlank()) throw IOException("No API key for ${label(provider)}")
-        val raw = when (provider) {
-            "openai" -> openai(key, model, system, msgs)
-            "claude" -> claude(key, model, system, msgs)
-            else -> gemini(key, model, system, msgs)
+        // A034: every outcome feeds the 🔔 bell (AiAlerts keeps only provider, kind, HTTP code and time)
+        try {
+            if (key.isBlank()) throw IOException("No API key for ${label(provider)}")
+            val raw = when (provider) {
+                "openai" -> openai(key, model, system, msgs)
+                "claude" -> claude(key, model, system, msgs)
+                else -> gemini(key, model, system, msgs)
+            }
+            AiAlerts.ok(provider)
+            return clean(raw)
+        } catch (e: Exception) {
+            AiAlerts.failed(provider, key, e)
+            throw e
         }
-        return clean(raw)
     }
 
     // Remove markdown marks so replies look typed by a person

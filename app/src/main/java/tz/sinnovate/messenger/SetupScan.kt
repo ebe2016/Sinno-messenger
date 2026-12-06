@@ -217,7 +217,10 @@ object SetupScan {
 
     private fun fp(p: String, key: String) = p + ":" + key.trim().hashCode()
 
-    private fun keyRejected(ctx: Context, p: String, key: String): Boolean {
+    // A034: "Test again" in the 🔔 list worked: forget an old "rejected" verdict
+    fun clearRejected(ctx: Context) { sp(ctx).edit().remove("key_bad").apply() }
+
+    fun keyRejected(ctx: Context, p: String, key: String): Boolean {
         val s = sp(ctx)
         return s.getString("key_bad", "") == fp(p, key)
     }
@@ -249,6 +252,7 @@ object SetupScan {
                 changed = true
             }
             e.apply()
+            if (changed) AiAlerts.changed()   // A034: the 🔔 bell shows / drops the rejected key
             if (changed) main.post { onChanged() }
         }
     }

@@ -75,6 +75,20 @@ class Prefs(ctx: Context) {
         get() = long("notif_prompt_day", 0L)
         set(v) = put("notif_prompt_day", v)
 
+    // A034: Settings view (list | cards | steps), sort (default | unattended) and "Show only unattended"
+    var settingsView: String
+        get() = str("settings_view", "list")
+        set(v) = put("settings_view", v)
+    var settingsSort: String
+        get() = str("settings_sort", "default")
+        set(v) = put("settings_sort", v)
+    var settingsOnlyUnattended: Boolean
+        get() = bool("settings_only_unattended", false)
+        set(v) = put("settings_only_unattended", v)
+    // A034: per Settings section: "done" (✔ Done), "notnow" (✖ Not now) or "" (never marked)
+    fun sectionAttended(key: String): String = str("attended_$key", "")
+    fun setSectionAttended(key: String, v: String) = put("attended_$key", v)
+
     // Master on/off for auto-replying
     var enabled: Boolean
         get() = bool("enabled", false)

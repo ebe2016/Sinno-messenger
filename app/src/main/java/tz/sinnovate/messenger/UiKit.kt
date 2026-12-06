@@ -31,6 +31,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 
@@ -105,6 +106,10 @@ object UiKit {
         val status = ReplyStatus.badge(act, compact = false) { kind -> ReplyStatus.openSetting(act, kind) }
         bar.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { rightMargin = dp(act, 4); leftMargin = dp(act, 4) })
+        // A034: 🔔 AI problems (hidden when there are none)
+        bar.addView(AiAlertsUi.bell(act, compact = false) { AiAlertsUi.show(act) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { rightMargin = dp(act, 4) })
         val iBtn = InfoMode.infoButton(act, false, onDark = true) { applyInfoChrome(act, root) }
         InfoMode.mark(iBtn, "info")
         bar.addView(iBtn)
@@ -350,6 +355,7 @@ object UiKit {
         }
 
     fun scrollToSection(act: Activity, tag: String) {
+        (act as? SettingsActivity)?.revealSection(tag)   // A034: Cards / Steps views bring it forward first
         val scroll = act.window.decorView.findViewWithTag<ScrollView>("sinno_scroll") ?: return
         val target = act.window.decorView.findViewWithTag<View>(tag) ?: return
         scroll.post { scroll.smoothScrollTo(0, target.top) }
@@ -498,6 +504,55 @@ object UiKit {
             layoutParams = full().apply { setMargins(0, space(ctx, 6), 0, 0) }
             setOnClickListener { onClick() }
         }
+
+    // A034: a single-choice dropdown (replaces big radio-button lists, so a stray tap cannot change a
+    // setting). options = id to label. onPick runs only when the user picks a DIFFERENT value;
+    // setDropdown() changes the shown value without calling onPick (used to undo a cancelled pick).
+    // The option labels are also in contentDescription so Settings search still finds them.
+    fun dropdown(ctx: Context, options: List<Pair<String, String>>, selected: String,
+                 onPick: (String) -> Unit): Spinner {
+        val labels = options.map { it.second }
+        val sp = Spinner(ctx, Spinner.MODE_DROPDOWN)
+        val size = textSize(ctx)
+        val pad = space(ctx, 10)
+        sp.adapter = object : android.widget.ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, labels) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(INK); setPadding(pad, pad, pad, pad)
+                }
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                (super.getDropDownView(position, convertView, parent) as TextView).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(INK); setPadding(pad, pad, pad, pad)
+                }
+        }.also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        val idx = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+        sp.setSelection(idx, false)
+        sp.setTag(R.id.dropdown_value, options.getOrNull(idx)?.first ?: "")
+        sp.contentDescription = labels.joinToString(", ")
+        sp.background = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            setStroke(dp(ctx, 1), GREEN)
+            cornerRadius = dp(ctx, 10).toFloat()
+        }
+        sp.layoutParams = full().apply { setMargins(0, space(ctx, 6), 0, 0) }
+        sp.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                val picked = options.getOrNull(pos)?.first ?: return
+                if (picked == sp.getTag(R.id.dropdown_value)) return
+                sp.setTag(R.id.dropdown_value, picked)
+                onPick(picked)
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+        return sp
+    }
+
+    fun setDropdown(sp: Spinner, options: List<Pair<String, String>>, id: String) {
+        val i = options.indexOfFirst { it.first == id }
+        if (i < 0) return
+        sp.setTag(R.id.dropdown_value, id)
+        sp.setSelection(i, false)
+    }
 
     fun switch(ctx: Context, s: String, on: Boolean, onChange: (Boolean) -> Unit): Switch =
         Switch(ctx).apply {
