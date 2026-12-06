@@ -24,7 +24,7 @@ class ChatScan(
     private val ctx: Context,
     private val prefs: Prefs,
     private val store: ChatStore,
-    private val onProgress: (String) -> Unit,
+    private val onProgress: (Progress) -> Unit,
     private val onDone: (String) -> Unit
 ) {
     // One chats-list row as WhatsApp shows it. tick = the delivery tick's description (Sent /
@@ -34,6 +34,8 @@ class ChatScan(
     }
 
     enum class Verdict { UNANSWERED, ANSWERED, CHECK }
+    // A045: determinate progress (total 0 = still reading the list)
+    data class Progress(val done: Int, val total: Int, val text: String)
     data class Judge(val unanswered: Boolean, val text: String?, val greetingOnly: Boolean)
 
     companion object {
@@ -98,7 +100,8 @@ class ChatScan(
         }
 
         // messages = the visible bubbles of the open chat, oldest first (true = sent by you)
-        fun judge(msgs: List<Pair<Boolean, String>>, includeGreeting: Boolean, everAnswered: Boolean, learned: Set<String>): Judge {
+        fun judge(msgs: List<Pair<Boolean, String>>, includeGreeting: Boolean, everAnswered: Boolean, learned: Set<String>,
+                  strict: Boolean = false): Judge {
             val lastIn = msgs.indexOfLast { !it.first }
             if (lastIn < 0) return Judge(false, null, false)
             val text = msgs[lastIn].second
@@ -107,18 +110,19 @@ class ChatScan(
             if (!includeGreeting) return Judge(false, text, false)
             val hadOutBefore = msgs.take(lastIn).any { it.first }
             val greeting = trailing.all { AutoGreeting.matchesKnown(it.second, learned) } ||
-                (!everAnswered && !hadOutBefore && trailing.size <= 3)
+                (!strict && !everAnswered && !hadOutBefore && trailing.size <= 3)
             return if (greeting) Judge(true, text, true) else Judge(false, text, false)
         }
 
-        fun summary(found: Int, already: Int, scanned: Int, quiet: Boolean, stopped: String?): String {
-            val base = "Scan: $found unanswered found" + (if (found > 0) ", queued" else "")
-            val extra = mutableListOf<String>()
-            if (already > 0) extra.add("$already already in Waiting")
-            extra.add("$scanned chat(s) checked")
-            if (found > 0 && quiet) extra.add("held for quiet hours")
-            if (stopped != null) extra.add(stopped)
-            return base + " (" + extra.joinToString(", ") + ")"
+        // A045: the final state line, kept in the status until the next scan
+        fun summary(found: Int, already: Int, checked: Int, total: Int, quiet: Boolean, stopped: String?): String {
+            val held = if (found > 0 && quiet) " (held for quiet hours)" else ""
+            val queued = if (found > 0) ", queued$held" else ""
+            val also = if (already > 0) ", $already already in Waiting" else ""
+            return if (stopped == null)
+                "✔ Scan done – $checked checked, $found unanswered found$queued$also"
+            else
+                "⚠ Scan stopped – ${total - checked} of $total not checked ($stopped); $found unanswered found$queued$also"
         }
     }
 
@@ -130,24 +134,23 @@ class ChatScan(
         if (!tryBegin()) return
         stop = false
         Thread({
-            val line = try { scanAll() } catch (e: Exception) { "Scan failed: ${e.message ?: "error"}" } finally { end() }
-            main.post { prefs.lastScanLine = line; onDone(line); WaListenerService.instance?.catchUpWaiting("scan") }
+            val line = try { scanAll() } catch (e: Exception) { "⚠ Scan stopped – ${e.message ?: "error"}" } finally { end() }
+            main.post {
+                prefs.lastScanLine = line
+                store.log("-", "SCAN", line)
+                onDone(line)
+                WaListenerService.instance?.catchUpWaiting("scan")
+            }
         }, "chat-scan").start()
     }
 
     private fun a11y() = WaAccessibilityService.instance
-    private fun progress(s: String) { main.post { onProgress(s) } }
+    private fun progress(done: Int, total: Int, s: String) { main.post { onProgress(Progress(done, total, s)) } }
     private fun screenOn() = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
 
     private fun pause(ms: Long) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end && !stop) try { Thread.sleep(150) } catch (_: InterruptedException) { return }
-    }
-
-    private fun waitFor(ms: Long, pred: () -> Boolean): Boolean {
-        val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end && !stop) { if (pred()) return true; pause(200) }
-        return pred()
     }
 
     private fun packages(): List<String> {
@@ -158,34 +161,27 @@ class ChatScan(
         return out
     }
 
-    private fun toChatsList(a: WaAccessibilityService, pkg: String): Boolean {
-        val launch = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        main.post { try { ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { } }
-        if (!waitFor(6000) { a.whatsAppInFront() }) return false
-        repeat(5) {
-            if (a.readChatRows() != null) return true
-            if (a.readOpenChat() != null) a.goBack() else a.clickExactText(listOf("chats", "gumzo"))
-            pause(900)
-        }
-        return a.readChatRows() != null
-    }
+    private class Item(val row: ChatScan.Row, val pkg: String, val key: String, var verdict: Verdict,
+                       val everAnswered: Boolean, var text: String, var greetingOnly: Boolean = false)
 
+    // Phase 1 reads the whole chats list (no opening) so the total is known; phase 2 opens the
+    // unclear chats one by one with a determinate "Checking 3 of 12…" progress.
     private fun scanAll(): String {
-        val a = a11y() ?: return "Scan: turn on SINNO accessibility first"
-        if (!screenOn()) return "Scan: the screen is off – turn it on and try again"
+        val a = a11y() ?: return "⚠ Scan stopped – turn on SINNO accessibility first"
+        if (!screenOn()) return "⚠ Scan stopped – the screen is off"
         val pkgs = packages()
-        if (pkgs.isEmpty()) return "Scan: WhatsApp is not installed or not watched"
+        if (pkgs.isEmpty()) return "⚠ Scan stopped – WhatsApp is not installed or not watched"
         val quiet = SleepSchedule.inQuietHours(prefs) || SleepSchedule.skipNote(prefs) != null
         val windowH = prefs.scanHours.toDouble()
         val learned = AutoGreeting.learned(ctx)
-        var scanned = 0; var found = 0; var already = 0; var opens = 0
-        var stopped: String? = null
         val groupNames = setOf(GroupFlow.norm(GroupFlow.GROUP_1), GroupFlow.norm(GroupFlow.GROUP_2),
             GroupFlow.norm(prefs.groupCheckName))
+        val items = mutableListOf<Item>()
+        var stopped: String? = null
 
         for (pkg in pkgs) {
-            progress("Scan: opening ${if (pkg == WaListenerService.WAB) "WhatsApp Business" else "WhatsApp"}…")
-            if (!toChatsList(a, pkg)) { stopped = "couldn't reach the chats list"; continue }
+            progress(0, 0, "Reading the chats list…")
+            if (!ChatOpener.toChatsList(ctx, a, pkg) { stop }) { stopped = "couldn't reach the chats list"; continue }
             repeat(4) { a.scrollBackward(); pause(250) }
             val seen = HashSet<String>()
             var oldRun = 0; var emptyScrolls = 0; var scrolls = 0
@@ -196,15 +192,11 @@ class ChatScan(
                 if (rows == null) break
                 var fresh = 0
                 for (row in rows) {
-                    if (stop) break
-                    val id = row.name + "|" + row.date
-                    if (!seen.add(id)) continue
+                    if (!seen.add(row.name + "|" + row.date)) continue
                     fresh++
                     val age = ageHours(row.date)
                     if (age != null && age > windowH) { oldRun++; continue }
                     oldRun = 0
-                    scanned++
-                    progress("Scan: $scanned chat(s) checked, $found unanswered…")
                     val key = store.keyForName(row.name, pkg)
                     val stored = store.chat(key)
                     val knownGroup = stored?.group == true || GroupFlow.norm(row.name) in groupNames
@@ -212,31 +204,11 @@ class ChatScan(
                     val groupish = Regex("^[^:\\n]{1,40}: ").containsMatchIn(row.preview) && !row.outgoing
                     val everAnswered = stored?.answeredEver == true
                     val maybeGreeting = AutoGreeting.matchesKnown(row.preview, learned) || !everAnswered
-                    var verdict = classify(row, prefs.scanIncludeGreeting, prefs.scanConfirmOpen, maybeGreeting)
-                    if (groupish && !prefs.groups && verdict != Verdict.CHECK && prefs.scanConfirmOpen) verdict = Verdict.CHECK
-                    var text = row.preview.trim()
-                    var greetingOnly = false
-                    if (verdict == Verdict.CHECK) {
-                        if (opens >= MAX_OPENS) { stopped = "stopped opening chats after $MAX_OPENS"; verdict = Verdict.ANSWERED }
-                        else {
-                            opens++
-                            val j = confirmByOpening(a, row.name, prefs.scanIncludeGreeting, everAnswered, learned)
-                            if (j == null) verdict = Verdict.ANSWERED
-                            else if (j.second) verdict = Verdict.ANSWERED          // a group chat and groups are off
-                            else {
-                                verdict = if (j.first.unanswered) Verdict.UNANSWERED else Verdict.ANSWERED
-                                j.first.text?.let { text = it }
-                                greetingOnly = j.first.greetingOnly
-                            }
-                        }
-                    }
-                    if (verdict == Verdict.UNANSWERED) {
-                        if (store.waitingUnanswered().any { it.key == key }) { already++; continue }
-                        store.noteScanFound(key, row.name, pkg, text.ifBlank { "(message)" }, greetingOnly)
-                        store.log(row.name, "INFO", "Scan found an unanswered chat" + if (greetingOnly) " (only an auto-greeting followed)" else "")
-                        found++
-                    }
+                    var v = classify(row, prefs.scanIncludeGreeting, prefs.scanConfirmOpen, maybeGreeting)
+                    if (groupish && !prefs.groups && v != Verdict.CHECK && prefs.scanConfirmOpen) v = Verdict.CHECK
+                    items.add(Item(row, pkg, key, v, everAnswered, row.preview.trim()))
                 }
+                progress(0, 0, "Reading the chats list… ${items.size} chat(s) in the last ${prefs.scanHours} h")
                 if (stop || oldRun >= 4) break
                 scrolls++
                 if (fresh == 0) emptyScrolls++ else emptyScrolls = 0
@@ -244,23 +216,43 @@ class ChatScan(
                 pause(700)
             }
         }
-        if (stop) stopped = "stopped by you"
-        return summary(found, already, scanned, quiet, stopped)
-    }
 
-    // Open the chat, read its bubbles, go back. Pair(judge, isGroupAndSkipped); null if it could not be opened.
-    private fun confirmByOpening(
-        a: WaAccessibilityService, name: String, includeGreeting: Boolean, everAnswered: Boolean, learned: Set<String>
-    ): Pair<Judge, Boolean>? {
-        if (!a.clickChatsRow(name)) return null
-        if (!waitFor(4000) { a.isChatInFront(name) }) { if (a.readChatRows() == null) a.goBack(); return null }
-        pause(700)
-        val chat = a.readOpenChat()
-        val group = a.isLikelyGroupChat()
-        val res = if (chat == null) null else Pair(judge(chat.messages, includeGreeting, everAnswered, learned), group && !prefs.groups)
-        a.goBack()
-        waitFor(3000) { a.readChatRows() != null }
-        pause(400)
-        return res
+        val total = items.size
+        var checked = items.count { it.verdict != Verdict.CHECK }
+        var opens = 0
+        for (it in items.filter { it.verdict == Verdict.CHECK }) {
+            if (stop) break
+            if (!screenOn()) { stopped = "screen turned off"; break }
+            if (opens >= MAX_OPENS) { stopped = "opened $MAX_OPENS chats, the most per scan"; break }
+            progress(checked, total, "Checking ${checked + 1} of $total… ${it.row.name}")
+            opens++
+            val chatG = store.greetingsFor(it.key)
+            val j = if (ChatOpener.open(ctx, a, it.row.name, it.pkg) { stop }) {
+                pause(600)
+                val chat = a.readOpenChat()
+                val grp = a.isLikelyGroupChat()
+                a.goBack(); pause(500)
+                if (chat == null || (grp && !prefs.groups)) null
+                else judge(chat.messages, prefs.scanIncludeGreeting, it.everAnswered, learned + chatG)
+            } else null
+            if (j == null) it.verdict = Verdict.ANSWERED
+            else {
+                it.verdict = if (j.unanswered) Verdict.UNANSWERED else Verdict.ANSWERED
+                j.text?.let { t -> it.text = t }
+                it.greetingOnly = j.greetingOnly
+            }
+            checked++
+        }
+        if (stop) stopped = "stopped by you"
+
+        var found = 0; var already = 0
+        for (it in items.filter { it.verdict == Verdict.UNANSWERED }) {
+            if (store.waitingUnanswered().any { w -> w.key == it.key }) { already++; continue }
+            store.noteScanFound(it.key, it.row.name, it.pkg, it.text.ifBlank { "(message)" }, it.greetingOnly)
+            store.log(it.row.name, "SCAN", "Scan found an unanswered chat" + if (it.greetingOnly) " (only an auto-greeting followed)" else "")
+            found++
+        }
+        progress(checked, total, "Finishing…")
+        return summary(found, already, checked, total, quiet, stopped)
     }
 }

@@ -189,6 +189,36 @@ object AppInfoCards {
             .apply { setMargins(0, 0, UiKit.dp(act, 6), 0) })
         row.addView(clear, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         log.addView(row)
+        // A045: Back up log to Supabase (default ON) and the last sync status
+        val sw = UiKit.switch(act, "Back up log to Supabase", prefs.logBackupOn) { on ->
+            prefs.logBackupOn = on
+            if (on) LogSync.syncNow(act) { onChange() } else { prefs.logSyncStatus = LogSync.MSG_OFF; onChange() }
+        }
+        InfoMode.mark(sw, "log_backup")
+        log.addView(sw)
+        val st = prefs.logSyncStatus.ifBlank {
+            if (!prefs.logBackupOn) LogSync.MSG_OFF
+            else if (!AuthStore.signedIn(act)) LogSync.MSG_SIGN_IN else "Log backup: not synced yet"
+        }
+        val pending = LogDb.get(act).pendingCount()
+        log.addView(UiKit.label(act, st + (if (pending > 0 && prefs.logBackupOn) " · $pending waiting to upload" else ""),
+            0.85f, st.contains("missing") || st.contains("failed"),
+            if (st.contains("missing") || st.contains("failed")) UiKit.RED else UiKit.MUTED))
+        if (st.contains("missing")) log.addView(UiKit.label(act,
+            "The owner must run ${LogSync.SQL_FILE} once in the Supabase SQL editor. Until then the log is kept on this phone.",
+            0.8f, false, UiKit.MUTED))
+        val acc = UiKit.input(act, "Business WhatsApp number or label (optional)", prefs.logAccount)
+        log.addView(UiKit.label(act, "Account label stored with each backed-up line", 0.8f, false, UiKit.MUTED))
+        log.addView(acc)
+        val syncRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        syncRow.addView(UiKit.button(act, "Save label", primary = false) {
+            prefs.logAccount = acc.text.toString().trim(); onChange()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, UiKit.dp(act, 6), 0) })
+        syncRow.addView(UiKit.button(act, "Sync now", primary = false) {
+            prefs.logSyncStatus = "Log backup: syncing…"; onChange()
+            LogSync.syncNow(act) { onChange() }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        log.addView(syncRow)
         val entries = store.readLog(80)
         if (entries.isEmpty()) log.addView(UiKit.label(act, "Nothing yet.", 0.9f, false, UiKit.MUTED))
         for (e in entries) {

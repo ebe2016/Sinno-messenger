@@ -204,6 +204,8 @@ class WaListenerService : NotificationListenerService() {
                     val ours = now - (sentByUsAt[chatKey] ?: 0L) < 30_000 || now - (sentByName[chatName] ?: 0L) < 60_000
                     if (!ours && AutoGreeting.isGreeting(m.text, m.time, firstIn, newChat, learned)) {
                         if (!AutoGreeting.matchesKnown(m.text, learned)) AutoGreeting.noteCandidate(this, chatKey, m.text)
+                        store.noteGreeting(chatKey, m.text)
+                        store.backup("GREETING", chatName, m.text)
                         store.log(chatName, "INFO", "Ignored a WhatsApp auto-greeting (not a reply): ${m.text.take(60)}")
                         continue
                     }
@@ -979,7 +981,10 @@ class WaListenerService : NotificationListenerService() {
         engageOpenWaiting()
     }
 
-    fun replyNowOnScreen(onDone: (String) -> Unit): Boolean {
+    // A045 "Reply to all now": an explicit tap, so quiet hours and sleep do not hold it
+    fun replyNowOnScreen(onDone: (String) -> Unit): Boolean = replyNowOnScreen(onDone, false)
+
+    fun replyNowOnScreen(onDone: (String) -> Unit, overrideQuiet: Boolean): Boolean {
         val open = WaAccessibilityService.instance?.readOpenChat() ?: run {
             onDone("Open the chat in WhatsApp first"); return false
         }
@@ -999,7 +1004,9 @@ class WaListenerService : NotificationListenerService() {
             onDone("SINNO is already replying")
             return false
         }
-        val why = skipReason(key, open.name, isGroup)
+        val why = skipReason(key, open.name, isGroup)?.takeUnless { r ->
+            overrideQuiet && r.lowercase().let { it.contains("quiet") || it.contains("sleep") }
+        }
         if (why != null) {
             store.noteReason(key, why)
             bubble?.noteScreenReply(why)
@@ -1009,7 +1016,7 @@ class WaListenerService : NotificationListenerService() {
         waiting.remove(key)?.let { it.cancelled = true; it.timer?.let { r -> main.removeCallbacks(r) } }
         working.remove(key)?.let { it.cancelled = true }
         val p = Pending(key, open.name, isGroup, open.pkg.ifBlank { stored?.pkg ?: WAB },
-            force = false, approvedByTap = true, viaScreen = true)
+            force = overrideQuiet, approvedByTap = true, viaScreen = true)
         p.onDone = onDone
         store.noteReason(key, "SINNO is replying…")
         bubble?.noteScreenReply("SINNO is replying…")

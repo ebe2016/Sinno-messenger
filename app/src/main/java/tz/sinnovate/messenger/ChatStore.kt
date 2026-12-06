@@ -75,17 +75,46 @@ class ChatStore(ctx: Context) {
     // [P003] Append a log line. kind: IN, OUT, SKIP, ERR, INFO
     @Synchronized
     fun log(chat: String, kind: String, text: String) {
+        migrateLogOnce()
         val line = JSONObject().put("time", System.currentTimeMillis())
             .put("chat", chat).put("kind", kind).put("text", text.take(500))
         logFile.appendText(line.toString() + "\n")
         if (kind == "OUT" || kind == "IN") Stats.note(app, kind, chat)
         val lines = logFile.readLines()
         if (lines.size > 400) logFile.writeText(lines.takeLast(300).joinToString("\n") + "\n")
+        backup(kind, chat, text)
     }
 
-    // Newest log lines first
+    // A045: every log line also goes to the SQLite log (kept across updates) and the Supabase backup queue
+    fun backup(kind: String, chat: String, text: String, details: JSONObject? = null) {
+        migrateLogOnce()
+        LogDb.get(app).add(kind, chat, text, details)
+        if (Prefs(app).logBackupOn) LogSync.kick(app)
+    }
+
+    // A045: the old log.jsonl lines move into the database once (they are uploaded too)
+    @Synchronized
+    private fun migrateLogOnce() {
+        val prefs = Prefs(app)
+        if (prefs.logMigrated) return
+        prefs.logMigrated = true
+        if (!logFile.exists()) return
+        val db = LogDb.get(app)
+        logFile.readLines().filter { it.isNotBlank() }.forEach { l ->
+            val o = runCatching { JSONObject(l) }.getOrNull() ?: return@forEach
+            db.add(o.optString("kind"), o.optString("chat"), o.optString("text"), null, o.optLong("time"))
+        }
+    }
+
+    // Newest log lines first (A045: from the database, which survives updates and is restored
+    // from Supabase after a reinstall; lines before "Clear" are hidden here but stay backed up)
     @Synchronized
     fun readLog(limit: Int): List<JSONObject> {
+        migrateLogOnce()
+        val rows = LogDb.get(app).recent(limit, Prefs(app).logClearedAt)
+        if (rows.isNotEmpty() || LogDb.get(app).count() > 0) return rows.map {
+            JSONObject().put("time", it.time).put("chat", it.chat).put("kind", it.kind).put("text", it.message)
+        }
         if (!logFile.exists()) return emptyList()
         return logFile.readLines().filter { it.isNotBlank() }.takeLast(limit).reversed()
             .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
@@ -94,6 +123,7 @@ class ChatStore(ctx: Context) {
     @Synchronized
     fun clearLog() {
         if (logFile.exists()) logFile.writeText("")
+        Prefs(app).logClearedAt = System.currentTimeMillis()
     }
 
     // ---------------- Waiting list (ver003) ----------------
@@ -138,6 +168,7 @@ class ChatStore(ctx: Context) {
         while (p.length() > 30) p.remove(0)
         o.put("lastInAt", System.currentTimeMillis()).put("reason", "waiting for the reading time")
         saveAll(all)
+        backup("WAITING", name, msgs.lastOrNull()?.first ?: "", JSONObject().put("key", chatKey).put("group", group).put("count", msgs.size))
     }
 
     // [P006] Why the app did not (yet) reply to this chat
@@ -150,6 +181,42 @@ class ChatStore(ctx: Context) {
         val old = o.optString("reason")
         o.put("reason", if (old.startsWith(SCAN_TAG) && !reason.startsWith(SCAN_TAG)) "$SCAN_TAG · $reason" else reason)
         saveAll(all)
+    }
+
+    // A045: texts WhatsApp Business sent automatically in this chat (so a later scan does not
+    // mistake them for a reply)
+    @Synchronized
+    fun noteGreeting(chatKey: String, text: String) {
+        val all = loadAll()
+        val o = all.optJSONObject(chatKey) ?: return
+        val g = o.optJSONArray("greetings") ?: JSONArray()
+        val n = AutoGreeting.norm(text)
+        for (i in 0 until g.length()) if (g.optString(i) == n) return
+        g.put(n)
+        while (g.length() > 6) g.remove(0)
+        o.put("greetings", g)
+        saveAll(all)
+    }
+
+    @Synchronized
+    fun greetingsFor(chatKey: String): Set<String> {
+        val g = loadAll().optJSONObject(chatKey)?.optJSONArray("greetings") ?: return emptySet()
+        return (0 until g.length()).map { g.optString(it) }.toSet()
+    }
+
+    // A045: the Waiting scan opened the chat and it is still unanswered: refresh text and reason
+    @Synchronized
+    fun refreshFromScan(chatKey: String, lastText: String?, reason: String) {
+        val all = loadAll()
+        val o = all.optJSONObject(chatKey) ?: return
+        val p = o.optJSONArray("pending") ?: JSONArray().also { o.put("pending", it) }
+        val last = if (p.length() > 0) p.getJSONObject(p.length() - 1).optString("text") else null
+        if (!lastText.isNullOrBlank() && !LastChat.sameMessage(last ?: "", LastChat.normText(lastText)))
+            p.put(JSONObject().put("text", lastText).put("time", System.currentTimeMillis()))
+        o.put("reason", reason).put("answeredAt", 0L)
+        saveAll(all)
+        val h = history(chatKey)
+        if (!lastText.isNullOrBlank() && (h.isEmpty() || h.last().role != "user")) add(chatKey, "user", lastText, 30)
     }
 
     // A044: the scan found a customer message nobody answered: put it on Waiting, reason "found by scan"
@@ -176,6 +243,7 @@ class ChatStore(ctx: Context) {
         deleteImages(o)
         o.put("pending", JSONArray()).put("answeredEver", true).put("reason", "").put("answeredAt", 0L)
         saveAll(all)
+        backup("CLEARED", o.optString("name"), "marked handled / cleared", JSONObject().put("key", chatKey))
     }
 
     // A reply was sent (SINNO or a manual WhatsApp reply): stay on the Waiting list as green ✓
@@ -190,6 +258,7 @@ class ChatStore(ctx: Context) {
             .put("answeredEver", true)
             .put("reason", reason)
         saveAll(all)
+        backup("ANSWERED", o.optString("name"), reason, JSONObject().put("key", chatKey))
     }
 
     @Synchronized

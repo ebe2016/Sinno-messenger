@@ -24,7 +24,8 @@ ok("skipReason" in L and "engageOpenWaiting" in L, "engage must consult skipReas
 idx = L.find("fun replyNowOnScreen")
 chunk = L[idx:idx+1800]
 ok("skipReason" in chunk, "Reply now must respect skipReason")
-ok("force = false" in chunk, "Reply now must not bypass skipReason with force")
+ok("force = false" in chunk or ("force = overrideQuiet" in chunk and "replyNowOnScreen(onDone, false)" in chunk
+    and 'it.contains("quiet") || it.contains("sleep")' in chunk), "Reply now must not bypass skipReason with force (A045: only Reply to all may pass quiet hours / sleep)")
 ok("approvedByTap = true" in chunk, "Reply now is a tap approval for groups")
 ok("blockGroupSend" in L, "hard group guard must still run before send")
 ok("canSendViaScreen" in L and "CanceledException" in L, "cancelled RemoteInput must fall back to the screen")

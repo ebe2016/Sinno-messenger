@@ -38,13 +38,14 @@ ok("confirmAutomatic" in Q, "Automatic send mode is confirmed")
 # bubble wiring
 ok("private var quickGear: String? = null" in B, "single open-panel state")
 ok("QuickGearPanels.nextOpen(quickGear, id)" in B, "toggle uses the rule")
-ok("layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))" in B and "contentDescription = desc" in B, "48dp gear with description")
+ok("val pad = (touch - 16) / 2" in B and "touch: Int = 40" in B and "contentDescription = desc" in B, "A045: 16dp gear glyph in a 40dp touch area, with description")
+ok("touch = 36" in B and "Gravity.TOP or Gravity.END" in B and "tabGears" not in B, "A045: tab gear in the chip corner, no separate gear row")
 for gid, desc in [("reply", "SINNO reply and Reply now settings"), ("course", "Send course link settings"),
                   ("pause", "Pause AI settings"), ("sleep", "Sleep and quiet hours settings"),
                   ("officer", "Officer list settings"), ("group", "Check WhatsApp group settings"),
                   ("auto", "Auto-reply settings")]:
     ok(f'"{gid}", "{desc}"' in B, "gear beside button: " + gid)
-ok('"$name settings"' in B and 'Quick actions' in B and 'listOf("quick" to "Quick actions", "officer" to "Officer", "waiting" to "Waiting")' in B, "tab heading gears")
+ok('"$name settings"' in B and '"quick" -> "Quick actions"' in B, "tab heading gears")
 for gid in ["course", "pause", "sleep", "officer", "group", "reply"]:
     ok(f'addGearPanel(b, "{gid}")' in B, "panel directly under: " + gid)
 ok('addGearPanel(b, "tab_${prefs.panelTab}")' in B, "tab panel under tab gears")

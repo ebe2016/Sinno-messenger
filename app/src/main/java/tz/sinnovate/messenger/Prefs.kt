@@ -508,6 +508,35 @@ class Prefs(ctx: Context) {
         get() = bool("quote_not_latest", true)
         set(v) = put("quote_not_latest", v)
 
+    // A045: activity-log backup to Supabase (sinno_logs)
+    var logBackupOn: Boolean
+        get() = bool("log_backup_on", true)
+        set(v) = put("log_backup_on", v)
+    var logSyncStatus: String
+        get() = str("log_sync_status", "")
+        set(v) = put("log_sync_status", v)
+    var logRestored: Boolean
+        get() = bool("log_restored", false)
+        set(v) = put("log_restored", v)
+    var logMigrated: Boolean
+        get() = bool("log_migrated_a045", false)
+        set(v) = put("log_migrated_a045", v)
+    var logDeviceId: String
+        get() = str("log_device_id", "")
+        set(v) = put("log_device_id", v)
+    var logAccount: String
+        get() = str("log_account", "")
+        set(v) = put("log_account", v)
+    var logClearedAt: Long
+        get() = long("log_cleared_at", 0L)
+        set(v) = put("log_cleared_at", v)
+    // A045: last "Scan Waiting list" result (kept until the next scan)
+    var lastWaitScanLine: String
+        get() = str("last_wait_scan_line", "")
+        set(v) { put("last_wait_scan_line", v); put("last_wait_scan_at", System.currentTimeMillis()) }
+    val lastWaitScanAt: Long
+        get() = spFor("last_wait_scan_at").getLong("last_wait_scan_at", 0L)
+
     // A044: "Scan unanswered chats" settings and what the last scan found
     var scanHours: Int
         get() = int("scan_hours", 24)
@@ -700,7 +729,9 @@ class Prefs(ctx: Context) {
             // A031: in-flight update / backup bookkeeping is per install, never restored
             k == "update_phase" || k == "update_target" || k == "update_error" || k == "update_apk_url" ||
             k.startsWith("resume_install") || k == "last_seen_vcode" || k == "auto_backup_last" ||
-            k == "backup_marker"
+            k == "backup_marker" ||
+            // A045: log-backup bookkeeping is per install
+            k == "log_restored" || k == "log_migrated_a045" || k == "log_device_id" || k == "log_sync_status" || k == "log_cleared_at"
 
     fun exportAll(): org.json.JSONObject {
         val out = org.json.JSONObject()

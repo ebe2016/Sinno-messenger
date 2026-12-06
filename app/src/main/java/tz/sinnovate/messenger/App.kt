@@ -23,6 +23,8 @@ class App : Application() {
         GroupGuardUpgrade.purgeIfNeeded(this)
         // A031: renew the sign-in session (refresh token) and run the automatic backup if due
         AuthStore.refreshOnLaunch(this)
+        // A045: upload any queued log lines / restore the log after a reinstall
+        if (Prefs(this).logBackupOn) LogSync.kick(this, 8_000L)
         FullBackup.autoIfDue(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {

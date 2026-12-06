@@ -1,3 +1,17 @@
+A045 – Smaller gears inside the tab chips; "Scan Waiting list" with a progress bar, badges and "Reply to all now"; the activity log is kept in a database and backed up to Supabase.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+1. Gears: the separate row of large gears is gone. Each tab chip (Quick actions, Officer, Waiting) now has a small ⚙ tucked into its top-right corner (16 dp glyph, 36 dp touch area). The gears beside the Quick action buttons are smaller too (16 dp glyph, 40 dp touch area). Tapping still opens that settings panel inline; tap again or ✔ Done to fold.
+
+2. Waiting tab – "🔎 Scan Waiting list": opens every chat on the Waiting list in WhatsApp, one at a time, and checks it. If someone replied since (SINNO or you; a WhatsApp Business auto-greeting does not count) the row turns green ✔ and leaves the red list. If the customer is still waiting, the row shows ⏳ and its last message and reason are refreshed. "Also scan WhatsApp for unanswered chats" runs the A044 chats-list scan from here too. After a scan, "↩ Reply to all now" answers every still-unanswered chat one by one with your normal reply delay between chats. Because you tapped it, quiet hours and sleep do not hold it. Group chats are only answered when group replies are allowed; in Manual send mode each reply is left as a draft.
+
+3. Progress and result: both scans show a progress bar with "Scanning 3 of 12…" and a Stop button. The result stays shown until the next scan: "✔ Scan done – 12 checked, 2 still unanswered" or "⚠ Scan stopped – 5 of 12 not checked" with a Continue button (Waiting scan: Continue checks only the rows not checked). Each Waiting row has a badge: ✔ answered, ⏳ not yet, ❓ not checked. The chats-list scan now reads the whole list first, then opens the unclear chats, so it can count "Checking 3 of 12".
+
+4. Log backup: the activity log (messages in and out, skips, errors, auto-reply attempts, group-check and scan results, auto-greetings, Waiting / answered changes) is now kept in a database on the phone that survives updates. It is also backed up to SINNOGRAM's Supabase under your signed-in account (Profile → sign in), in batches, retried when offline. After a reinstall or on a new phone, signing in with the same account brings back the last 30 days (up to 2000 lines). Only your account can read the rows. Settings → Activity log: "Back up log to Supabase" (on by default), the last sync status, an optional account label (for example your business WhatsApp number) and Sync now. Without sign-in the log stays on the phone and the status says so. Setup: the table is created by supabase/sinno_logs.sql (run once in the Supabase SQL editor); until then the status shows "Log backup: table missing – run setup SQL" and nothing is lost.
+
+Tests: tools/test_waiting_scan.py, tools/test_log_backup.py (plus updated A043/A044 tests). Package id and signing key unchanged, so this installs over A044. The release file is SINNOGRAM_A045.apk (exactly one APK).
+
 A044 – A customer's first message is no longer lost to WhatsApp Business's auto-greeting; new "Scan unanswered chats" button; quiet-hours banner.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

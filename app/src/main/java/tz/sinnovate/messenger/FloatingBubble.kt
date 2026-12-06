@@ -199,14 +199,16 @@ class FloatingBubble(
         renderBody()
     }
 
-    // 48dp tappable gear with a description; tinted solid while its panel is open
-    private fun gearButton(id: String, desc: String): ImageView = ImageView(ctx).apply {
+    // A045: small gear – a 16dp glyph inside a 40dp touch area (padding), with a description;
+    // tinted solid while its panel is open
+    private fun gearButton(id: String, desc: String, touch: Int = 40, onChip: Boolean = false): ImageView = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_gear)
-        setColorFilter(if (quickGear == id) GREEN else GREEN_DARK)
+        setColorFilter(if (onChip) Color.WHITE else if (quickGear == id) GREEN else GREEN_DARK)
         contentDescription = desc
-        alpha = if (quickGear == id) 1f else 0.85f
-        setPadding(dp(12), dp(12), dp(12), dp(12))
-        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        alpha = if (quickGear == id || onChip) 1f else 0.8f
+        val pad = (touch - 16) / 2
+        setPadding(dp(pad), dp(pad), dp(pad), dp(pad))
+        layoutParams = LinearLayout.LayoutParams(dp(touch), dp(touch))
         InfoMode.mark(this, "quick_gear")
         setOnClickListener { toggleQuickGear(id) }
     }
@@ -232,7 +234,10 @@ class FloatingBubble(
     private var sleepNowOpen = false
     private var groupGearOpen = false
     private var scanRun: ChatScan? = null
-    private var scanProgress: String? = null
+    private var scanProgress: ChatScan.Progress? = null
+    private var waitScan: WaitingScan? = null
+    private var waitProgress: ChatScan.Progress? = null
+    private var replyAllLine: String? = null
     private var groupCheck: GroupCheck? = null
     private var groupProgress: String? = null
     private var groupReport: String? = null
@@ -1350,24 +1355,25 @@ class FloatingBubble(
             val (label, help) = pair
             val c = chip(label, prefs.panelTab == id) { prefs.panelTab = id; listGearOpen = false; quickGear = null; setPanelFocusable(sleepNowOpen); SwipeRevealRow.closeOpen(); renderBody() }
             InfoMode.mark(c, help)
-            tabs.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-        }
-        tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        b.addView(tabRow)
-        // A043: a ⚙ under each tab heading; it opens that tab's settings inline
-        val tabGears = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("quick" to "Quick actions", "officer" to "Officer", "waiting" to "Waiting").forEach { (tabId, name) ->
+            // A045: the tab's ⚙ sits small in the chip's top-right corner (no separate gear row)
+            c.setPadding(dp(6), dp(9), dp(22), dp(9))
+            val tabId = id
             val gid = "tab_$tabId"
-            val cell = LinearLayout(ctx).apply { gravity = Gravity.CENTER }
-            cell.addView(gearButton(gid, "$name settings").apply {
+            val name = when (tabId) { "quick" -> "Quick actions"; "officer" -> "Officer"; else -> "Waiting" }
+            val cell = FrameLayout(ctx)
+            cell.addView(c, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val g = gearButton(gid, "$name settings", touch = 36, onChip = prefs.panelTab == tabId).apply {
+                setPadding(dp(14), dp(4), dp(6), dp(16))
                 setOnClickListener {
                     if (prefs.panelTab != tabId) { prefs.panelTab = tabId; listGearOpen = false; quickGear = gid; setPanelFocusable(sleepNowOpen); renderBody() }
                     else toggleQuickGear(gid)
                 }
-            })
-            tabGears.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }
+            cell.addView(g, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+            tabs.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
-        b.addView(tabGears)
+        tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        b.addView(tabRow)
         addGearPanel(b, "tab_${prefs.panelTab}")
         when (prefs.panelTab) {
             "officer" -> {
@@ -1385,13 +1391,15 @@ class FloatingBubble(
                 }
             }
             "waiting" -> {
+                waitingTools(b, waitRed.size)
                 if (wait.isEmpty()) b.addView(text("Nobody is waiting.", size(), MUTED, false))
                 wait.forEach { ch ->
                     val joined = store.isJoined(prefs.groupCheckName, ch.number, ch.name)
                     val unanswered = store.isUnanswered(ch.key)
+                    val badge = WaitScanState.rowBadge(unanswered, WaitScanState.get(host, ch.key))
                     b.addView(swipeClearRow(
                         unanswered,
-                        (if (ch.isNew) "🆕 " else "") + ch.name + if (joined) "  joined" else "",
+                        "$badge " + (if (ch.isNew) "🆕 " else "") + ch.name + if (joined) "  joined" else "",
                         (ch.pending.lastOrNull()?.text ?: "") + " · " + ch.reason,
                         onOpen = { ManualReplyWatch.open(host, ch) },
                         onClear = { store.noteAnswered(ch.key); renderBody() }
@@ -1573,8 +1581,9 @@ class FloatingBubble(
             InfoMode.mark(scanBtn, "scan_chats")
             b.addView(gearRow(scanBtn, "scan", "Scan unanswered chats settings"))
             addGearPanel(b, "scan")
-            scanProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
-            if (scanning) b.addView(pill("■  Stop scan", false) { scanRun?.requestStop(); scanProgress = "Stopping…"; renderBody() })
+            scanProgress?.let { b.addView(progressView(it)) }
+            if (scanning) b.addView(pill("■  Stop scan", false) { scanRun?.requestStop(); scanProgress = ChatScan.Progress(0, 0, "Stopping…"); renderBody() })
+            else if (prefs.lastScanLine.startsWith("⚠")) b.addView(pill("▶  Continue scan", false) { startScan() })
         }
         // Check WhatsApp group
         val groupBtn = pill(if (groupCheck?.running == true) "👥  Checking group…" else "👥  Check WhatsApp group", false) {
@@ -2968,10 +2977,92 @@ class FloatingBubble(
     }
 
     // A044: "Scan unanswered chats" – opens WhatsApp's chats list and queues what nobody answered
+    // A045: determinate progress bar + "Scanning 3 of 12…" (indeterminate while the total is unknown)
+    private fun progressView(p: ChatScan.Progress): LinearLayout {
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(4)) }
+        val bar = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = p.total <= 0
+            max = maxOf(1, p.total)
+            progress = p.done.coerceAtMost(maxOf(1, p.total))
+            progressTintList = android.content.res.ColorStateList.valueOf(GREEN)
+            contentDescription = p.text
+        }
+        box.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)))
+        box.addView(text(p.text + if (p.total > 0) "   ${p.done}/${p.total}" else "", size() - 1f, INK, false))
+        return box
+    }
+
+    private fun startWaitScan(only: List<String>? = null) {
+        if (WaitingScan.busy || ChatScan.busy) return
+        if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
+        waitProgress = ChatScan.Progress(0, 0, "Starting…")
+        replyAllLine = null
+        val run = WaitingScan(host, prefs, store,
+            onProgress = { waitProgress = it; renderBody() },
+            onDone = { line, _ -> waitProgress = null; waitScan = null; toast(line); setPanelFocusable(false); renderBody() })
+        waitScan = run
+        renderBody()
+        run.start(only)
+    }
+
+    private fun startReplyAll() {
+        if (WaitingScan.replying) return
+        val run = WaitingScan(host, prefs, store,
+            onProgress = { waitProgress = it; renderBody() },
+            onDone = { _, _ -> })
+        waitScan = run
+        waitProgress = ChatScan.Progress(0, 0, "Starting replies…")
+        renderBody()
+        run.replyAll { line -> waitProgress = null; waitScan = null; replyAllLine = line; toast(line); renderBody() }
+    }
+
+    // A045: top of the Waiting tab – Scan Waiting list, progress, final state, Continue, Reply to all now
+    private fun waitingTools(b: LinearLayout, unansweredN: Int) {
+        val busy = WaitingScan.busy || WaitingScan.replying
+        val scanBtn = pill(if (WaitingScan.busy) "🔎  Scanning Waiting list…" else "🔎  Scan Waiting list", true) { startWaitScan() }
+        InfoMode.mark(scanBtn, "wait_scan")
+        b.addView(scanBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(6)) })
+        if (!busy && !ChatScan.busy) {
+            val chatsBtn = pill("Also scan WhatsApp for unanswered chats", false) { startScan() }
+            InfoMode.mark(chatsBtn, "scan_chats")
+            b.addView(chatsBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(6)) })
+        }
+        scanProgress?.takeIf { ChatScan.busy }?.let { b.addView(progressView(it)) }
+        waitProgress?.let { b.addView(progressView(it)) }
+        if (busy) {
+            b.addView(pill("■  Stop", false) { waitScan?.requestStop(); waitProgress = ChatScan.Progress(0, 0, "Stopping…"); renderBody() })
+            return
+        }
+        prefs.lastWaitScanLine.takeIf { it.isNotBlank() }?.let { line ->
+            val warn = line.startsWith("⚠")
+            val t = text(line + " · " + SleepSchedule.dateTime(prefs.lastWaitScanAt, prefs), size() - 1f,
+                if (warn) RED else GREEN_DARK, true).apply { setPadding(0, dp(4), 0, dp(4)) }
+            InfoMode.mark(t, "wait_scan")
+            b.addView(t)
+            if (warn && WaitingScan.notChecked.isNotEmpty())
+                b.addView(pill("▶  Continue (${WaitingScan.notChecked.size} not checked)", false) { startWaitScan(WaitingScan.notChecked) })
+        }
+        prefs.lastScanLine.takeIf { it.isNotBlank() }?.let { line ->
+            b.addView(text(line + " · " + SleepSchedule.dateTime(prefs.lastScanAt, prefs), size() - 2f,
+                if (line.startsWith("⚠")) RED else MUTED, false).apply { setPadding(0, 0, 0, dp(4)) })
+        }
+        replyAllLine?.let { b.addView(text(it, size() - 1f, INK, false)) }
+        if (unansweredN > 0 && prefs.lastWaitScanLine.isNotBlank()) {
+            val all = pill("↩  Reply to all now ($unansweredN)", true) {
+                startReplyAll()
+            }
+            InfoMode.mark(all, "reply_all_now")
+            all.contentDescription = "Reply to all $unansweredN unanswered chats now, also in quiet hours"
+            b.addView(all, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(8)) })
+            if (SleepSchedule.inQuietHours(prefs))
+                b.addView(text("Quiet hours: this tap replies anyway, with the normal delay between chats.", size() - 2f, MUTED, false))
+        }
+    }
+
     private fun startScan() {
         if (ChatScan.busy) return
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
-        scanProgress = "Starting…"
+        scanProgress = ChatScan.Progress(0, 0, "Starting…")
         val run = ChatScan(host, prefs, store,
             onProgress = { scanProgress = it; renderBody() },
             onDone = { line -> scanProgress = null; scanRun = null; quickStatus = line; toast(line); setPanelFocusable(false); renderBody() }

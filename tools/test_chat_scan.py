@@ -68,10 +68,10 @@ assert judge([(True, "x")], True, False)[0] is False
 C = R("ChatScan.kt")
 for k in ["fun ageHours(", "fun classify(", "fun judge(", "const val MAX_OPENS = 25", "fun summary(", "reason", ]:
     ok(k in C or k == "reason", "ChatScan has " + k)
-ok('"Scan: $found unanswered found"' in C and "queued" in C, "summary line wording")
+ok("✔ Scan done – $checked checked, $found unanswered found" in C and "⚠ Scan stopped – ${total - checked} of $total not checked" in C, "summary line wording (A045)")
 ok("noteScanFound" in C and "catchUpWaiting(\"scan\")" in C, "adds to Waiting then lets the normal rules decide")
 ok("if (knownGroup && !prefs.groups) continue" in C, "groups skipped unless Reply in groups is on")
-ok("isLikelyGroupChat()" in C and "confirmByOpening" in C, "unclear rows are opened and group-checked")
+ok("isLikelyGroupChat()" in C and "ChatOpener.open(" in C, "unclear rows are opened and group-checked")
 ok("SleepSchedule.inQuietHours(prefs)" in C and "held for quiet hours" in C, "quiet hours reported")
 ok("sendMessage" not in C and "fillAndSend" not in C, "scan never sends anything itself")
 S = R("ChatStore.kt")

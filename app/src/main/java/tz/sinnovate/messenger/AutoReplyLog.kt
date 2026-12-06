@@ -38,6 +38,7 @@ object AutoReplyLog {
         lastAttemptAt = e.time
         lastOutcome = e.outcome
         lastError = if (e.outcome == "ERR") e.detail else if (e.outcome == "SENT") null else lastError
+        ChatStore(ctx).backup("AUTO_" + e.outcome, e.chat, e.detail)
         val list = load(ctx).toMutableList()
         list.add(0, e)
         save(ctx, list.take(50))
