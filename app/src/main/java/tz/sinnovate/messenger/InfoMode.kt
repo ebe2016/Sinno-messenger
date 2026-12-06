@@ -42,7 +42,7 @@ object InfoMode {
         private set
 
     @Volatile var browse = false   // false = guided walkthrough
-        private set
+        internal set
 
     var lastStepKey: String? = null
         private set
@@ -105,8 +105,8 @@ object InfoMode {
         runCatching { dlg.show() }
     }
 
-    fun infoButton(ctx: Context, overlay: Boolean, onDark: Boolean = false, refresh: () -> Unit,
-                   onEnter: (() -> Unit)? = null): TextView {
+    fun infoButton(ctx: Context, overlay: Boolean = false, onDark: Boolean = false,
+                   onEnter: (() -> Unit)? = null, refresh: () -> Unit): TextView {
         val d = dp(ctx, 32)
         return TextView(ctx).apply {
             text = "i"
