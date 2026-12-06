@@ -192,7 +192,8 @@ class UnansweredActivity : Activity() {
                 }
                 CourseData.refreshIfStale(prefs)
                 val (_, raw) = AiClient.askWithFallback(prefs,
-                    AiClient.systemFor(prefs, ch.name, ch.group, hist), hist)
+                    AiClient.systemFor(prefs, ch.name, ch.group, hist) +
+                        FollowUp.directive(FollowUp.trailing(hist)), hist)
                 val text = AiClient.splitOfficer(raw).first
                 runOnUiThread { wait.dismiss(); showDraft(ch, text) }
             } catch (e: Exception) {

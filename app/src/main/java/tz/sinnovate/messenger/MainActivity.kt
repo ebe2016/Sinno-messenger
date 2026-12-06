@@ -38,6 +38,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         store = ChatStore(this)
+        // A018: on app start, quietly look for a newer version (Automatic mode only)
+        UpdateCheck.auto(this) { runOnUiThread { if (!isFinishing) build() } }
     }
 
     // Rebuild every time the screen shows, so settings changes appear at once
@@ -50,6 +52,20 @@ class MainActivity : Activity() {
     private fun build() {
         val c = UiKit.screen(this, "SINNO MESSENGER",
             onGear = { startActivity(Intent(this, SettingsActivity::class.java)) }, onBack = null)
+
+        // A018: non-blocking prompt when the automatic check found a newer version
+        UpdateCheck.pending(this)?.let { tag ->
+            val up = UiKit.card(this, "⬆  Update $tag is ready")
+            InfoMode.mark(up, "update_banner")
+            up.addView(UiKit.label(this, "You are on ${AppVersion.installedLabel(this)}. Install the new version now, or later.",
+                0.9f, false, UiKit.MUTED))
+            up.addView(UiKit.button(this, "Install $tag") { SettingsActivity.launchCheck(this) })
+            up.addView(UiKit.button(this, "Later", primary = false) {
+                UpdateCheck.later(this)
+                build()
+            })
+            c.addView(up)
+        }
 
         // [P002] Permissions card
         val perm = UiKit.card(this, "Phone permissions")
@@ -140,7 +156,7 @@ class MainActivity : Activity() {
             "Timing and limits") { SettingsActivity.open(this, "timing") })
         sum.addView(UiKit.label(this,
             "• Groups: " + (if (prefs.groups) "ON" else "off (one-to-one only)") + "\n" +
-            "• Reading wait: ${prefs.readMin}–${prefs.readMax} s, typing ${prefs.cpsMin}–${prefs.cpsMax} chars/s\n" +
+            "• Reply delay: ${prefs.replyDelayMin}–${prefs.replyDelayMax} s (random for each reply)\n" +
             "• Sleep: " + (SleepSchedule.statusLine(prefs) ?: "off") + "\n" +
             "• Quiet hours: " + (if (prefs.quietOn) "%02d:00–%02d:00".format(prefs.quietStart, prefs.quietEnd) else "off") + "\n" +
             "• Pause after you reply: ${prefs.pauseMinutes} min\n" +

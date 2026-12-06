@@ -1,7 +1,8 @@
 # File: .github/workflows/build-apk.yml
 # Purpose: Builds the SINNO MESSENGER APK on GitHub, so no Android Studio is needed.
 # What it does: On every push to main (or when run by hand), installs Java and the Android SDK,
-#               builds the app, names the file SINNO_MESSENGER_<version>.apk and attaches it to a
+#               builds the app, names the file SINNO_MESSENGER_<version>.apk (version A017 … A999,
+#               then B001 … Z999; ver001 … ver017 before that) and attaches it to a
 #               GitHub Release for that version, ready to download on the phone. If the
 #               RELEASES_TOKEN secret exists, also publishes it to the public releases repo.
 # Created: 2026-12-05
@@ -25,6 +26,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      # Fail early if the version label and Android's versionCode disagree. versionCode must be
+      # letter index * 999 + number (A018 = 18, B001 = 1000) so it only ever grows. Copies of the app
+      # older than A018 read the first number in the release tag (A018 -> 18), so they still see it as newer.
+      - name: Check the version numbering
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          C=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          echo "$V" | grep -Eq '^[A-Z][0-9]{3}$' || { echo "versionName $V must look like A018 (A017-A999, B001-Z999)"; exit 1; }
+          L=$(printf '%d' "'${V:0:1}")
+          N=$((10#${V:1}))
+          [ "$N" -ge 1 ] || { echo "the number part of $V must be 001-999"; exit 1; }
+          EXPECT=$(( (L - 65) * 999 + N ))
+          [ "$C" -eq "$EXPECT" ] || { echo "versionCode $C should be $EXPECT for $V"; exit 1; }
+          echo "version $V -> versionCode $C OK"
 
       # The Android SDK is already installed on GitHub's ubuntu runners (ANDROID_HOME is set)
       - name: Build APK

@@ -57,6 +57,9 @@ class WaListenerService : NotificationListenerService() {
         var officer = false
         var onDone: ((String) -> Unit)? = null
         val firstAt = System.currentTimeMillis()
+        var sendAt = 0L          // A018: when the reply is due (one random delay per reply)
+        var gathered = 0         // A018: unanswered customer messages the AI was given
+        var regathers = 0        // A018: times the reply was redone because new messages arrived
     }
 
     // One message read from a notification
@@ -229,7 +232,7 @@ class WaListenerService : NotificationListenerService() {
                            items: List<Pair<String, Long>>) {
         items.forEach { (t, time) ->
             store.log(chatName, "IN", t)
-            store.add(chatKey, "user", t, prefs.historySize)
+            store.add(chatKey, "user", t, maxOf(prefs.historySize, 30))
             if (ImageUtil.isPhotoText(t)) synchronized(photoMsgs) { photoMsgs.add(Pair(chatKey, time)) }
         }
         store.noteIncoming(chatKey, chatName, pkg, isGroup, items)
@@ -240,18 +243,38 @@ class WaListenerService : NotificationListenerService() {
             store.noteReason(chatKey, why)
             return
         }
+        val now = System.currentTimeMillis()
+        // A reply for this chat is already being written or typed. It re-reads every unanswered
+        // message just before sending, so this new one is included; do not start a second reply.
+        working[chatKey]?.let { w ->
+            if (!w.cancelled && !w.force) {
+                w.sendAt = maxOf(w.sendAt, now + 4000L)
+                return
+            }
+        }
         val p = waiting[chatKey] ?: Pending(chatKey, chatName, isGroup, pkg).also { waiting[chatKey] = it }
         p.chatName = chatName
         p.timer?.let { main.removeCallbacks(it) }
 
-        // Random reading delay, restarted on each new message but never beyond twice the maximum
-        val now = System.currentTimeMillis()
-        var delay = rnd(prefs.readMin, prefs.readMax) * 1000L
-        val cap = p.firstAt + prefs.readMax * 2000L
-        if (now + delay > cap) delay = maxOf(3000L, cap - now)
+        // One random delay per reply (uniform between the reply-delay limits), counted from the
+        // first unanswered message. Reading, the AI and typing all happen inside it, not on top.
+        if (p.sendAt == 0L) {
+            p.sendAt = now + replyDelayMs()
+        } else {
+            val cap = maxOf(p.firstAt + prefs.replyDelayMax * 2000L, now + 4000L)
+            p.sendAt = minOf(maxOf(p.sendAt, now + 4000L), cap)
+        }
+        val delay = ((p.sendAt - now) * 4 / 10).coerceAtLeast(if (prefs.replyDelayMax == 0) 100L else 1200L)
         val r = Runnable { think(p) }
         p.timer = r
         main.postDelayed(r, delay)
+    }
+
+    // A018: a random wait in milliseconds, uniform between the reply-delay limits
+    private fun replyDelayMs(): Long {
+        val lo = minOf(prefs.replyDelayMin, prefs.replyDelayMax) * 1000L
+        val hi = maxOf(prefs.replyDelayMin, prefs.replyDelayMax) * 1000L
+        return if (hi <= lo) lo else Random.nextLong(lo, hi + 1)
     }
 
     // [P010] All the reasons not to reply right now (null = go ahead)
@@ -306,11 +329,16 @@ class WaListenerService : NotificationListenerService() {
         }
         working[p.chatKey] = p
         store.noteReason(p.chatKey, "AI is writing a reply")
+        // A018: gather ALL customer messages since the last outgoing one, not just the newest
+        val full = store.history(p.chatKey)
+        p.gathered = FollowUp.runLength(full)
+        if (p.gathered > 1) store.log(p.chatName, "INFO", "Answering ${p.gathered} unanswered messages together")
         io.execute {
             try {
                 CourseData.refreshIfStale(prefs)
-                val hist = withLivePhotos(p, store.history(p.chatKey))
-                val system = AiClient.systemFor(prefs, p.chatName, p.isGroup, hist)
+                val hist = withLivePhotos(p, FollowUp.window(full, prefs.historySize))
+                val system = AiClient.systemFor(prefs, p.chatName, p.isGroup, hist) +
+                    FollowUp.directive(FollowUp.trailing(hist))
                 val (prov, raw) = AiClient.askWithFallback(prefs, system, hist)
                 val (text, officer) = AiClient.splitOfficer(raw)
                 p.officer = officer
@@ -363,13 +391,32 @@ class WaListenerService : NotificationListenerService() {
                 return
             }
         }
-        val cps = rnd(prefs.cpsMin, prefs.cpsMax).coerceAtLeast(1)
-        val typing = (text.length * 1000L / cps + Random.nextLong(500, 2500)).coerceIn(2000L, 45_000L)
-        main.postDelayed({ send(p, provider, text) }, typing)
+        // A018: the typing time is whatever is left of this reply's random delay (never stacked on
+        // top of it). If the AI was slow, send after a short pause.
+        if (p.sendAt == 0L) p.sendAt = System.currentTimeMillis() + replyDelayMs()
+        val floor = if (prefs.replyDelayMax == 0) 100L else 1200L
+        val wait = maxOf(floor, p.sendAt - System.currentTimeMillis())
+        main.postDelayed({ afterWait(p, provider, text) }, wait)
+    }
+
+    // A018: just before sending, check whether more customer messages arrived while the reply was
+    // being written. If so, write it again with all of them (at most three times), then send.
+    private fun afterWait(p: Pending, provider: String, text: String) {
+        if (p.cancelled) return
+        val now = FollowUp.runLength(store.history(p.chatKey))
+        if (!p.force && now > p.gathered && p.regathers < 3) {
+            p.regathers++
+            p.sendAt = maxOf(p.sendAt, System.currentTimeMillis() + 4000L)
+            store.log(p.chatName, "INFO", "New message arrived while replying – re-reading all unanswered messages")
+            think(p)
+            return
+        }
+        send(p, provider, text)
     }
 
     // [P014] Put the reply into the notification's Reply box and send it
-    private fun send(p: Pending, provider: String, text: String) {
+    private fun send(p: Pending, provider: String, textIn: String) {
+        val text = Profile.withSignature(prefs, textIn)
         if (working[p.chatKey] === p) working.remove(p.chatKey)
         if (p.cancelled) return
         if (!p.force) {

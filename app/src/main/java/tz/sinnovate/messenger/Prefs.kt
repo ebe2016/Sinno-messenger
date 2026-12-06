@@ -340,6 +340,140 @@ class Prefs(ctx: Context) {
             else -> "manual"
         })
 
+
+    // ---- A018 ----------------------------------------------------------------------------
+
+    // Reply delay: every automatic reply waits a random time (uniform) between these seconds,
+    // counted from the first unanswered message. Default 10 s to 1 minute.
+    var replyDelayMin: Int
+        get() = int("reply_delay_min", 10)
+        set(v) = put("reply_delay_min", v.coerceIn(0, 600))
+    var replyDelayMax: Int
+        get() = int("reply_delay_max", 60)
+        set(v) = put("reply_delay_max", v.coerceIn(0, 600))
+
+    // Save both ends together so min <= max always holds
+    fun setReplyDelay(min: Int, max: Int) {
+        val lo = minOf(min, max).coerceIn(0, 600)
+        val hi = maxOf(min, max).coerceIn(0, 600)
+        replyDelayMin = lo
+        replyDelayMax = hi
+    }
+
+    // Update check: "auto" (on app start and when the floating icon starts) or "manual"
+    var updateCheck: String
+        get() = str("update_check", "auto")
+        set(v) = put("update_check", if (v == "manual") "manual" else "auto")
+    var lastAutoCheck: Long
+        get() = long("update_last_auto", 0L)
+        set(v) = put("update_last_auto", v)
+    // Newest release the automatic check found (empty = none), and the one the user said Later to
+    var updateFoundTag: String
+        get() = str("update_found_tag", "")
+        set(v) = put("update_found_tag", v)
+    var updateFoundNotes: String
+        get() = str("update_found_notes", "")
+        set(v) = put("update_found_notes", v)
+    var updateNotified: String
+        get() = str("update_found_notified", "")
+        set(v) = put("update_found_notified", v)
+    var updateDismissed: String
+        get() = str("update_dismissed", "")
+        set(v) = put("update_dismissed", v)
+
+    // Profile (kept only on this phone)
+    var profName: String
+        get() = str("prof_name", "")
+        set(v) = put("prof_name", v.trim())
+    var profRole: String
+        get() = str("prof_role", "")
+        set(v) = put("prof_role", v.trim())
+    var profOffice: String
+        get() = str("prof_office", "")
+        set(v) = put("prof_office", v.trim())
+    var profPhone: String
+        get() = str("prof_phone", "")
+        set(v) = put("prof_phone", v.trim())
+    var profSignature: String
+        get() = str("prof_signature", "")
+        set(v) = put("prof_signature", v.trim())
+    var profAppendSignature: Boolean
+        get() = bool("prof_append_sig", false)
+        set(v) = put("prof_append_sig", v)
+
+    // PIN lock (salted hash only; the PIN itself is never stored)
+    var pinSalt: String
+        get() = str("pin_salt", "")
+        set(v) = put("pin_salt", v)
+    var pinHash: String
+        get() = str("pin_hash", "")
+        set(v) = put("pin_hash", v)
+    var locked: Boolean
+        get() = bool("locked", false) && pinHash.isNotEmpty()
+        set(v) = put("locked", v)
+    var pinFails: Int
+        get() = int("pin_fails", 0)
+        set(v) = put("pin_fails", v)
+    var pinLockUntil: Long
+        get() = long("pin_lock_until", 0L)
+        set(v) = put("pin_lock_until", v)
+
+    // Removes every saved AI key (used when the PIN is reset because it was forgotten)
+    fun clearApiKeys() {
+        val e = sp.edit()
+        sp.all.keys.filter { it.startsWith("key_") }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    // Settings backup: everything except secrets (AI keys, PIN, lock state), the downloaded
+    // knowledge text and the update bookkeeping. Each value keeps its type.
+    private fun backupSkips(k: String) =
+        k.startsWith("key_") || k.startsWith("pin_") || k == "locked" ||
+            k.startsWith("know") || k.startsWith("courses") || k.startsWith("update_found") ||
+            k == "update_dismissed" || k == "update_last_auto" ||
+            k.startsWith("prof_photo")
+
+    fun exportAll(): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        for ((k, v) in sp.all) {
+            if (backupSkips(k) || v == null) continue
+            val o = org.json.JSONObject()
+            when (v) {
+                is Boolean -> o.put("t", "b").put("v", v)
+                is Int -> o.put("t", "i").put("v", v)
+                is Long -> o.put("t", "l").put("v", v)
+                is Float -> o.put("t", "f").put("v", v.toDouble())
+                is String -> o.put("t", "s").put("v", v)
+                else -> continue
+            }
+            out.put(k, o)
+        }
+        return out
+    }
+
+    // Returns how many settings were restored
+    fun importAll(j: org.json.JSONObject): Int {
+        val e = sp.edit()
+        var n = 0
+        val keys = j.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (backupSkips(k)) continue
+            val o = j.optJSONObject(k) ?: continue
+            when (o.optString("t")) {
+                "b" -> e.putBoolean(k, o.optBoolean("v"))
+                "i" -> e.putInt(k, o.optInt("v"))
+                "l" -> e.putLong(k, o.optLong("v"))
+                "f" -> e.putFloat(k, o.optDouble("v").toFloat())
+                "s" -> e.putString(k, o.optString("v"))
+                else -> continue
+            }
+            n++
+        }
+        e.apply()
+        return n
+    }
+
     // ver005: which quick actions are shown (reply, pause, officer, course, toggle)
     fun quickAction(id: String): Boolean = bool("qa_$id", true)
     fun setQuickAction(id: String, on: Boolean) = put("qa_$id", on)

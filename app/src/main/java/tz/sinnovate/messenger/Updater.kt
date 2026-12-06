@@ -2,7 +2,7 @@
  * File: Updater.kt
  * Purpose: Lets SINNO MESSENGER update itself from the public GitHub releases repo.
  * What it does: Reads the latest release of ebe2016/sinno-messenger-releases, compares its
- *               version (e.g. ver003) with the installed one, downloads the APK, and hands it
+ *               version (e.g. A018, or an older ver017) with the installed one, downloads the APK, and hands it
  *               to Android's installer. If Android has not yet allowed this app to install
  *               apps, it opens that exact permission screen first (one switch to turn on).
  * Created: 2026-12-05
@@ -30,11 +30,11 @@ object Updater {
     // Latest release found online
     data class Release(val version: String, val apkUrl: String, val notes: String)
 
-    // [P001] Version number from text like "ver002" -> 2 (0 if none)
-    fun versionNumber(v: String): Int = Regex("(\\d+)").find(v)?.value?.toIntOrNull() ?: 0
+    // [P001] Version number from a tag: "A018" -> 18, "B001" -> 1000, old "ver017" -> 17 (0 if none)
+    fun versionNumber(v: String): Int = AppVersion.code(v)
 
-    fun installedVersion(ctx: Context): String =
-        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "ver000"
+    // The installed version as shown to people (A017, A018, …), taken from Android's versionCode
+    fun installedVersion(ctx: Context): String = AppVersion.installedLabel(ctx)
 
     // [P002] Ask GitHub for the latest release (call off the main thread)
     fun fetchLatest(): Release {
@@ -74,6 +74,8 @@ object Updater {
 
     // [P004] Download the APK straight into an install session and commit it (call off the main thread)
     fun downloadAndInstall(ctx: Context, apkUrl: String, onProgress: (Int) -> Unit) {
+        // Keep SINNO's floating icon out of the way while Android's installer is on screen
+        FloatingBubble.suppressUntil = System.currentTimeMillis() + 3 * 60_000L
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
@@ -150,9 +152,9 @@ object Updater {
                 if (confirm != null) act.startActivity(confirm)
                 null
             }
-            PackageInstaller.STATUS_SUCCESS -> "Update installed"
-            else -> "Update not installed (" + status + "): " +
-                (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled")
+            PackageInstaller.STATUS_SUCCESS -> { FloatingBubble.suppressUntil = 0L; "Update installed" }
+            else -> { FloatingBubble.suppressUntil = 0L; "Update not installed (" + status + "): " +
+                (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled") }
         }
     }
 }

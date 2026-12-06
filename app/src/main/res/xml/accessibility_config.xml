@@ -2,15 +2,15 @@
 <!--
   File: accessibility_config.xml
   Purpose: Settings for the SINNO MESSENGER Accessibility service (ver005).
-  What it does: Limits the service to WhatsApp and WhatsApp Business, lets it read the open chat
+  What it does: (A018: no longer limited to WhatsApp events, so the floating icon can notice other
+                windows. Chat content is still read only from WhatsApp.) Lets it read the open chat
                 window (including view ids) so the floating icon can reply to the chat on screen.
   Created: 2026-12-05
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:description="@string/a11y_desc"
-    android:notificationTimeout="200"
-    android:packageNames="com.whatsapp,com.whatsapp.w4b" />
+    android:notificationTimeout="100" />

@@ -76,6 +76,7 @@ class ChatStore(ctx: Context) {
         val line = JSONObject().put("time", System.currentTimeMillis())
             .put("chat", chat).put("kind", kind).put("text", text.take(500))
         logFile.appendText(line.toString() + "\n")
+        if (kind == "OUT" || kind == "IN") Stats.note(app, kind, chat)
         val lines = logFile.readLines()
         if (lines.size > 400) logFile.writeText(lines.takeLast(300).joinToString("\n") + "\n")
     }

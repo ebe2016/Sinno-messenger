@@ -80,6 +80,14 @@ object UiKit {
         bar.addView(iconButton(act, R.drawable.ic_gear, "Options") {
             showTitleGearSheet(act, onGear)
         })
+        val ver = TextView(act).apply {
+            text = AppVersion.installedLabel(act)
+            setTextColor(0xCCFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setPadding(dp(act, 2), 0, dp(act, 2), 0)
+        }
+        InfoMode.mark(ver, "version")
+        bar.addView(ver)
         root.addView(bar, full())
         val banner = TextView(act).apply {
             tag = "sinno_info_banner"
@@ -107,6 +115,7 @@ object UiKit {
         host.contentRoot = root
         host.overlay = false
         host.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addPinGate(act, host)
         act.setContentView(host)
         bindInfoChrome(act) { applyInfoChrome(act, root) }
         return content
@@ -190,6 +199,8 @@ object UiKit {
         }
         InfoMode.mark(reset, "text_size_gear")
         box.addView(reset)
+        updateModeRows(act, box)
+        replyDelayRows(act, box)
         if (onGear != null) {
             box.addView(button(act, "Settings", primary = true, onClick = onGear))
         }
@@ -200,9 +211,139 @@ object UiKit {
             addView(box)
         }
         android.app.AlertDialog.Builder(act)
-            .setView(wrap)
+            .setView(ScrollView(act).apply { addView(wrap) })
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    // A018: "Check for updates: Automatic / Manual" (same pref as the floating panel's gear)
+    fun updateModeRows(ctx: Context, parent: LinearLayout) {
+        val prefs = Prefs(ctx)
+        val title = label(ctx, "Check for updates", 1f, true, GREEN_DARK).apply {
+            setPadding(0, dp(ctx, 12), 0, 0)
+        }
+        InfoMode.mark(title, "update_mode")
+        parent.addView(title)
+        parent.addView(label(ctx,
+            "Automatic looks for a newer SINNO when the app or the floating icon starts and shows an Install prompt. Manual only checks when you tap Check for update.",
+            0.85f, false, MUTED))
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        fun fill() {
+            row.removeAllViews()
+            listOf("auto" to "Automatic", "manual" to "Manual").forEach { (id, text) ->
+                val b = button(ctx, text, primary = prefs.updateCheck == id) {
+                    prefs.updateCheck = id
+                    fill()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { setMargins(0, dp(ctx, 6), dp(ctx, 4), 0) }
+                InfoMode.mark(b, if (id == "auto") "update_auto" else "update_manual")
+                row.addView(b)
+            }
+        }
+        fill()
+        parent.addView(row)
+    }
+
+    // A018: reply delay (seconds): one random wait per reply, between Shortest and Longest.
+    // The same two prefs are edited from the reply gear and every title-bar gear.
+    fun replyDelayRows(ctx: Context, parent: LinearLayout) {
+        val prefs = Prefs(ctx)
+        val title = label(ctx, "Reply delay", 1f, true, GREEN_DARK).apply { setPadding(0, dp(ctx, 12), 0, 0) }
+        InfoMode.mark(title, "reply_delay")
+        parent.addView(title)
+        val note = label(ctx, "", 0.85f, false, MUTED)
+        val minV = label(ctx, "", 1.05f, true, INK)
+        val maxV = label(ctx, "", 1.05f, true, INK)
+        fun refresh() {
+            minV.text = "${prefs.replyDelayMin} s"
+            maxV.text = "${prefs.replyDelayMax} s"
+            note.text = "Each automatic reply waits a random time between ${prefs.replyDelayMin} and ${prefs.replyDelayMax} seconds " +
+                "(a new random time every reply). Reading, writing and typing all happen inside that wait. " +
+                "SINNO cannot show WhatsApp's \"typing…\" to the customer while it waits."
+        }
+        fun line(name: String, v: TextView, step: (Int) -> Unit): LinearLayout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(ctx, name, 0.95f, false, INK), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(smallButton(ctx, "▼") { step(-5) })
+            v.gravity = Gravity.CENTER
+            v.minWidth = dp(ctx, 56)
+            addView(v)
+            addView(smallButton(ctx, "▲") { step(5) })
+        }
+        parent.addView(line("Shortest", minV) { d ->
+            prefs.replyDelayMin = (prefs.replyDelayMin + d).coerceIn(0, prefs.replyDelayMax)
+            refresh()
+        })
+        parent.addView(line("Longest", maxV) { d ->
+            prefs.replyDelayMax = (prefs.replyDelayMax + d).coerceIn(prefs.replyDelayMin, 600)
+            refresh()
+        })
+        parent.addView(note)
+        parent.addView(button(ctx, "Reset to 10 s – 1 min", primary = false) {
+            prefs.setReplyDelay(10, 60)
+            refresh()
+        })
+        refresh()
+    }
+
+    // A018: when the PIN lock is on, a cover asks for the PIN before any SINNO screen can be used
+    private fun addPinGate(act: Activity, host: FrameLayout) {
+        val prefs = Prefs(act)
+        if (!prefs.locked) return
+        val cover = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(BG)
+            isClickable = true
+            val p = dp(act, 28)
+            setPadding(p, p, p, p)
+        }
+        cover.addView(label(act, "🔒  SINNO MESSENGER is locked", 1.3f, true, GREEN_DARK))
+        cover.addView(label(act, "Enter your PIN to sign in on this phone.", 1f, false, MUTED).apply {
+            setPadding(0, dp(act, 6), 0, dp(act, 12))
+        })
+        val pin = EditText(act).apply {
+            hint = "PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize(act) * 1.3f)
+            gravity = Gravity.CENTER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+        }
+        cover.addView(pin)
+        val msg = label(act, "", 0.9f, false, RED)
+        cover.addView(msg)
+        fun unlock() {
+            val wait = Profile.lockoutSeconds(prefs)
+            if (wait > 0) {
+                msg.text = "Too many wrong tries. Wait $wait s."
+            } else if (Profile.checkPin(prefs, pin.text.toString())) {
+                prefs.locked = false
+                (act.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .hideSoftInputFromWindow(pin.windowToken, 0)
+                host.removeView(cover)
+                android.widget.Toast.makeText(act, "Unlocked", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                val w2 = Profile.lockoutSeconds(prefs)
+                msg.text = if (w2 > 0) "Wrong PIN. Wait $w2 s before trying again." else "Wrong PIN"
+                pin.setText("")
+            }
+        }
+        cover.addView(button(act, "Unlock") { unlock() })
+        cover.addView(button(act, "Forgot PIN?", primary = false) {
+            android.app.AlertDialog.Builder(act)
+                .setTitle("Reset the PIN?")
+                .setMessage("This removes the PIN and also erases the AI keys saved on this phone, so nobody else can use them. Your other settings stay. You can set a new PIN and enter the keys again.")
+                .setPositiveButton("Reset") { _, _ ->
+                    Profile.resetForgotten(prefs)
+                    host.removeView(cover)
+                    android.widget.Toast.makeText(act, "PIN removed and AI keys erased", android.widget.Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        })
+        host.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private fun smallButton(ctx: Context, s: String, onClick: () -> Unit): Button =

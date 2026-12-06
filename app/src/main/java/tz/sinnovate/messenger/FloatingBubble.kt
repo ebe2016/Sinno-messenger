@@ -22,6 +22,8 @@
  *               ver009: compact gears on configurable controls; pause length; reply button
  *               disabled until a chat is open; Check WhatsApp group quick action.
  *               ver014: default is show on all apps; gear/Settings choose all vs WhatsApp only.
+ *               A018: ☰ modules drawer, profile menu, ⋮ window layout, version at the top right, sleep gear on
+ *               the top card, reply delay, automatic update prompt, and it steps aside for other windows.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -35,6 +37,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.text.InputType
@@ -52,6 +55,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
@@ -70,6 +74,10 @@ class FloatingBubble(private val svc: WaListenerService) {
     companion object {
         // [P001] Permission checks used by Settings and by the icon itself
         fun canOverlay(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
+
+        // A018: while Android's installer is on screen (set by Updater) SINNO keeps its icon away
+        @Volatile
+        var suppressUntil = 0L
 
         @Suppress("DEPRECATION")
         fun hasUsageAccess(ctx: Context): Boolean {
@@ -133,6 +141,15 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var infoBtnView: TextView? = null
     private var infoBanner: TextView? = null
     private var infoListener: (() -> Unit)? = null
+    // A018
+    private var page: String? = null              // sleep, stats, hours, about (null = the tabs)
+    private var shellView: FrameLayout? = null
+    private var headView: View? = null
+    private var updateHost: LinearLayout? = null
+    private var sheetKind: String? = null
+    private var sheetScrim: View? = null
+    private var sheetView: View? = null
+    private var lastLocked = false
 
     private fun dp(v: Int): Int = (v * svc.resources.displayMetrics.density).toInt()
     private fun size(): Float = sessionSize ?: prefs.panelTextSize
@@ -142,12 +159,20 @@ class FloatingBubble(private val svc: WaListenerService) {
         if (running) return
         running = true
         lastQuery = System.currentTimeMillis() - 10 * 60_000
+        // A018: step aside the moment another app or system window (screenshot preview,
+        // installer, share sheet…) comes to the front, not only at the next 1.5 s check
+        WaAccessibilityService.onWindowChange = {
+            main.post { if (running) try { update() } catch (_: Exception) { } }
+        }
+        // A018: quietly check for a newer version when the floating icon starts (Automatic mode)
+        UpdateCheck.auto(svc) { main.post { refreshUpdateBanner() } }
         main.post(tick)
     }
 
     fun stop() {
         running = false
         main.removeCallbacks(tick)
+        WaAccessibilityService.onWindowChange = null
         hideAll()
     }
 
@@ -170,11 +195,50 @@ class FloatingBubble(private val svc: WaListenerService) {
         if (hasUsageAccess(svc)) readForeground()
         if (blockedByLockOrSystem()) { hideAll(); return }
         if (prefs.bubbleMode == "whatsapp" && !whatsAppInFront()) { hideAll(); return }
+        when (fit()) {
+            Fit.NONE -> { hideAll(); return }
+            Fit.BUBBLE -> if (panelView != null) minimize()   // panel folds into the small icon
+            Fit.FULL -> { }
+        }
         if (bubbleView == null && panelView == null) showBubble()
+        if (panelView != null && prefs.locked != lastLocked) {
+            lastLocked = prefs.locked
+            renderBody()
+            refreshUpdateBanner()
+        }
         refreshBadge()
         refreshOpenChat()
         if (prefs.bubbleLockScreen) LockNotify.sync(svc)
     }
+
+    // A018: what may SINNO draw right now?
+    //   FULL   – WhatsApp or SINNO itself is in front: icon or panel
+    //   BUBBLE – another normal app is in front and the icon is set to show on all apps: only the
+    //            small draggable icon (an open panel folds into it so it cannot block that app)
+    //   NONE   – the installer, a permission dialog, the share sheet, the screenshot preview or
+    //            another system window is up (or an update is installing): draw nothing at all
+    private enum class Fit { FULL, BUBBLE, NONE }
+
+    private fun fit(): Fit {
+        if (System.currentTimeMillis() < suppressUntil) return Fit.NONE
+        val a11y = WaAccessibilityService.instance
+        val pkg = (a11y?.currentPkg() ?: fgPkg)?.lowercase()
+        val cls = a11y?.currentClass() ?: ""
+        if (pkg != null && isBlockedWindow(pkg, cls)) return Fit.NONE
+        if (a11y?.systemUiBlocking() == true) return Fit.NONE
+        val usage = fgPkg?.lowercase()
+        if (usage != null && isBlockedWindow(usage, "")) return Fit.NONE
+        if (pkg == null) return Fit.FULL
+        val mine = pkg == WaListenerService.WA || pkg == WaListenerService.WAB || pkg == svc.packageName.lowercase()
+        if (mine) return Fit.FULL
+        return if (prefs.bubbleMode == "all") Fit.BUBBLE else Fit.NONE
+    }
+
+    private fun isBlockedWindow(pkg: String, cls: String): Boolean =
+        pkg.contains("packageinstaller") || pkg.contains("permissioncontroller") ||
+            pkg.contains("intentresolver") ||
+            cls.contains("ChooserActivity") || cls.contains("ResolverActivity") ||
+            cls.contains("Screenshot", ignoreCase = true)
 
     private fun whatsAppInFront(): Boolean {
         if (fgPkg == WaListenerService.WA || fgPkg == WaListenerService.WAB) return true
@@ -200,7 +264,7 @@ class FloatingBubble(private val svc: WaListenerService) {
 
     // Enable/disable "SINNO, reply to this chat" as the user enters or leaves a chat
     private fun refreshOpenChat() {
-        if (panelView == null || gearOpen) return
+        if (panelView == null || gearOpen || page != null || prefs.locked) return
         val name = WaAccessibilityService.instance?.readOpenChat()?.name
         if (name == lastOpenChatName) return
         lastOpenChatName = name
@@ -243,7 +307,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             elevation = dp(6).toFloat()
             contentDescription = "SINNO-MSG"
         }
-        box.addView(circle, FrameLayout.LayoutParams(dp(56), dp(56)).apply { setMargins(dp(4), dp(6), dp(6), dp(4)) })
+        box.addView(circle, FrameLayout.LayoutParams(dp(48), dp(48)).apply { setMargins(dp(3), dp(5), dp(5), dp(3)) })
         val b = TextView(ctx).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -259,12 +323,12 @@ class FloatingBubble(private val svc: WaListenerService) {
 
         val screenW = svc.resources.displayMetrics.widthPixels
         val lp = overlayParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            x = if (prefs.bubbleX < 0) screenW - dp(70) else prefs.bubbleX
+            x = if (prefs.bubbleX < 0) screenW - dp(58) else prefs.bubbleX
             y = prefs.bubbleY
         }
         dragOrTap(box, lp, onTap = { openPanel() }, onDrop = {
             // Snap to the nearest side and remember the place
-            lp.x = if (lp.x + dp(33) < screenW / 2) 0 else screenW - dp(66)
+            lp.x = if (lp.x + dp(28) < screenW / 2) 0 else screenW - dp(56)
             safeUpdate(box, lp)
             prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
         })
@@ -316,19 +380,27 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun minimize() {
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView = null; panelParams = null; body = null
+        dropShell()
         showBubble()
+    }
+
+    private fun dropShell() {
+        shellView = null; headView = null; updateHost = null
+        sheetView = null; sheetScrim = null; sheetKind = null
     }
 
     private fun hideAll() {
         bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         bubbleView = null; panelView = null; panelParams = null; body = null; badge = null
+        dropShell()
     }
 
     // [P008] Panel layout: "float" (movable card), "half" (bottom half, squeezable) or "full"
     private fun mode(): String = prefs.panelMode
 
     private fun buildPanel() {
+        sheetView = null; sheetScrim = null; sheetKind = null
         val dm = svc.resources.displayMetrics
         val m = mode()
         val root = LinearLayout(ctx).apply {
@@ -342,39 +414,65 @@ class FloatingBubble(private val svc: WaListenerService) {
             clipToOutline = true
         }
 
-        // Header: ⠿ drag handle · title · gear · half screen · full screen · minimize
+        // Header: ☰ modules · ⠿ drag handle · title · i · gear · profile · ⋮ (window layout) · minimize,
+        // with the version in small type at the very top right (A018)
         val head = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(GREEN_DARK)
-            setPadding(dp(10), dp(6), dp(4), dp(6))
+            setPadding(dp(4), dp(9), dp(2), dp(6))
         }
+        val menuBtn = imgBtn(R.drawable.ic_menu, "Modules", sheetKind == "drawer") { toggleDrawer() }
+        InfoMode.mark(menuBtn, "header_menu")
+        head.addView(menuBtn)
         val handle = text("⠿", 20f, Color.WHITE, true).apply {
-            setPadding(dp(4), 0, dp(10), 0)
+            setPadding(dp(2), 0, dp(6), 0)
             contentDescription = if (m == "half") "Drag up or down to resize" else "Drag to move"
         }
         InfoMode.mark(handle, "header_drag")
         head.addView(handle)
-        head.addView(text("SINNO-MSG", size() + 2f, Color.WHITE, true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val title = text("SINNO-MSG", minOf(size() + 1f, 16f), Color.WHITE, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        InfoMode.mark(title, "header_drag")
+        head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val iBtn = InfoMode.infoButton(ctx, true, onDark = true) { applyInfoChrome() }
+        (iBtn.layoutParams as? ViewGroup.MarginLayoutParams)?.rightMargin = dp(2)
         InfoMode.mark(iBtn, "info")
         infoBtnView = iBtn
         head.addView(iBtn)
-        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { gearOpen = !gearOpen; renderBody(); rebuildHeaderLater() }
+        val gearBtn = imgBtn(R.drawable.ic_gear, "Settings", gearOpen) { closeSheet(); gearOpen = !gearOpen; page = null; setPanelFocusable(false); renderBody(); rebuildHeaderLater() }
         InfoMode.mark(gearBtn, "header_gear")
-        val halfBtn = imgBtn(R.drawable.ic_half, "Half screen", m == "half") {
-            prefs.panelMode = if (m == "half") "float" else "half"; rebuildPanel()
+        head.addView(gearBtn)
+        val profBtn = profileButton()
+        head.addView(profBtn)
+        val moreBtn = imgBtn(R.drawable.ic_more, "Window layout", sheetKind == "more") {
+            openSheet("more", left = false, widthDp = 190, topPx = headHeight()) { box ->
+                box.addView(menuItem(if (m == "half") "▭  Floating card" else "◫  Half screen", "header_half") {
+                    prefs.panelMode = if (m == "half") "float" else "half"; rebuildPanel()
+                })
+                box.addView(menuItem(if (m == "full") "▭  Floating card" else "⛶  Full screen", "header_full") {
+                    prefs.panelMode = if (m == "full") "float" else "full"; rebuildPanel()
+                })
+            }
         }
-        InfoMode.mark(halfBtn, "header_half")
-        val fullBtn = imgBtn(if (m == "full") R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen, "Full screen", false) {
-            prefs.panelMode = if (m == "full") "float" else "full"; rebuildPanel()
-        }
-        InfoMode.mark(fullBtn, "header_full")
+        InfoMode.mark(moreBtn, "header_more")
+        head.addView(moreBtn)
         val minBtn = imgBtn(R.drawable.ic_minimize, "Minimize", false) { minimize() }
         InfoMode.mark(minBtn, "header_min")
-        head.addView(gearBtn); head.addView(halfBtn); head.addView(fullBtn); head.addView(minBtn)
-        root.addView(head)
+        head.addView(minBtn)
+        val headWrap = FrameLayout(ctx).apply { setBackgroundColor(GREEN_DARK) }
+        headWrap.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val ver = text(AppVersion.installedLabel(svc), 8f, 0xCCFFFFFF.toInt(), false)
+        InfoMode.mark(ver, "version")
+        headWrap.addView(ver, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END).apply { setMargins(0, dp(1), dp(6), 0) })
+        headView = headWrap
+        root.addView(headWrap)
+        val upHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        updateHost = upHost
+        root.addView(upHost)
+        refreshUpdateBanner()
 
         val banner = TextView(ctx).apply {
             text = "Info mode: tap any button to see what it does"
@@ -418,7 +516,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                     if (btn != null && InfoMode.inView(btn, ev)) {
                         InfoMode.toggle(); applyInfoChrome(); return true
                     }
-                    val hit = InfoMode.findAt(root, ev.rawX, ev.rawY)
+                    val hit = InfoMode.findAt(shell, ev.rawX, ev.rawY)
                     val key = hit?.let { InfoMode.keyOf(it) }
                     if (key != null) InfoMode.showHelp(ctx, key, true)
                     else { InfoMode.exit(); applyInfoChrome() }
@@ -428,6 +526,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             }
         }
         shell.addView(intercept, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        shellView = shell
         applyInfoChrome()
         infoListener?.let { InfoMode.removeOnChange(it) }
         infoListener = { applyInfoChrome() }
@@ -449,13 +548,18 @@ class FloatingBubble(private val svc: WaListenerService) {
         when (m) {
             "float" -> {
                 dragOrTap(handle, lp, onTap = null, onDrop = null, window = shell)
+                dragOrTap(title, lp, onTap = null, onDrop = null, window = shell)
                 resizeWith(grip, lp, shell, widthToo = true) { prefs.panelW = lp.width; prefs.panelH = lp.height }
             }
-            "half" -> resizeWith(handle, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
+            "half" -> {
+                resizeWith(handle, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
+                resizeWith(title, lp, shell, widthToo = false, fromTop = true) { prefs.halfH = lp.height }
+            }
         }
         try {
             wm.addView(shell, lp)
             panelView = shell; panelParams = lp
+            if (page == "sleep" || groupGearOpen || sleepNowOpen) setPanelFocusable(true)
         } catch (_: Exception) {
             panelView = null; panelParams = null; body = null
             promptOverlayMissing()
@@ -508,7 +612,9 @@ class FloatingBubble(private val svc: WaListenerService) {
     private fun renderBody() {
         val b = body ?: return
         b.removeAllViews()
+        if (prefs.locked) { renderLocked(b); return }
         if (gearOpen) { renderGear(b); return }
+        page?.let { renderPage(b, it); return }
 
         val off = store.officerList()
         val wait = store.waiting()
@@ -589,13 +695,22 @@ class FloatingBubble(private val svc: WaListenerService) {
                 "Send mode: Manual  -  SINNO writes the reply; you tap Send",
                 size() - 2f, MUTED, false))
         }
-        SleepSchedule.statusLine(prefs)?.let { line ->
-            head.addView(text(line, size() - 1f, if (SleepSchedule.isSleeping(prefs)) RED else MUTED, true)
-                .apply { setPadding(0, dp(6), 0, 0) })
-        }
+        // A018: the ONE place that says whether SINNO is sleeping (it used to repeat in three places)
+        val sleepingNow = SleepSchedule.skipNote(prefs) != null
+        head.addView(text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
+            size() - 1f, if (sleepingNow) RED else MUTED, sleepingNow).apply { setPadding(0, dp(6), 0, 0) })
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         addPostCheckViews(head)
-        b.addView(head)
+        // gear in the card's top-right corner opens the sleep editor directly
+        head.setPadding(dp(12), dp(10), dp(40), dp(10))
+        val headWrap = FrameLayout(ctx)
+        headWrap.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val sleepGear = tinyGear("Sleep schedule") { openPage("sleep") }
+        InfoMode.mark(sleepGear, "sleep_card_gear")
+        headWrap.addView(sleepGear, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END)
+            .apply { setMargins(0, dp(4), dp(4), 0) })
+        b.addView(headWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, 0, 0, dp(10)) })
 
         if (prefs.quickAction("reply")) {
             val chatOpen = open != null
@@ -662,11 +777,6 @@ class FloatingBubble(private val svc: WaListenerService) {
             b.addView(slp)
         }
         if (sleepNowOpen && !SleepSchedule.overrideActive(prefs)) b.addView(sleepNowPicker())
-        b.addView(withTinyGear(
-            text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
-                size() - 1f, if (SleepSchedule.isSleeping(prefs)) RED else MUTED, SleepSchedule.isSleeping(prefs)),
-            "Sleep schedule", gearHelp = "sleep_gear") { sleepGearOpen = !sleepGearOpen; renderBody() })
-        if (sleepGearOpen) b.addView(sleepPicker())
         if (prefs.quickAction("officer")) {
             val offBtn = pill("🧑‍💼  Send to Officer list", false) {
                 val chat = WaAccessibilityService.instance?.readOpenChat()
@@ -756,6 +866,7 @@ class FloatingBubble(private val svc: WaListenerService) {
             })
         }
         wrap.addView(box)
+        wrap.addView(replyDelayCard())
 
         val after = card()
         after.addView(section("After replying: check WhatsApp group", GREEN_DARK))
@@ -998,6 +1109,9 @@ class FloatingBubble(private val svc: WaListenerService) {
         if (hist.none { it.role == "user" }) {
             hist = store.history(store.keyForName(chat.name, chat.pkg))
             if (hist.isEmpty()) return toast("No customer message visible – scroll to the latest messages")
+        } else {
+            // A018: include earlier unanswered messages SINNO stored that have scrolled off screen
+            hist = FollowUp.mergeVisible(hist, store.history(store.keyForName(chat.name, chat.pkg)))
         }
         quickBusy = true
         val sleepNote = SleepSchedule.skipNote(prefs)
@@ -1008,11 +1122,13 @@ class FloatingBubble(private val svc: WaListenerService) {
         io.execute {
             try {
                 CourseData.refreshIfStale(prefs)
-                val system = AiClient.systemFor(prefs, chat.name, false, hist) + if (courseOnly)
+                val system = AiClient.systemFor(prefs, chat.name, false, hist) +
+                    FollowUp.directive(FollowUp.trailing(hist)) + if (courseOnly)
                     "\nTASK NOW: reply with one or two short sentences and the single most relevant course link " +
                     "from the knowledge base (the course the customer asks about or the advert they came from)." else ""
                 val (_, raw) = AiClient.askWithFallback(prefs, system, hist)
-                val (text, officer) = AiClient.splitOfficer(raw)
+                val (text0, officer) = AiClient.splitOfficer(raw)
+                val text = Profile.withSignature(prefs, text0)
                 main.post {
                     val key = store.keyForName(chat.name, chat.pkg)
                     if (officer) store.noteOfficer(key, chat.name, chat.pkg,
@@ -1080,8 +1196,10 @@ class FloatingBubble(private val svc: WaListenerService) {
             upd.addView(text(msg, size() - 1f, if (msg.startsWith("Could not")) RED else MUTED, false)
                 .apply { setPadding(0, dp(4), 0, 0) })
         }
+        updateModeRows(upd)
         upd.addView(pill(if (updateBusy) "Checking…" else "Check for updates", true) { checkForUpdates() })
         b.addView(upd)
+        b.addView(replyDelayCard())
         val fl = card()
         fl.addView(section("Floating icon", GREEN_DARK))
         fl.addView(text("Show on all apps (default), or only while WhatsApp is open.", size() - 2f, MUTED, false))
@@ -1276,9 +1394,9 @@ class FloatingBubble(private val svc: WaListenerService) {
         setImageResource(icon)
         setColorFilter(Color.WHITE)
         contentDescription = desc
-        setPadding(dp(9), dp(8), dp(9), dp(8))
+        setPadding(dp(6), dp(7), dp(6), dp(7))
         if (active) background = GradientDrawable().apply { setColor(0x33FFFFFF); cornerRadius = dp(8).toFloat() }
-        layoutParams = LinearLayout.LayoutParams(dp(42), dp(40))
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(36))
         setOnClickListener { onClick() }
     }
 
@@ -1389,8 +1507,9 @@ class FloatingBubble(private val svc: WaListenerService) {
         io.execute {
             val result = try {
                 CourseData.refreshIfStale(prefs)
-                val hist = store.history(chatKey)
-                val (_, raw) = AiClient.askWithFallback(prefs, AiClient.systemFor(prefs, name, false, hist), hist)
+                val hist = FollowUp.window(store.history(chatKey), prefs.historySize)
+                val (_, raw) = AiClient.askWithFallback(prefs,
+                    AiClient.systemFor(prefs, name, false, hist) + FollowUp.directive(FollowUp.trailing(hist)), hist)
                 AiClient.splitOfficer(raw).first
             } catch (e: Exception) {
                 "AI failed: ${e.message}"
@@ -1811,6 +1930,419 @@ class FloatingBubble(private val svc: WaListenerService) {
             }
         })
         return box
+    }
+
+    // ======================= A018: drawer, menus, pages =======================
+
+    private fun headHeight(): Int = headView?.height?.takeIf { it > 0 } ?: dp(46)
+
+    // Install prompt strip under the title bar when the automatic check found a newer version
+    private fun refreshUpdateBanner() {
+        val h = updateHost ?: return
+        h.removeAllViews()
+        if (prefs.locked) return
+        val tag = UpdateCheck.pending(svc) ?: return
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0x33128C7E)
+            setPadding(dp(10), dp(4), dp(6), dp(4))
+        }
+        row.addView(text("⬆  Update $tag is ready", size() - 1f, GREEN_DARK, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(chip("Install", true) {
+            main.post { minimize(); SettingsActivity.launchCheck(svc) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(dp(4), 0, 0, 0) })
+        row.addView(chip("Later", false) {
+            UpdateCheck.later(svc)
+            refreshUpdateBanner()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(dp(4), 0, 0, 0) })
+        InfoMode.mark(row, "update_banner")
+        h.addView(row)
+    }
+
+    // A small panel over the body: left = modules drawer, right = a dropdown menu. Tap outside to close.
+    private fun openSheet(kind: String, left: Boolean, widthDp: Int, topPx: Int, build: (LinearLayout) -> Unit) {
+        val sh = shellView ?: return
+        val same = sheetKind == kind
+        closeSheet()
+        if (same) return
+        sheetKind = kind
+        val scrim = View(ctx).apply {
+            setBackgroundColor(0x44000000)
+            setOnClickListener { closeSheet() }
+        }
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE); cornerRadius = dp(12).toFloat(); setStroke(dp(1), 0x22000000)
+            }
+            elevation = dp(16).toFloat()
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        build(box)
+        val scroll = ScrollView(ctx).apply { addView(box) }
+        val maxW = (sh.width.takeIf { it > 0 } ?: dp(340)) - dp(16)
+        val lp = FrameLayout.LayoutParams(minOf(dp(widthDp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT,
+            (if (left) Gravity.START else Gravity.END) or Gravity.TOP).apply { setMargins(dp(6), topPx + dp(4), dp(6), dp(6)) }
+        val at = maxOf(0, sh.childCount - 1)            // below the info-mode catcher
+        sh.addView(scrim, at, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            .apply { topMargin = topPx })
+        sh.addView(scroll, at + 1, lp)
+        sheetScrim = scrim
+        sheetView = scroll
+        applyInfoChrome()
+    }
+
+    private fun closeSheet() {
+        val sh = shellView
+        if (sh != null) {
+            sheetScrim?.let { sh.removeView(it) }
+            sheetView?.let { sh.removeView(it) }
+        }
+        sheetScrim = null; sheetView = null; sheetKind = null
+    }
+
+    private fun menuItem(label: String, help: String, enabled: Boolean = true, sub: String? = null,
+                         onTap: () -> Unit): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(10), dp(9), dp(10), dp(9))
+        addView(text(label, size(), if (enabled) INK else MUTED, true))
+        if (sub != null) addView(text(sub, size() - 3f, MUTED, false))
+        alpha = if (enabled) 1f else 0.7f
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        InfoMode.mark(this, help)
+        setOnClickListener { closeSheet(); onTap() }
+    }
+
+    private fun menuHeading(s: String): TextView =
+        text(s, size() - 2f, GREEN_DARK, true).apply { setPadding(dp(10), dp(8), dp(10), dp(2)) }
+
+    // --- navigation ---
+    private fun goTab(id: String) {
+        val was = gearOpen || page != null
+        gearOpen = false; page = null
+        prefs.panelTab = id
+        listGearOpen = false
+        SwipeRevealRow.closeOpen()
+        sleepNowOpen = false
+        setPanelFocusable(false)
+        if (was) rebuildPanel() else renderBody()
+    }
+
+    private fun openPage(name: String) {
+        val was = gearOpen
+        gearOpen = false
+        page = name
+        sleepNowOpen = false
+        setPanelFocusable(name == "sleep")
+        if (was) rebuildPanel() else renderBody()
+    }
+
+    // Our own screens would sit under the panel, so fold the panel into the icon first
+    private fun openApp(block: () -> Unit) {
+        main.post { minimize(); block() }
+    }
+
+    private fun toggleDrawer() = openSheet("drawer", left = true, widthDp = 250, topPx = headHeight()) { box ->
+        box.addView(text("SINNO MESSENGER", size() + 1f, GREEN_DARK, true).apply { setPadding(dp(10), dp(4), dp(10), 0) })
+        box.addView(text("Version " + AppVersion.installedLabel(svc), size() - 3f, MUTED, false)
+            .apply { setPadding(dp(10), 0, dp(10), dp(6)) })
+        if (prefs.locked) {
+            box.addView(menuItem("🔒  Locked – unlock with PIN", "drawer_unlock") { openApp { ProfileActivity.open(svc) } })
+            return@openSheet
+        }
+        box.addView(menuItem("⚡  Quick actions", "drawer_quick") { goTab("quick") })
+        box.addView(menuItem("🧑‍💼  Officer list", "drawer_officer") { goTab("officer") })
+        box.addView(menuItem("⏳  Waiting", "drawer_waiting") { goTab("waiting") })
+        box.addView(menuItem("😴  Sleep schedule", "drawer_sleep") { openPage("sleep") })
+        box.addView(menuItem("👥  Group check", "drawer_group") {
+            goTab("quick"); groupGearOpen = true; setPanelFocusable(true); renderBody()
+        })
+        box.addView(menuItem("🤖  Auto-reply / Send mode", "drawer_send") {
+            goTab("quick"); sendModeOpen = true; renderBody()
+        })
+        box.addView(menuItem("📚  Knowledge / AI", "drawer_knowledge") { openApp { SettingsActivity.open(svc, "knowledge") } })
+        box.addView(menuItem("⬆  Updates", "drawer_updates") {
+            page = null; gearOpen = true; setPanelFocusable(false); rebuildPanel()
+        })
+        box.addView(menuItem("⚙  Settings", "drawer_settings") { openApp { SettingsActivity.open(svc) } })
+        box.addView(menuItem("ℹ  Help / Info", "drawer_help", sub = "Turns on Info mode: tap any control to read what it does") {
+            InfoMode.enter()
+        })
+        box.addView(menuItem("About", "drawer_about") { openPage("about") })
+    }
+
+    // --- profile icon ---
+    private fun profileButton(): View {
+        val bmp = Profile.loadPhoto(svc)
+        if (bmp == null) {
+            val b = imgBtn(R.drawable.ic_profile, if (prefs.locked) "Profile (locked)" else "Profile", sheetKind == "profile") { openProfileMenu() }
+            InfoMode.mark(b, "header_profile")
+            return b
+        }
+        val d = dp(28)
+        return ImageView(ctx).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Profile"
+            layoutParams = LinearLayout.LayoutParams(d, d).apply { setMargins(dp(4), 0, dp(4), 0) }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) { outline.setOval(0, 0, view.width, view.height) }
+            }
+            clipToOutline = true
+            setOnClickListener { openProfileMenu() }
+            InfoMode.mark(this, "header_profile")
+        }
+    }
+
+    private fun openProfileMenu() = openSheet("profile", left = false, widthDp = 270, topPx = headHeight()) { box ->
+        box.addView(text(prefs.profName.ifBlank { "Profile" }, size() + 1f, GREEN_DARK, true)
+            .apply { setPadding(dp(10), dp(4), dp(10), 0) })
+        box.addView(text(Profile.summary(prefs), size() - 3f, MUTED, false).apply { setPadding(dp(10), 0, dp(10), dp(6)) })
+        if (prefs.locked) {
+            box.addView(menuItem("🔓  Unlock with PIN", "profile_lock", sub = "Sign back in on this phone") {
+                openApp { ProfileActivity.open(svc) }
+            })
+            return@openSheet
+        }
+        box.addView(menuItem("👤  Profile setup", "profile_setup", sub = "Name, role, office, phone, photo, signature") {
+            openApp { ProfileActivity.open(svc, "profile") }
+        })
+        if (Profile.hasPin(prefs)) {
+            box.addView(menuItem("🔒  Lock (sign out)", "profile_lock", sub = "Asks for your PIN to open SINNO again") {
+                prefs.locked = true
+                lastLocked = true
+                toast("Locked")
+                renderBody()
+                refreshUpdateBanner()
+            })
+        } else {
+            box.addView(menuItem("🔒  Lock with a PIN", "profile_lock", sub = "Set a PIN first (sign in / sign out on this phone)") {
+                openApp { ProfileActivity.open(svc, "pin") }
+            })
+        }
+        box.addView(menuItem("☁  Sign in to SINNOVATE account", "profile_signin", enabled = false,
+            sub = "Coming soon – not available yet") {
+            toast("Coming soon: there is no SINNOVATE account service yet. Nothing is sent anywhere.")
+        })
+        box.addView(menuHeading("Tools"))
+        box.addView(menuItem("📊  Daily stats", "profile_stats", sub = "Replies sent, waiting, answered today") { openPage("stats") })
+        box.addView(menuItem("🕒  Working hours summary", "profile_hours", sub = "When SINNO answers and when it sleeps") { openPage("hours") })
+        box.addView(menuItem("📄  Export Waiting / answered (CSV)", "profile_export", sub = "Saved to Downloads/SINNO") { exportCsvNow() })
+        box.addView(menuItem("💾  Back up settings to a file", "profile_backup", sub = "No AI keys or PIN inside") { backupNow() })
+        box.addView(menuItem("♻  Restore settings from a file", "profile_restore", sub = "Opens a file picker") {
+            openApp { ProfileActivity.open(svc, "backup") }
+        })
+        box.addView(menuHeading("Coming soon"))
+        box.addView(menuItem("👥  Team / several officers", "profile_soon", enabled = false, sub = "Coming soon") { toast("Coming soon") })
+        box.addView(menuItem("📈  Weekly report", "profile_soon", enabled = false, sub = "Coming soon") { toast("Coming soon") })
+    }
+
+    private fun exportCsvNow() {
+        toast("Exporting…")
+        io.execute {
+            val msg = try { "Saved to " + Exports.exportCsv(svc) } catch (e: Exception) { "Export failed: ${e.message}" }
+            main.post { toast(msg) }
+        }
+    }
+
+    private fun backupNow() {
+        io.execute {
+            val msg = try { "Saved to " + Exports.exportBackup(svc) } catch (e: Exception) { "Backup failed: ${e.message}" }
+            main.post { toast(msg) }
+        }
+    }
+
+    // --- locked / pages ---
+    private fun renderLocked(b: LinearLayout) {
+        val box = card()
+        box.addView(text("🔒  SINNO is locked", size() + 2f, GREEN_DARK, true))
+        box.addView(text("The lists and quick actions are hidden until you enter your PIN. Auto-replies keep running unless you switch Auto-reply off in the app.",
+            size() - 1f, MUTED, false).apply { setPadding(0, dp(6), 0, dp(6)) })
+        val unlock = pill("Unlock with PIN", true) { openApp { ProfileActivity.open(svc) } }
+        InfoMode.mark(unlock, "profile_lock")
+        box.addView(unlock)
+        b.addView(box)
+    }
+
+    private fun backPill(): TextView = pill("‹  Back to tabs", false) {
+        page = null
+        sleepNowOpen = false
+        setPanelFocusable(false)
+        renderBody()
+    }
+
+    private fun renderPage(b: LinearLayout, name: String) {
+        b.addView(backPill())
+        when (name) {
+            "sleep" -> renderSleepPage(b)
+            "stats" -> renderStats(b)
+            "hours" -> renderHours(b)
+            "about" -> renderAbout(b)
+            else -> { page = null; renderBody() }
+        }
+        applyInfoChrome()
+    }
+
+    // Sleep editor opened by the gear on the top card: schedule on/off, start/end, 12/24-hour, Sleep now
+    private fun renderSleepPage(b: LinearLayout) {
+        b.addView(sleepPicker())
+        val fmt = card()
+        fmt.addView(section("Time format", GREEN_DARK))
+        InfoMode.mark(fmt, "time_format")
+        val is24 = SleepSchedule.use24h(prefs)
+        fmt.addView(radioCard("12-hour (6:29 AM)", "Shows AM / PM", !is24, "time_format") {
+            prefs.timeFormat = "12h"; renderBody()
+        })
+        fmt.addView(radioCard("24-hour (06:29)", "Shows 00:00 – 23:59", is24, "time_format") {
+            prefs.timeFormat = "24h"; renderBody()
+        })
+        b.addView(fmt)
+        if (SleepSchedule.overrideActive(prefs)) {
+            val wake = pill("☀  Wake now", false) {
+                prefs.sleepOverrideUntil = 0L
+                toast("Woken – the one-off sleep is cleared")
+                renderBody()
+            }
+            InfoMode.mark(wake, "wake_now")
+            b.addView(wake)
+        } else {
+            b.addView(sleepNowPicker())
+        }
+    }
+
+    private fun statLine(box: LinearLayout, name: String, value: String, color: Int = INK) {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        row.addView(text(name, size() - 1f, MUTED, false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(text(value, size() + 1f, color, true))
+        box.addView(row)
+    }
+
+    private fun renderStats(b: LinearLayout) {
+        val today = Stats.day(svc, 0)
+        val yest = Stats.day(svc, 1)
+        val red = store.waitingUnanswered().size
+        val box = card()
+        box.addView(section("Daily stats", GREEN_DARK))
+        InfoMode.mark(box, "profile_stats")
+        box.addView(text("Counted on this phone only. Today so far:", size() - 2f, MUTED, false))
+        statLine(box, "Replies sent today", today.replies.toString(), GREEN_DARK)
+        statLine(box, "Messages received today", today.incoming.toString())
+        statLine(box, "Chats answered today", today.chatsAnswered.toString())
+        statLine(box, "Waiting now (not yet answered)", red.toString(), if (red > 0) RED else INK)
+        statLine(box, "Officer list now", store.officerList().size.toString())
+        box.addView(text("Earlier", size() - 2f, MUTED, true).apply { setPadding(0, dp(8), 0, 0) })
+        statLine(box, "Replies sent yesterday", yest.replies.toString())
+        statLine(box, "Replies sent in the last 7 days", Stats.repliesLast7Days(svc).toString())
+        b.addView(box)
+    }
+
+    private fun hm(mins: Int): String {
+        val h = mins / 60
+        val m = mins % 60
+        return if (h == 0) "$m min" else if (m == 0) "$h h" else "$h h $m min"
+    }
+
+    private fun renderHours(b: LinearLayout) {
+        val box = card()
+        box.addView(section("Working hours summary", GREEN_DARK))
+        InfoMode.mark(box, "profile_hours")
+        fun line(s: String, color: Int = INK) = box.addView(text(s, size() - 1f, color, false).apply { setPadding(0, dp(4), 0, 0) })
+        line("Auto-reply: " + if (prefs.enabled) "ON" else "OFF", if (prefs.enabled) GREEN_DARK else RED)
+        val note = SleepSchedule.skipNote(prefs)
+        line("Right now: " + (note ?: "active – SINNO answers"), if (note != null) RED else GREEN_DARK)
+        if (prefs.sleepEnabled) {
+            val s = SleepSchedule.minutes(prefs.sleepStart)
+            val e = SleepSchedule.minutes(prefs.sleepEnd)
+            val sleepLen = SleepSchedule.windowMinutes(s, e)
+            line("Sleeps (silent): ${SleepSchedule.display(s, prefs)} → ${SleepSchedule.display(e, prefs)}  (${hm(sleepLen)})")
+            line("Answers: ${SleepSchedule.display(e, prefs)} → ${SleepSchedule.display(s, prefs)}  (${hm((1440 - sleepLen).coerceAtLeast(0))})")
+        } else {
+            line("Sleep schedule: off – SINNO can answer all day")
+        }
+        if (prefs.quietOn) {
+            line("Quiet hours (older setting): ${SleepSchedule.display(prefs.quietStart * 60, prefs)} → ${SleepSchedule.display(prefs.quietEnd * 60, prefs)}")
+        }
+        line("Reply delay: ${prefs.replyDelayMin}–${prefs.replyDelayMax} s, random for each reply")
+        line("Pause AI for a chat: " + PauseLen.label(prefs.pauseChatMinutes))
+        line("Most replies per chat per hour: ${prefs.maxPerHour}")
+        line("Send mode: " + if (prefs.autoSendScreen) "Automatic" else "Manual")
+        line("Times shown in " + if (SleepSchedule.use24h(prefs)) "24-hour form" else "12-hour form")
+        if (prefs.profName.isNotBlank()) line("Officer: " + Profile.summary(prefs))
+        b.addView(box)
+    }
+
+    private fun renderAbout(b: LinearLayout) {
+        val box = card()
+        box.addView(section("About SINNO MESSENGER", GREEN_DARK))
+        box.addView(text("Version " + AppVersion.installedLabel(svc) + "  (build ${AppVersion.installedCode(svc)})", size(), INK, true))
+        box.addView(text("Reads WhatsApp customer messages and writes or sends replies for SINNOVATE, using the AI provider you chose in Settings and the website knowledge in the app.",
+            size() - 1f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
+        box.addView(text("Your settings, lists, profile and PIN stay on this phone. The app only talks to your AI provider and to the public releases list (to look for updates).",
+            size() - 1f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
+        b.addView(box)
+    }
+
+    // Reply delay: one random wait per reply, min..max seconds. Same two prefs everywhere.
+    private fun replyDelayCard(): LinearLayout {
+        val box = card()
+        box.addView(section("Reply delay", GREEN_DARK))
+        InfoMode.mark(box, "reply_delay")
+        val note = text("", size() - 2f, MUTED, false)
+        val minV = text("", size(), INK, true).apply { gravity = Gravity.CENTER; minWidth = dp(56) }
+        val maxV = text("", size(), INK, true).apply { gravity = Gravity.CENTER; minWidth = dp(56) }
+        fun refresh() {
+            minV.text = "${prefs.replyDelayMin} s"
+            maxV.text = "${prefs.replyDelayMax} s"
+            note.text = "Each automatic reply waits a random time between ${prefs.replyDelayMin} and ${prefs.replyDelayMax} seconds (a new random time every reply). Reading, writing and typing all happen inside that wait. SINNO cannot show WhatsApp's \"typing…\" to the customer while it waits."
+        }
+        fun line(name: String, v: TextView, step: (Int) -> Unit): LinearLayout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(name, size() - 1f, INK, false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(iconBtn("▼", "Shorter", GREEN_DARK) { step(-5) })
+            addView(v)
+            addView(iconBtn("▲", "Longer", GREEN_DARK) { step(5) })
+        }
+        box.addView(line("Shortest", minV) { d ->
+            prefs.replyDelayMin = (prefs.replyDelayMin + d).coerceIn(0, prefs.replyDelayMax)
+            refresh()
+        })
+        box.addView(line("Longest", maxV) { d ->
+            prefs.replyDelayMax = (prefs.replyDelayMax + d).coerceIn(prefs.replyDelayMin, 600)
+            refresh()
+        })
+        box.addView(note)
+        box.addView(pill("Reset to 10 s – 1 min", false) {
+            prefs.setReplyDelay(10, 60)
+            refresh()
+        })
+        refresh()
+        return box
+    }
+
+    // "Check for updates: Automatic / Manual" inside the App updates card
+    private fun updateModeRows(c: LinearLayout) {
+        val t = text("Check for updates", size() - 1f, GREEN_DARK, true).apply { setPadding(0, dp(8), 0, 0) }
+        InfoMode.mark(t, "update_mode")
+        c.addView(t)
+        c.addView(text("Automatic looks when SINNO or this icon starts and shows an Install prompt. Manual only checks when you tap the button below.",
+            size() - 2f, MUTED, false))
+        listOf("auto" to "Automatic", "manual" to "Manual").forEach { (id, label) ->
+            val on = prefs.updateCheck == id
+            val r = pill((if (on) "●  " else "○  ") + label, on) {
+                prefs.updateCheck = id
+                renderBody()
+            }
+            InfoMode.mark(r, if (id == "auto") "update_auto" else "update_manual")
+            c.addView(r)
+        }
     }
 
     private fun applyInfoChrome() {

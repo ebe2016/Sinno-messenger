@@ -9,5 +9,5 @@
 <resources>
     <string name="app_name">SINNO MESSENGER</string>
     <!-- ver005: shown in Android's Accessibility settings -->
-    <string name="a11y_desc">Lets the SINNO-MSG floating icon read the WhatsApp chat that is open on screen and write (and, if you allow it, send) SINNO\'s reply. Works only in WhatsApp and WhatsApp Business, and only when you tap a quick action.</string>
+    <string name="a11y_desc">Lets the SINNO-MSG floating icon read the WhatsApp chat that is open on screen and write (and, if you allow it, send) SINNO\'s reply, only when you tap a quick action. It also notices which app window is in front (its name only, never what is in it) so the floating icon can move out of the way of the screenshot preview, the installer and other apps.</string>
 </resources>

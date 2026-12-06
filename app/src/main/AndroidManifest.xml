@@ -9,6 +9,7 @@
                 the Unanswered screen and the Import screen that receives "Export chat" shares.
                 ver004: display-over-apps and usage-access permissions for the floating icon.
                 ver005: Accessibility service so the floating icon can reply to the open chat.
+                A018: Profile screen; the accessibility service also notes which window is in front.
   Created: 2026-12-05 (ver003 changes 2026-12-05)
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -91,6 +92,12 @@
         <activity
             android:name=".UnansweredActivity"
             android:exported="false" />
+
+        <!-- A018: profile setup, PIN lock, backup/restore and CSV export -->
+        <activity
+            android:name=".ProfileActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
 
         <!-- Receives WhatsApp "Export chat" when shared to SINNO MESSENGER -->
         <activity

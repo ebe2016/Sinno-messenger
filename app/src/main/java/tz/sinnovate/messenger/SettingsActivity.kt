@@ -128,7 +128,17 @@ class SettingsActivity : Activity() {
         updateStatusView = status
         upd.addView(status)
         upd.addView(UiKit.button(this, "Check for update") { checkForUpdate(status) })
+        UiKit.updateModeRows(this, upd)
         c.addView(upd)
+
+        // A018: profile, PIN lock, backup and export
+        val profCard = UiKit.card(this, "Profile & security")
+        InfoMode.mark(profCard, "profile_setup")
+        profCard.addView(UiKit.label(this, Profile.summary(prefs), 0.9f, false, UiKit.MUTED))
+        profCard.addView(UiKit.button(this, "Open profile, PIN lock and backup", primary = false) {
+            ProfileActivity.open(this)
+        })
+        c.addView(profCard)
 
         // [P002] AI choice
         val ai = UiKit.card(this, "AI")
@@ -358,18 +368,14 @@ class SettingsActivity : Activity() {
         val timing = UiKit.card(this, "Timing and limits")
         timing.tag = "timing"
         InfoMode.mark(timing, "settings_timing")
-        val readMin = UiKit.input(this, "seconds", prefs.readMin.toString(), number = true)
-        val readMax = UiKit.input(this, "seconds", prefs.readMax.toString(), number = true)
-        val cpsMin = UiKit.input(this, "chars/second", prefs.cpsMin.toString(), number = true)
-        val cpsMax = UiKit.input(this, "chars/second", prefs.cpsMax.toString(), number = true)
+        val readMin = UiKit.input(this, "seconds", prefs.replyDelayMin.toString(), number = true)
+        val readMax = UiKit.input(this, "seconds", prefs.replyDelayMax.toString(), number = true)
         val pause = UiKit.input(this, "minutes", prefs.pauseMinutes.toString(), number = true)
         val perHour = UiKit.input(this, "replies", prefs.maxPerHour.toString(), number = true)
         val history = UiKit.input(this, "messages", prefs.historySize.toString(), number = true)
         listOf(
-            "Wait before reading – shortest (s)" to readMin,
-            "Wait before reading – longest (s)" to readMax,
-            "Typing speed – slowest (chars/s)" to cpsMin,
-            "Typing speed – fastest (chars/s)" to cpsMax,
+            "Reply delay – shortest (s)  (one random wait per reply)" to readMin,
+            "Reply delay – longest (s)" to readMax,
             "Pause a chat after you reply/open it (min)" to pause,
             "Most replies per chat per hour" to perHour,
             "Messages of history sent to the AI" to history
@@ -512,14 +518,7 @@ class SettingsActivity : Activity() {
             prefs.confirmClear = confirmSw.isChecked
             prefs.keepAnsweredHours = keepH
             LockNotify.sync(this)
-            val rMin = num(readMin, 20)
-            val rMax = num(readMax, 90)
-            prefs.readMin = minOf(rMin, rMax)
-            prefs.readMax = maxOf(rMin, rMax)
-            val cMin = num(cpsMin, 3)
-            val cMax = num(cpsMax, 7)
-            prefs.cpsMin = minOf(cMin, cMax)
-            prefs.cpsMax = maxOf(cMin, cMax)
+            prefs.setReplyDelay(num(readMin, 10), num(readMax, 60))
             prefs.pauseMinutes = num(pause, 60)
             prefs.maxPerHour = num(perHour, 6)
             prefs.historySize = num(history, 10)

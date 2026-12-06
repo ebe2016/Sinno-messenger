@@ -1,7 +1,9 @@
 /*
  * File: WaAccessibilityService.kt
  * Purpose: Lets SINNO MESSENGER work on the WhatsApp chat that is open on screen.
- * What it does: Only for WhatsApp and WhatsApp Business. When asked by the floating icon, it reads
+ * What it does: Reads chats only for WhatsApp and WhatsApp Business. (A018: it also notes the package
+ *               name of whichever window comes to the front, never its content, so the floating
+ *               icon can step aside for the screenshot preview, the installer and other apps.) When asked by the floating icon, it reads
  *               the open chat's name and the messages visible on screen (yours on the right, the
  *               customer's on the left), writes SINNO's reply into WhatsApp's message box and,
  *               if "Press Send automatically" is on, taps WhatsApp's Send button. It does nothing
@@ -25,7 +27,17 @@ class WaAccessibilityService : AccessibilityService() {
         // The running service (null when Accessibility is off)
         @Volatile
         var instance: WaAccessibilityService? = null
+
+        // A018: called (on the main thread) whenever a window opens or changes, so the floating
+        // icon can step aside at once when another app or system window comes to the front
+        @Volatile
+        var onWindowChange: (() -> Unit)? = null
     }
+
+    // A018: which app window is in front (only its package and class name are kept, never content)
+    @Volatile private var realPkg: String? = null
+    @Volatile private var realClass: String? = null
+    @Volatile private var sysUiAt = 0L
 
     // What is on screen: which app, chat name, and messages (mine = sent by you / SINNO)
     data class OpenChat(val pkg: String, val name: String, val messages: List<Pair<Boolean, String>>)
@@ -42,7 +54,49 @@ class WaAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* nothing automatic */ }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        val type = e.eventType
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = e.packageName?.toString()?.lowercase()
+            if (pkg != null) recordWindow(pkg, e.className?.toString())
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            try { onWindowChange?.invoke() } catch (_: Exception) { }
+        }
+    }
+
+    private fun recordWindow(pkg: String, cls: String?) {
+        val own = packageName.lowercase()
+        if (pkg == own) {
+            // our own screens count; our floating panel/icon (not an Activity) does not
+            if (cls != null && cls.endsWith("Activity")) { realPkg = pkg; realClass = cls }
+        } else if (pkg == "com.android.systemui" || pkg.endsWith(".systemui")) {
+            sysUiAt = System.currentTimeMillis()      // screenshot preview, shade, volume, power menu…
+        } else if (pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg.contains("honeyboard")) {
+            // keyboards do not change which app is in front
+        } else {
+            realPkg = pkg
+            realClass = cls
+        }
+    }
+
+    // The app window last seen in front (lower-case package name), or null if none seen yet
+    fun currentPkg(): String? = realPkg
+    fun currentClass(): String? = realClass
+
+    // A system window (screenshot preview/toolbar, notification shade, volume, power menu) is up
+    fun systemUiBlocking(): Boolean {
+        if (System.currentTimeMillis() - sysUiAt < 6000L) return true
+        try {
+            for (w in windows) {
+                if (!(w.isActive || w.isFocused)) continue
+                val p = w.root?.packageName?.toString()?.lowercase() ?: continue
+                if (p.contains("systemui")) return true
+            }
+        } catch (_: Exception) { }
+        return false
+    }
     override fun onInterrupt() {}
 
     // [P001] The root of the WhatsApp window that is on screen (not our floating panel)
