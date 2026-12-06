@@ -312,6 +312,21 @@ class Prefs(ctx: Context) {
         get() = bool("auto_send_screen", true)
         set(v) = put("auto_send_screen", v)
 
+    // ver016: after a reply is actually sent, check whether the person is already in a
+    // SINNOVATE WhatsApp group. "off" | "manual" | "auto". Default manual: opening
+    // contact info after every reply is surprising, and adding is never automatic.
+    var postReplyGroupCheck: String
+        get() = when (str("post_reply_group_check", "manual").lowercase()) {
+            "auto" -> "auto"
+            "off" -> "off"
+            else -> "manual"
+        }
+        set(v) = put("post_reply_group_check", when (v.lowercase()) {
+            "auto" -> "auto"
+            "off" -> "off"
+            else -> "manual"
+        })
+
     // ver005: which quick actions are shown (reply, pause, officer, course, toggle)
     fun quickAction(id: String): Boolean = bool("qa_$id", true)
     fun setQuickAction(id: String, on: Boolean) = put("qa_$id", on)

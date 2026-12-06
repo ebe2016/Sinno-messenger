@@ -344,6 +344,23 @@ class ChatStore(ctx: Context) {
         return loadMap(joinedFile).optJSONObject(group)?.has(id) == true
     }
 
+    // True if this person is already on the joined list for any saved group
+    @Synchronized
+    fun isJoinedAny(number: String?, name: String): Boolean = joinedGroupName(number, name) != null
+
+    // The group name they were marked as joined in, preferring the default group if present
+    @Synchronized
+    fun joinedGroupName(number: String?, name: String, prefer: String? = null): String? {
+        val id = contactId(number ?: WaOpen.numberFromName(name), name)
+        val all = loadMap(joinedFile)
+        if (!prefer.isNullOrBlank() && all.optJSONObject(prefer)?.has(id) == true) return prefer
+        all.keys().forEach { k ->
+            val key = k as? String ?: k.toString()
+            if (all.optJSONObject(key)?.has(id) == true) return key
+        }
+        return null
+    }
+
     @Synchronized
     fun markJoined(group: String, number: String?, name: String, how: String) {
         if (group.isBlank()) return

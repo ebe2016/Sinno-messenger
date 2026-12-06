@@ -58,7 +58,8 @@ object GroupFlow {
         val noGroups: Boolean,
         val sawGroupsHeading: Boolean,
         val sawAdd: Boolean,
-        val sawEnd: Boolean
+        val sawEnd: Boolean,
+        val joinedGroup: String? = null
     ) {
         val groupsKnown get() = noGroups || sawGroupsHeading
         val done get() = joined || sawAdd || sawEnd
@@ -75,6 +76,7 @@ object GroupFlow {
         var heading = false
         var add = false
         var end = false
+        var joinedGroup: String? = null
         for (raw in lines) {
             val n = norm(raw)
             if (n.isEmpty()) continue
@@ -89,9 +91,12 @@ object GroupFlow {
                 inSection = false
                 continue
             }
-            if (inSection && n.contains(KEYWORD)) joined = true
+            if (inSection && n.contains(KEYWORD)) {
+                joined = true
+                if (joinedGroup == null) joinedGroup = raw.trim()
+            }
         }
-        return Scan(joined, noGroups, heading, add, end)
+        return Scan(joined, noGroups, heading, add, end, joinedGroup)
     }
 
     private val selectedCount = Regex("(\\d+) (of|kati ya) (\\d+)")

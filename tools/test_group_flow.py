@@ -18,6 +18,7 @@ def starts(n, ws): return any(n == w or n.startswith(w + " ") for w in ws)
 
 def analyze(lines):
     sec = joined = nog = head = add = end = False
+    joined_group = None
     for raw in lines:
         n = norm(raw)
         if not n: continue
@@ -27,8 +28,10 @@ def analyze(lines):
         if starts(n, TERM):
             if any(n.startswith(e) for e in END): end = True
             sec = False; continue
-        if sec and "sinnovate" in n: joined = True
-    return dict(joined=joined, noGroups=nog, head=head, add=add, end=end)
+        if sec and "sinnovate" in n:
+            joined = True
+            if joined_group is None: joined_group = raw.strip()
+    return dict(joined=joined, noGroups=nog, head=head, add=add, end=end, group=joined_group)
 
 def selected_of(lines):
     for raw in lines:
@@ -45,7 +48,11 @@ r = analyze(s2); assert not r["joined"] and r["noGroups"] and r["add"] and r["en
 # Contact in a SINNOVATE group
 s2j = ["Notifications", "Security", "1 group in common", "SINNOVATE INSTITUTE 🎓", "You, Amina",
        "Create group with ~ Amina", "Add to groups", "Clear chat", "Block x", "Report x"]
-r = analyze(s2j); assert r["joined"] and r["head"] and not r["noGroups"], r
+r = analyze(s2j); assert r["joined"] and r["head"] and not r["noGroups"] and r["group"] == "SINNOVATE INSTITUTE 🎓", r
+
+# Named GROUP 2 under Groups in common
+r = analyze(["1 group in common", "SINNOVATE INSTITUTE GROUP 2", "Add to groups"])
+assert r["joined"] and r["group"] == "SINNOVATE INSTITUTE GROUP 2", r
 
 # Joined via GROUP 2, mixed case
 r = analyze(["Groups in common", "sinnovate institute group 2", "Add to groups"]); assert r["joined"]

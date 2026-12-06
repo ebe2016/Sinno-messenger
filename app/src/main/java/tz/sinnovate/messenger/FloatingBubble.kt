@@ -120,6 +120,14 @@ class FloatingBubble(private val svc: WaListenerService) {
     private var groupCheck: GroupCheck? = null
     private var groupProgress: String? = null
     private var groupReport: String? = null
+    // ver016: after a reply is actually sent, optionally check SINNOVATE group membership
+    private var postCheckPhase: String? = null   // waiting_send, offer, checking, joined, not_found, failed
+    private var postCheckNote: String? = null
+    private var postCheckName: String? = null
+    private var postCheckNumber: String? = null
+    private var postCheckPkg: String? = null
+    private var postCheckText: String? = null
+    private var postCheckWatch: Runnable? = null
     private var overlayPrompted = false
     private var listGearOpen = false
     private var infoBtnView: TextView? = null
@@ -612,6 +620,7 @@ class FloatingBubble(private val svc: WaListenerService) {
                 .apply { setPadding(0, dp(6), 0, 0) })
         }
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
+        addPostCheckViews(head)
         b.addView(head)
 
         if (prefs.quickAction("reply")) {
@@ -728,38 +737,283 @@ class FloatingBubble(private val svc: WaListenerService) {
     }
 
     // [P011b] Small menu beside the reply button: Manual (write only) or Automatic (also tap Send)
+    private fun radioCard(title: String, sub: String, selected: Boolean, help: String, onPick: () -> Unit): LinearLayout {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(if (selected) GREEN_LIGHT else Color.WHITE)
+                cornerRadius = dp(10).toFloat()
+                if (selected) setStroke(dp(1), GREEN)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(6), 0, 0) }
+            addView(text((if (selected) "●  " else "○  ") + title + (if (selected) "  (selected)" else ""),
+                size(), if (selected) GREEN_DARK else INK, true))
+            addView(text(sub, size() - 2f, MUTED, false))
+            setOnClickListener { onPick() }
+        }
+        InfoMode.mark(row, help)
+        return row
+    }
+
     private fun sendModePicker(): LinearLayout {
+        val wrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
         val box = card()
         box.addView(section("Send mode", GREEN_DARK))
         box.addView(text("Used when you tap SINNO, reply to this chat.", size() - 2f, MUTED, false))
+        InfoMode.mark(box, "send_mode")
         listOf(
             false to ("Manual" to "SINNO drafts the reply; you review it and tap Send yourself."),
             true to ("Automatic" to "SINNO sends the reply to the customer directly, with no extra tap.")
         ).forEach { (auto, labels) ->
             val on = prefs.autoSendScreen == auto
-            box.addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                background = GradientDrawable().apply {
-                    setColor(if (on) GREEN_LIGHT else Color.WHITE)
-                    cornerRadius = dp(10).toFloat()
-                    if (on) setStroke(dp(1), GREEN)
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(6), 0, 0) }
-                addView(text((if (on) "●  " else "○  ") + labels.first + (if (on) "  (selected)" else ""),
-                    size(), if (on) GREEN_DARK else INK, true))
-                addView(text(labels.second, size() - 2f, MUTED, false))
-                setOnClickListener {
-                    prefs.autoSendScreen = auto
-                    sendModeOpen = false
-                    toast(if (auto) "Send mode: Automatic" else "Send mode: Manual")
-                    renderBody()
-                }
+            val help = "send_mode"
+            box.addView(radioCard(labels.first, labels.second, on, help) {
+                prefs.autoSendScreen = auto
+                toast(if (auto) "Send mode: Automatic" else "Send mode: Manual")
+                renderBody()
             })
         }
-        return box
+        wrap.addView(box)
+
+        val after = card()
+        after.addView(section("After replying: check WhatsApp group", GREEN_DARK))
+        after.addView(text("Used after a reply is actually sent, to see whether this person is already in a SINNOVATE WhatsApp group. SINNO never adds them unless you tap Add.",
+            size() - 2f, MUTED, false))
+        InfoMode.mark(after, "post_reply_group")
+        listOf(
+            "off" to ("Off" to "Do not check after a reply."),
+            "manual" to ("Manual" to "After the reply is sent, a Check group button appears; tap it to check."),
+            "auto" to ("Automatic" to "After the reply is sent, SINNO checks by itself.")
+        ).forEach { (id, labels) ->
+            val on = prefs.postReplyGroupCheck == id
+            after.addView(radioCard(labels.first, labels.second, on, "post_reply_$id") {
+                prefs.postReplyGroupCheck = id
+                toast(when (id) {
+                    "auto" -> "After replying: check automatically"
+                    "off" -> "After replying: do not check"
+                    else -> "After replying: show a Check group button"
+                })
+                renderBody()
+            })
+        }
+        wrap.addView(after)
+        return wrap
+    }
+
+    private fun addPostCheckViews(head: LinearLayout) {
+        val phase = postCheckPhase ?: return
+        val pad = { v: android.widget.TextView -> v.apply { setPadding(0, dp(6), 0, 0) } }
+        when (phase) {
+            "waiting_send" -> head.addView(pad(text(postCheckNote ?: "Waiting for you to tap Send…", size() - 2f, MUTED, false)))
+            "offer" -> {
+                head.addView(pad(text(postCheckNote ?: "Reply sent. Check whether this person is in a SINNOVATE group.",
+                    size() - 2f, MUTED, false)))
+                val btn = pill("Check group", true) { runPostReplyCheck(add = false) }
+                InfoMode.mark(btn, "post_reply_check")
+                head.addView(btn)
+            }
+            "checking" -> head.addView(pad(text(postCheckNote ?: "Checking WhatsApp group…", size() - 1f, INK, true)))
+            "joined" -> {
+                val note = postCheckNote ?: "Already in a SINNOVATE group"
+                head.addView(pad(text("✓  $note", size() - 1f, GREEN, true)))
+            }
+            "not_found" -> {
+                head.addView(pad(text(postCheckNote ?: "Not in a SINNOVATE group", size() - 1f, INK, true)))
+                val g = prefs.groupCheckName
+                val add = pill("Add to $g", true) { runPostReplyCheck(add = true) }
+                InfoMode.mark(add, "post_reply_add")
+                head.addView(add)
+            }
+            "failed" -> head.addView(pad(text(postCheckNote ?: "failed: check", size() - 1f, RED, false)))
+        }
+    }
+
+    private fun clearPostCheckWatch() {
+        postCheckWatch?.let { main.removeCallbacks(it) }
+        postCheckWatch = null
+    }
+
+    private fun postCheckPerson(): Triple<String, String?, String>? {
+        val name = postCheckName ?: return null
+        return Triple(name, postCheckNumber, postCheckPkg)
+    }
+
+    private fun rememberPostCheckChat(name: String, pkg: String, text: String) {
+        postCheckName = name
+        postCheckPkg = pkg
+        postCheckText = text
+        val fromStore = store.waiting().firstOrNull { it.name.equals(name, true) }
+            ?: store.allPeople().firstOrNull { it.name.equals(name, true) }
+        postCheckNumber = fromStore?.number ?: WaOpen.numberFromName(name)
+    }
+
+    private fun skipPostReplyReason(name: String, pkg: String): String? {
+        if (InfoMode.on) return "info"
+        SleepSchedule.skipNote(prefs)?.let { return "sleep" }
+        val a11y = WaAccessibilityService.instance
+        if (a11y?.isLikelyGroupChat() == true) return "group"
+        val fromStore = store.waiting().firstOrNull { it.name.equals(name, true) }
+            ?: store.allPeople().firstOrNull { it.name.equals(name, true) }
+        if (fromStore?.group == true) return "group"
+        val number = fromStore?.number ?: WaOpen.numberFromName(name)
+        if (store.isJoinedAny(number, name) || store.isJoined(prefs.groupCheckName, number, name)) return "joined"
+        if (groupCheck?.running == true) return "busy"
+        return null
+    }
+
+    private fun onReplyActuallySent(name: String, pkg: String, text: String) {
+        clearPostCheckWatch()
+        rememberPostCheckChat(name, pkg, text)
+        val mode = prefs.postReplyGroupCheck
+        if (mode == "off") return
+        when (val skip = skipPostReplyReason(name, pkg)) {
+            "joined" -> {
+                val g = store.joinedGroupName(postCheckNumber, name, prefs.groupCheckName)
+                    ?: prefs.groupCheckName
+                postCheckPhase = "joined"
+                postCheckNote = "Already in $g"
+                // already rendered by caller sometimes; safe to leave for next render
+            }
+            "sleep", "group", "info", "busy" -> {
+                postCheckPhase = null
+                postCheckNote = null
+            }
+            else -> {
+                if (mode == "manual") {
+                    postCheckPhase = "offer"
+                    postCheckNote = "Reply sent. Check whether this person is in a SINNOVATE group."
+                } else {
+                    postCheckPhase = "checking"
+                    postCheckNote = "Checking WhatsApp group…"
+                    val r = Runnable { runPostReplyCheck(add = false) }
+                    postCheckWatch = r
+                    main.postDelayed(r, 2500)
+                }
+            }
+        }
+    }
+
+    private fun beginWatchManualSend(name: String, pkg: String, text: String, key: String) {
+        clearPostCheckWatch()
+        rememberPostCheckChat(name, pkg, text)
+        if (prefs.postReplyGroupCheck == "off") return
+        postCheckPhase = "waiting_send"
+        postCheckNote = "Waiting for you to tap Send…"
+        val started = System.currentTimeMillis()
+        val r = object : Runnable {
+            override fun run() {
+                if (System.currentTimeMillis() - started > 5 * 60_000L) {
+                    postCheckPhase = null
+                    postCheckNote = null
+                    postCheckWatch = null
+                    renderBody()
+                    return
+                }
+                val a11y = WaAccessibilityService.instance
+                val chat = a11y?.readOpenChat()
+                if (chat != null && chat.name.equals(name, true)) {
+                    val lastOut = chat.messages.lastOrNull { it.first }?.second?.trim()
+                    val entry = a11y.entryText()?.trim() ?: ""
+                    val sent = lastOut != null && outgoingLooksSent(lastOut, text) && entry != text.trim()
+                    if (sent) {
+                        store.add(key, "assistant", text, prefs.historySize)
+                        store.answeredByName(name)
+                        store.log(name, "OUT", "[open chat] $text")
+                        svc.markSentByName(name)
+                        postCheckWatch = null
+                        onReplyActuallySent(name, pkg, text)
+                        renderBody()
+                        return
+                    }
+                }
+                main.postDelayed(this, 400)
+            }
+        }
+        postCheckWatch = r
+        main.postDelayed(r, 500)
+    }
+
+    private fun outgoingLooksSent(visible: String, drafted: String): Boolean {
+        val a = visible.trim()
+        val b = drafted.trim()
+        if (a == b) return true
+        if (a.endsWith(b) || b.endsWith(a)) return true
+        return a.length > 20 && b.contains(a)
+    }
+
+    private fun runPostReplyCheck(add: Boolean) {
+        clearPostCheckWatch()
+        val name = postCheckName ?: return
+        val pkg = postCheckPkg ?: ""
+        if (InfoMode.on) return
+        val skip = skipPostReplyReason(name, pkg)
+        if (skip == "sleep") {
+            postCheckPhase = "failed"
+            postCheckNote = SleepSchedule.skipNote(prefs) ?: "Sleeping – check skipped"
+            renderBody()
+            return
+        }
+        if (skip == "group") {
+            postCheckPhase = "failed"
+            postCheckNote = "This looks like a group chat – the check is only for 1-to-1 chats."
+            renderBody()
+            return
+        }
+        if (skip == "joined" && !add) {
+            val g = store.joinedGroupName(postCheckNumber, name, prefs.groupCheckName) ?: prefs.groupCheckName
+            postCheckPhase = "joined"
+            postCheckNote = "Already in $g"
+            renderBody()
+            return
+        }
+        if (groupCheck?.running == true) {
+            postCheckPhase = "failed"
+            postCheckNote = "failed: a group check is already running"
+            renderBody()
+            return
+        }
+        postCheckPhase = "checking"
+        postCheckNote = if (add) "Adding to ${prefs.groupCheckName}…" else "Checking WhatsApp group…"
+        renderBody()
+        val run = GroupCheck(svc, prefs, store, onProgress = { }, onDone = { })
+        groupCheck = run
+        run.startOne(name, postCheckNumber, pkg, checkOnly = !add, alreadyOpen = true) { row ->
+            groupCheck = null
+            when (row.outcome) {
+                "already in group" -> {
+                    val g = row.detail.ifBlank { prefs.groupCheckName }
+                    postCheckPhase = "joined"
+                    postCheckNote = "Already in $g"
+                }
+                "not in group" -> {
+                    postCheckPhase = "not_found"
+                    postCheckNote = "Not in a SINNOVATE group"
+                }
+                "added" -> {
+                    postCheckPhase = "joined"
+                    postCheckNote = "Added to ${prefs.groupCheckName}"
+                }
+                "invite sent" -> {
+                    postCheckPhase = "joined"
+                    postCheckNote = "Invite sent for ${prefs.groupCheckName}" +
+                        if (row.detail.isNotBlank()) " (${row.detail})" else ""
+                }
+                else -> {
+                    postCheckPhase = "failed"
+                    val d = row.detail.ifBlank { row.outcome }
+                    postCheckNote = if (d.startsWith("failed")) d else "failed: $d"
+                }
+            }
+            renderBody()
+        }
     }
 
     private fun openChatName(): String? =
@@ -802,6 +1056,9 @@ class FloatingBubble(private val svc: WaListenerService) {
                             store.add(key, "assistant", text, prefs.historySize)
                             store.answeredByName(chat.name)
                             store.log(chat.name, "OUT", "[open chat] $text")
+                            onReplyActuallySent(chat.name, chat.pkg, text)
+                        } else if (!prefs.autoSendScreen && msg.startsWith("Reply written")) {
+                            beginWatchManualSend(chat.name, chat.pkg, text, key)
                         }
                         renderBody()
                     }

@@ -91,6 +91,31 @@ class WaAccessibilityService : AccessibilityService() {
         return OpenChat(pkg, name.trim(), msgs.takeLast(15))
     }
 
+    // Text currently in WhatsApp's message box (empty string if the box is blank)
+    fun entryText(): String? {
+        val root = waRoot() ?: return null
+        val pkg = root.packageName.toString()
+        val box = byId(root, pkg, "entry").firstOrNull() ?: return null
+        return box.text?.toString() ?: ""
+    }
+
+    // Best-effort: the open conversation looks like a WhatsApp group, not a 1-to-1 chat
+    fun isLikelyGroupChat(): Boolean {
+        val words = screenWords()
+        val hints = listOf(
+            "tap here for group info", "group info", "info ya kikundi",
+            "participants", "members", "washiriki", "you were added", "uliongezwa"
+        )
+        if (hints.any { words.contains(it) }) return true
+        val root = waRoot() ?: return false
+        val pkg = root.packageName.toString()
+        val status = byId(root, pkg, "conversation_contact_status").firstOrNull()?.text?.toString()?.lowercase()
+            ?: byId(root, pkg, "conversation_contact_online").firstOrNull()?.text?.toString()?.lowercase()
+            ?: ""
+        if (status.contains("participant") || status.contains("member") || status.contains("washiriki")) return true
+        return false
+    }
+
     // [P003] Put text in WhatsApp's message box; optionally tap Send. Result goes to onDone.
     fun fillAndSend(text: String, pressSend: Boolean, onDone: (String) -> Unit) {
         val root = waRoot() ?: return onDone("Open the chat in WhatsApp first")

@@ -69,6 +69,48 @@ class GroupCheck(
         Thread({ run() }, "group-check").start()
     }
 
+    // ver016: check (or add) a single contact who is already in an open 1-to-1 chat.
+    // checkOnly=true never adds; add is only used when the user taps "Add to <group>".
+    fun startOne(
+        name: String, number: String?, pkg: String?,
+        checkOnly: Boolean,
+        alreadyOpen: Boolean = true,
+        onResult: (Row) -> Unit
+    ) {
+        if (running) {
+            onResult(Row(name, "failed", "failed: a group check is already running"))
+            return
+        }
+        running = true
+        stop = false
+        Thread({
+            val group = prefs.groupCheckName.trim()
+            val a11y = a11y()
+            val row = try {
+                when {
+                    group.isEmpty() -> Row(name, "failed", "failed: set the default group in the gear first")
+                    a11y == null -> Row(name, "failed", "failed: turn on SINNO accessibility first")
+                    !screenOn() -> Row(name, "failed", "failed: the screen is off")
+                    SleepSchedule.skipNote(prefs) != null ->
+                        Row(name, "stopped", SleepSchedule.skipNote(prefs) ?: "sleep")
+                    else -> {
+                        val p = ChatStore.Chat(
+                            key = store.keyForName(name, pkg ?: ""),
+                            name = name, pkg = pkg ?: "", number = number,
+                            group = false, firstSeen = 0L, lastInAt = 0L,
+                            answeredEver = true, reason = "", imported = false, pending = emptyList()
+                        )
+                        processOne(p, group, a11y, checkOnly, alreadyOpen)
+                    }
+                }
+            } catch (e: Exception) {
+                Row(name, "failed", "failed: ${e.message ?: "error"}")
+            }
+            running = false
+            main.post { onResult(row) }
+        }, "post-reply-group").start()
+    }
+
     private fun a11y(): WaAccessibilityService? = WaAccessibilityService.instance
 
     private fun screenOn(): Boolean {
@@ -156,14 +198,21 @@ class GroupCheck(
     private fun fail(p: ChatStore.Chat, step: String, why: String = "timed out") =
         Row(p.name, "failed", "failed: $step – $why")
 
-    private fun processOne(p: ChatStore.Chat, group: String, a11y: WaAccessibilityService): Row {
+    private fun processOne(
+        p: ChatStore.Chat, group: String, a11y: WaAccessibilityService,
+        checkOnly: Boolean = prefs.groupCheckOnly,
+        alreadyOpen: Boolean = false
+    ): Row {
         val number = p.number ?: WaOpen.numberFromName(p.name)
         if (number == null) return fail(p, "open chat", "no phone number")
 
-        // Step 0: open the 1-to-1 chat (no pre-typed text)
-        main.post { WaOpen.open(ctx, number, p.pkg, null) }
-        if (!waitFor(12_000) { a11y.readOpenChat() != null }) return fail(p, "open chat")
-        sleep(800)
+        // Step 0: open the 1-to-1 chat (no pre-typed text) unless it is already on screen
+        val onThis = { a11y.readOpenChat()?.name.equals(p.name, ignoreCase = true) }
+        if (!(alreadyOpen && onThis())) {
+            main.post { WaOpen.open(ctx, number, p.pkg, null) }
+            if (!waitFor(12_000) { a11y.readOpenChat() != null }) return fail(p, "open chat")
+            sleep(800)
+        }
 
         // Step 1: tap the header name/number next to the avatar
         if (!a11y.clickChatHeader()) return fail(p, "tap chat header", "header not found")
@@ -179,11 +228,13 @@ class GroupCheck(
         // Step 2: scroll down the contact info until the groups section / Add to groups / end
         val scan = scanContactInfo(a11y)
         if (scan.joined) {
+            val found = scan.joinedGroup?.let { GroupFlow.canonicalGroup(it) } ?: group
             store.markJoined(group, number, p.name, "already")
+            if (found != group) store.markJoined(found, number, p.name, "already")
             backToChat(a11y)
-            return Row(p.name, "already in group", "SINNOVATE group listed under Groups in common")
+            return Row(p.name, "already in group", found)
         }
-        if (prefs.groupCheckOnly) {
+        if (checkOnly) {
             backToChat(a11y)
             return if (scan.groupsKnown) Row(p.name, "not in group", "check only – nothing tapped")
             else fail(p, "find Groups in common", "section not found")
