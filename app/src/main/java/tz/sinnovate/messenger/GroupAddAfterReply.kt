@@ -93,10 +93,18 @@ object GroupAddAfterReply {
         chatKey: String, name: String, number: String?, pkg: String, isGroup: Boolean
     ) {
         if (!prefs.checkInviteAfterReply && !prefs.addToGroupAfterAutoReply) {
-            status(ctx, name, "skipped – the after-reply switch is off")
+            store.log(name, "INFO", "Group check skipped: the after-reply switch is off")
+            status(ctx, name, "skipped – the Group check switch is off")
             return
         }
         if (isGroup) { status(ctx, name, "skipped – group chat"); return }
+        // A048: no link set = the invite step can't work; say so (never invent a link)
+        if (GroupInvitePolicy.needsInviteLink(prefs.checkInviteAfterReply, prefs.inviteIfNotJoined) &&
+            prefs.groupInviteLink.isBlank()) {
+            store.log(name, "INFO", "Group check skipped: no group invite link set (open Group check and paste it)")
+            status(ctx, name, "skipped – no invite link set (open Group check and paste the link)")
+            return
+        }
         val rec = recordOf(ctx, senderId(number, name))
         val now = System.currentTimeMillis()
         if (!shouldAttempt(rec, now)) {
@@ -218,7 +226,9 @@ object GroupAddAfterReply {
         val line = when (result) {
             ADDED -> "Added to the default SINNOVATE group"
             ALREADY_MEMBER -> "Already a member of a SINNOVATE group"
-            INVITED -> "Invite sent (not in the group)"
+            INVITED -> if (detail.contains("membership not confirmed"))
+                "Invite sent (couldn't confirm membership in WhatsApp, treated as not joined)"
+            else "Invite sent (not in the group)"
             else -> "Failed or not added: $detail"
         }
         AutoReplyLog.record(ctx, job.name, "GROUP", line)
@@ -226,7 +236,7 @@ object GroupAddAfterReply {
         status(ctx, job.name, when (result) {
             ADDED -> "added"
             ALREADY_MEMBER -> "joined"
-            INVITED -> "invited"
+            INVITED -> if (detail.contains("membership not confirmed")) "invited (membership not confirmed)" else "invited"
             else -> if (row.outcome == "not in group") "not joined (only marked)" else "failed – $detail"
         })
     }

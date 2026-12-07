@@ -271,11 +271,17 @@ class GroupCheck(
             // A041: chats with no shared group (often new numbers from an ad) may show neither a
             // "Groups in common" heading nor "No groups in common"; reaching Add to group /
             // Block / Report without a SINNOVATE group still means "not joined".
-            if (!GroupFlow.notJoinedKnown(scan)) { backToChat(a11y); return fail(p, "find Groups in common", "section not found") }
+            // A048: when membership can't be confirmed, say so plainly and treat the customer as
+            // "not known to be a member": still send at most ONE invite (never repeats: markInvited).
+            val confirmed = GroupFlow.notJoinedKnown(scan)
+            if (!confirmed && !prefs.groupInviteOnFail) {
+                backToChat(a11y); return fail(p, "find Groups in common", "section not found")
+            }
             // A040: "Send the invite link (don't add)" — still invite from the open chat, once.
             if (prefs.groupInviteOnFail) {
                 quietStop()?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
-                return inviteByLinkInChat(p, number, group, a11y, "not in group")
+                return inviteByLinkInChat(p, number, group, a11y,
+                    if (confirmed) "not in group" else "membership not confirmed")
             }
             backToChat(a11y)
             return Row(p.name, "not in group", "check only – nothing tapped")
@@ -432,7 +438,7 @@ class GroupCheck(
         try { done.await(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) { }
         if (sent) {
             store.markInvited(group, number, p.name)
-            return Row(p.name, "invite sent", "via chat message")
+            return Row(p.name, "invite sent", "via chat message ($why)")
         }
         return Row(p.name, "failed", "$why – invite not sent ($err)")
     }
@@ -460,7 +466,7 @@ class GroupCheck(
             if (sentInvite) {
                 store.markInvited(group, number, p.name)
                 backToChat(a11y)
-                return Row(p.name, "invite sent", "via WhatsApp Invite (private invite)")
+                return Row(p.name, "invite sent", "via WhatsApp Invite (private invite) ($why)")
             }
             backToChat(a11y)
             return Row(p.name, "failed", "$why – tapped Invite but WhatsApp's Send button was not found")
@@ -475,7 +481,7 @@ class GroupCheck(
             sleep(800)
             store.markInvited(group, number, p.name)
             backToChat(a11y)
-            return Row(p.name, "invite sent", "via WhatsApp invite button")
+            return Row(p.name, "invite sent", "via WhatsApp invite button ($why)")
         }
 
         // Fallback (typed message) needs the group's invite link
@@ -509,7 +515,7 @@ class GroupCheck(
         try { done.await(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) { }
         if (sent) {
             store.markInvited(group, number, p.name)
-            return Row(p.name, "invite sent", "via chat message")
+            return Row(p.name, "invite sent", "via chat message ($why)")
         }
         return Row(p.name, "failed", "$why – invite not sent ($err)")
     }

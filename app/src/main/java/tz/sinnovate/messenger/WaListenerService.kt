@@ -38,6 +38,7 @@ class WaListenerService : NotificationListenerService() {
     companion object {
         const val WA = "com.whatsapp"
         const val WAB = "com.whatsapp.w4b"
+        const val RECOVER_WINDOW_MS = 6 * 3_600_000L     // A048
 
         // Lets the main screen show whether the listener is running
         @Volatile
@@ -116,7 +117,7 @@ class WaListenerService : NotificationListenerService() {
         super.onDestroy()
     }
 
-    // [P002] Listener connected: ignore anything older than this moment
+    // [P002] Listener connected
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
@@ -129,6 +130,7 @@ class WaListenerService : NotificationListenerService() {
         // catch up Waiting chats (including ones older than startedAt).
         main.post {
             bindActionsFromActive()
+            recoverActiveNotifications()
             GroupGuardUpgrade.purgeIfNeeded(this)
             rearmPersistedJobs()
             catchUpWaiting("listener-connected")
@@ -153,8 +155,21 @@ class WaListenerService : NotificationListenerService() {
         }
     }
 
+    // A048: after an update / restart / reconnect, read the customer messages that are still in
+    // WhatsApp notifications (they arrived while the app was not listening)
+    private fun recoverActiveNotifications() {
+        val list = try { activeNotifications } catch (_: Exception) { return }
+        var n = 0
+        for (sbn in list) {
+            try { handlePosted(sbn, recover = true); n++ } catch (_: Exception) { }
+        }
+        if (n > 0) store.log("-", "INFO", "Re-read $n WhatsApp notification(s) after the listener connected")
+    }
+
     // [P004] Read a WhatsApp notification and pass new incoming messages on
-    private fun handlePosted(sbn: StatusBarNotification) {
+    // A048: recover = true when re-reading notifications that were already on the shade when the
+    // listener (re)connected (after an update, a restart or a phone that was offline)
+    private fun handlePosted(sbn: StatusBarNotification, recover: Boolean = false) {
         val pkg = sbn.packageName
         if (pkg == WA && !prefs.watchWhatsApp) return
         if (pkg == WAB && !prefs.watchBusiness) return
@@ -185,7 +200,10 @@ class WaListenerService : NotificationListenerService() {
         val incoming = mutableListOf<Pair<String, Long>>()
         if (msgs.isNotEmpty()) {
             // [P005] Messaging-style notification: take only messages newer than last time
-            val since = lastSeen[chatKey] ?: (startedAt - 60_000)
+            // A048: the first look at a chat since the app started accepts the last 6 hours, not only
+            // messages newer than the app's start. A message delivered late (phone offline, app being
+            // updated) keeps its old WhatsApp timestamp and used to be dropped here.
+            val since = lastSeen[chatKey] ?: (System.currentTimeMillis() - RECOVER_WINDOW_MS)
             var newest = since
             // A044: first customer message of a new chat; an outgoing message right after it is the
             // WhatsApp Business auto-greeting, not a reply, so it must not clear the customer's message
@@ -196,26 +214,41 @@ class WaListenerService : NotificationListenerService() {
                 stored?.pending?.minOfOrNull { it.time }
             ).minOrNull()
             val learned = AutoGreeting.learned(this)
+            // When SINNOGRAM first saw this customer's message (late delivery makes it differ from WhatsApp's time)
+            val receivedAt = stored?.firstSeen?.takeIf { it > 0L } ?: sbn.postTime
+            val doneAt = maxOf(stored?.repliedAt ?: 0L, stored?.answeredAt ?: 0L)
+            val seenTimes = stored?.pending?.map { it.time }?.toSet() ?: emptySet()
+            var prevGreeting = false; var prevTime = 0L; var chain = 0
             for (m in msgs) {
                 if (m.time <= since) continue
+                // A048: already answered / already on Waiting (the notification repeats its history)
+                if (m.time <= doneAt) continue
+                if (!m.self && m.time in seenTimes) { if (m.time > newest) newest = m.time; continue }
                 if (m.time > newest) newest = m.time
                 if (m.self) {
                     val now = System.currentTimeMillis()
                     val ours = now - (sentByUsAt[chatKey] ?: 0L) < 30_000 || now - (sentByName[chatName] ?: 0L) < 60_000
-                    if (!ours && AutoGreeting.isGreeting(m.text, m.time, firstIn, newChat, learned)) {
+                    val greet = !ours && (
+                        AutoGreeting.isGreeting(m.text, m.time, firstIn, newChat, learned, receivedAt) ||
+                            AutoGreeting.continuesBurst(prevGreeting, prevTime, m.time, chain))
+                    if (greet) {
+                        chain = if (prevGreeting && m.time - prevTime in 0L..AutoGreeting.BURST_GAP_MS) chain + 1 else 1
+                        prevGreeting = true; prevTime = m.time
                         if (!AutoGreeting.matchesKnown(m.text, learned)) AutoGreeting.noteCandidate(this, chatKey, m.text)
                         store.noteGreeting(chatKey, m.text)
                         store.backup("GREETING", chatName, m.text)
                         store.log(chatName, "INFO", "Ignored a WhatsApp auto-greeting (not a reply): ${m.text.take(60)}")
                         continue
                     }
+                    prevGreeting = false
                     if (!ours) {
-                        userTookOver(chatKey, chatName, "you replied yourself")
+                        if (!recover) userTookOver(chatKey, chatName, "you replied yourself")
                         store.add(chatKey, "assistant", m.text, prefs.historySize)
                         store.markReplied(chatKey, "replied by you")
                     }
                     incoming.clear()                       // anything before your reply is answered
                 } else {
+                    prevGreeting = false
                     val t = if (isGroup && m.sender != null) "${m.sender}: ${m.text}" else m.text
                     incoming.add(Pair(t, m.time))
                 }

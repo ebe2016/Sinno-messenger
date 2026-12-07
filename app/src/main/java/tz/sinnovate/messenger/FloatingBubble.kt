@@ -1461,10 +1461,10 @@ class FloatingBubble(
         head.addView(stLine)
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         // A041: what the after-reply group check last did
-        prefs.lastGroupCheckLine.takeIf { it.isNotBlank() && prefs.checkInviteAfterReply }?.let { line ->
+        prefs.lastGroupCheckLine.takeIf { it.isNotBlank() }?.let { line ->
             val at = prefs.lastGroupCheckAt
             val gl = text(line + (if (at > 0) " · " + SleepSchedule.dateTime(at, prefs) else ""), size() - 2f,
-                if (line.contains("failed")) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
+                if (line.contains("failed") || line.contains("no invite link")) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
             InfoMode.mark(gl, "group_check_status")
             gl.setOnClickListener { openGear("group") }
             head.addView(gl)
@@ -3023,11 +3023,21 @@ class FloatingBubble(
         InfoMode.mark(scanBtn, "wait_scan")
         b.addView(scanBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(6)) })
         if (!busy && !ChatScan.busy) {
-            val chatsBtn = pill("Also scan WhatsApp for unanswered chats", false) { startScan() }
+            // A048: one clear button that checks old chats (from before SINNO) and new ones
+            val rescanBtn = pill("🔄  Rescan all chats (old and new)", true) { startScan(rescan = true) }
+            InfoMode.mark(rescanBtn, "rescan_all")
+            rescanBtn.contentDescription = "Rescan all WhatsApp chats, old and new, for unanswered messages"
+            b.addView(rescanBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(2)) })
+            b.addView(text("Reads WhatsApp's chats list for the last ${ChatScan.RESCAN_HOURS / 24} days, so chats from before SINNO are included. Only what WhatsApp shows in the chat list can be checked: older or archived chats are not.",
+                size() - 2f, MUTED, false).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+            val chatsBtn = pill("Quick scan (last ${prefs.scanHours} h)", false) { startScan() }
             InfoMode.mark(chatsBtn, "scan_chats")
             b.addView(chatsBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(6)) })
         }
-        scanProgress?.takeIf { ChatScan.busy }?.let { b.addView(progressView(it)) }
+        scanProgress?.takeIf { ChatScan.busy }?.let {
+            b.addView(progressView(it))
+            b.addView(pill("■  Stop scan", false) { scanRun?.requestStop(); scanProgress = ChatScan.Progress(0, 0, "Stopping…"); renderBody() })
+        }
         waitProgress?.let { b.addView(progressView(it)) }
         if (busy) {
             b.addView(pill("■  Stop", false) { waitScan?.requestStop(); waitProgress = ChatScan.Progress(0, 0, "Stopping…"); renderBody() })
@@ -3059,13 +3069,15 @@ class FloatingBubble(
         }
     }
 
-    private fun startScan() {
+    private fun startScan(rescan: Boolean = false) {
         if (ChatScan.busy) return
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
         scanProgress = ChatScan.Progress(0, 0, "Starting…")
         val run = ChatScan(host, prefs, store,
             onProgress = { scanProgress = it; renderBody() },
-            onDone = { line -> scanProgress = null; scanRun = null; quickStatus = line; toast(line); setPanelFocusable(false); renderBody() }
+            onDone = { line -> scanProgress = null; scanRun = null; quickStatus = line; toast(line); setPanelFocusable(false); renderBody() },
+            windowHoursOverride = if (rescan) ChatScan.RESCAN_HOURS else null,
+            maxOpens = if (rescan) ChatScan.RESCAN_MAX_OPENS else ChatScan.MAX_OPENS
         )
         scanRun = run
         renderBody()

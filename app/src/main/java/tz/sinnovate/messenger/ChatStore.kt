@@ -32,7 +32,8 @@ class ChatStore(ctx: Context) {
         val key: String, val name: String, val pkg: String, val number: String?,
         val group: Boolean, val firstSeen: Long, val lastInAt: Long, val answeredEver: Boolean,
         val reason: String, val imported: Boolean, val pending: List<WaitMsg>,
-        val answeredAt: Long = 0L
+        val answeredAt: Long = 0L,
+        val repliedAt: Long = 0L          // A048: newest time a reply / "handled" was recorded; never cleared
     ) {
         val isNew: Boolean get() = !answeredEver
     }
@@ -144,7 +145,7 @@ class ChatStore(ctx: Context) {
         return Chat(o.getString("key"), o.optString("name"), o.optString("pkg"),
             o.optString("number").ifEmpty { null }, o.optBoolean("group"), o.optLong("firstSeen"),
             o.optLong("lastInAt"), o.optBoolean("answeredEver"), o.optString("reason"),
-            o.optBoolean("imported"), list, o.optLong("answeredAt"))
+            o.optBoolean("imported"), list, o.optLong("answeredAt"), o.optLong("repliedAt"))
     }
 
     private fun record(all: JSONObject, chatKey: String, name: String, pkg: String, group: Boolean): JSONObject {
@@ -221,7 +222,8 @@ class ChatStore(ctx: Context) {
 
     // A044: the scan found a customer message nobody answered: put it on Waiting, reason "found by scan"
     @Synchronized
-    fun noteScanFound(chatKey: String, name: String, pkg: String, text: String, greetingOnly: Boolean) {
+    fun noteScanFound(chatKey: String, name: String, pkg: String, text: String, greetingOnly: Boolean,
+                      note: String? = null) {
         val all = loadAll()
         val o = record(all, chatKey, name, pkg, false)
         val p = o.getJSONArray("pending")
@@ -229,7 +231,8 @@ class ChatStore(ctx: Context) {
         if (last != text) p.put(JSONObject().put("text", text).put("time", System.currentTimeMillis()))
         while (p.length() > 30) p.remove(0)
         o.put("lastInAt", System.currentTimeMillis()).put("answeredAt", 0L)
-            .put("reason", SCAN_TAG + (if (greetingOnly) " (only an auto-greeting followed)" else ""))
+            .put("reason", SCAN_TAG + (if (greetingOnly) " (only an auto-greeting followed)" else "") +
+                (if (note != null) " ($note)" else ""))
         saveAll(all)
         val h = history(chatKey)
         if (h.isEmpty() || h.last().role != "user") add(chatKey, "user", text, 30)
@@ -242,6 +245,7 @@ class ChatStore(ctx: Context) {
         val o = all.optJSONObject(chatKey) ?: return
         deleteImages(o)
         o.put("pending", JSONArray()).put("answeredEver", true).put("reason", "").put("answeredAt", 0L)
+            .put("repliedAt", System.currentTimeMillis())
         saveAll(all)
         backup("CLEARED", o.optString("name"), "marked handled / cleared", JSONObject().put("key", chatKey))
     }
@@ -257,6 +261,7 @@ class ChatStore(ctx: Context) {
             .put("answeredAt", System.currentTimeMillis())
             .put("answeredEver", true)
             .put("reason", reason)
+            .put("repliedAt", System.currentTimeMillis())
         saveAll(all)
         backup("ANSWERED", o.optString("name"), reason, JSONObject().put("key", chatKey))
     }

@@ -34,11 +34,26 @@ object AutoGreeting {
         return KNOWN.any { n.contains(it) } || n in learned
     }
 
-    // Outgoing message `outTime`; the customer's first message in this chat was at `firstIn`.
-    fun isGreeting(text: String, outTime: Long, firstIn: Long?, newChat: Boolean, learned: Set<String>): Boolean {
+    // Outgoing message `outTime`; the customer's first message in this chat was at `firstIn`
+    // (WhatsApp's timestamp). A047/A048: `receivedAt` is when SINNOGRAM first saw that message. When
+    // the phone was offline or the app was updating, the message arrives late (hours after
+    // `firstIn`) and WhatsApp Business sends its greeting at that moment, so the greeting must
+    // also count when it is within 60 s of `receivedAt`.
+    fun isGreeting(text: String, outTime: Long, firstIn: Long?, newChat: Boolean, learned: Set<String>,
+                   receivedAt: Long? = null): Boolean {
         if (matchesKnown(text, learned)) return true
-        return newChat && firstIn != null && outTime - firstIn in -5_000L..WINDOW_MS
+        if (!newChat) return false
+        if (firstIn != null && outTime - firstIn in -5_000L..WINDOW_MS) return true
+        return receivedAt != null && outTime - receivedAt in -WINDOW_MS..WINDOW_MS
     }
+
+    const val BURST_GAP_MS = 10_000L
+    const val BURST_MAX = 3
+
+    // Greetings go out as a quick burst (greeting text, then a course blurb a second later). An
+    // outgoing message that follows a greeting within 10 s (at most 3 in a row) is part of it.
+    fun continuesBurst(prevWasGreeting: Boolean, prevTime: Long, thisTime: Long, chainLen: Int): Boolean =
+        prevWasGreeting && thisTime - prevTime in 0L..BURST_GAP_MS && chainLen < BURST_MAX
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(SP, Context.MODE_PRIVATE)
 

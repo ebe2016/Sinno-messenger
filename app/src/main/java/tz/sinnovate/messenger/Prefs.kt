@@ -333,7 +333,7 @@ class Prefs(ctx: Context) {
         get() = str("group_invite_link", "")
         set(v) = put("group_invite_link", v.trim())
     var groupInviteTemplate: String
-        get() = str("group_invite_tpl", DEFAULT_INVITE)
+        get() = str("group_invite_tpl", DEFAULT_INVITE).let { if (it == OLD_DEFAULT_INVITE) DEFAULT_INVITE else it }
         set(v) = put("group_invite_tpl", v.ifBlank { DEFAULT_INVITE })
     var groupInviteOnFail: Boolean
         get() = bool("group_invite_on_fail", true)
@@ -798,7 +798,13 @@ class Prefs(ctx: Context) {
             k.startsWith("key_") || k.startsWith("keyok_") || k.startsWith("pin_") || k == "locked"
 
         // Default persona; editable in Settings
+        // A048: English + Swahili
         const val DEFAULT_INVITE =
+            "Hello {name}, please join our SINNOVATE INSTITUTE WhatsApp group: {link}\n" +
+            "Habari {name}, karibu ujiunge na kundi letu la WhatsApp la SINNOVATE INSTITUTE: {link}"
+
+        // A048: the earlier English-only default (replaced on read so unedited installs get both languages)
+        const val OLD_DEFAULT_INVITE =
             "Hello {name}, please join our SINNOVATE INSTITUTE WhatsApp group: {link}"
 
         // A038: previous default (used only to detect installs that never edited the prompt)

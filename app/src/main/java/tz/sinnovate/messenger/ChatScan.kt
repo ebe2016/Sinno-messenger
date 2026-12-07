@@ -25,11 +25,18 @@ class ChatScan(
     private val prefs: Prefs,
     private val store: ChatStore,
     private val onProgress: (Progress) -> Unit,
-    private val onDone: (String) -> Unit
+    private val onDone: (String) -> Unit,
+    // A048: "Rescan all chats" looks further back (days, not the 24 h default) and opens more chats
+    private val windowHoursOverride: Int? = null,
+    private val maxOpens: Int = MAX_OPENS
 ) {
     // One chats-list row as WhatsApp shows it. tick = the delivery tick's description (Sent /
     // Delivered / Read) when the last message is yours; unread = the unread badge number.
     data class Row(val name: String, val preview: String, val date: String, val unread: Int, val tick: String?) {
+        // A048: WhatsApp's clock icon = the message has not left this phone yet
+        val pendingSend: Boolean get() = tick?.lowercase()?.let {
+            it.contains("pending") || it.contains("waiting") || it.contains("clock") || it.contains("inasubiri")
+        } == true
         val outgoing: Boolean get() = tick != null || preview.trim().lowercase().let { it.startsWith("you:") || it.startsWith("wewe:") }
     }
 
@@ -46,6 +53,9 @@ class ChatScan(
         fun end() { synchronized(gate) { busy = false } }
 
         const val MAX_OPENS = 25
+        // A048: Rescan all chats (old and new)
+        const val RESCAN_HOURS = 14 * 24
+        const val RESCAN_MAX_OPENS = 60
         const val MAX_SCROLLS = 80
         val WINDOW_OPTIONS = listOf("6" to "Last 6 hours", "12" to "Last 12 hours", "24" to "Last 24 hours (default)",
             "48" to "Last 2 days", "72" to "Last 3 days", "168" to "Last 7 days")
@@ -115,10 +125,12 @@ class ChatScan(
         }
 
         // A045: the final state line, kept in the status until the next scan
-        fun summary(found: Int, already: Int, checked: Int, total: Int, quiet: Boolean, stopped: String?): String {
+        fun summary(found: Int, already: Int, checked: Int, total: Int, quiet: Boolean, stopped: String?,
+                    pending: Int = 0): String {
             val held = if (found > 0 && quiet) " (held for quiet hours)" else ""
             val queued = if (found > 0) ", queued$held" else ""
-            val also = if (already > 0) ", $already already in Waiting" else ""
+            val also = (if (already > 0) ", $already already in Waiting" else "") +
+                (if (pending > 0) ", $pending with your reply still pending (clock) – not re-sent" else "")
             return if (stopped == null)
                 "✔ Scan done – $checked checked, $found unanswered found$queued$also"
             else
@@ -143,6 +155,9 @@ class ChatScan(
             }
         }, "chat-scan").start()
     }
+
+    private fun windowLabel(h: Double): String =
+        if (h >= 48) "${(h / 24).toInt()} days" else "${h.toInt()} h"
 
     private fun a11y() = WaAccessibilityService.instance
     private fun progress(done: Int, total: Int, s: String) { main.post { onProgress(Progress(done, total, s)) } }
@@ -172,11 +187,12 @@ class ChatScan(
         val pkgs = packages()
         if (pkgs.isEmpty()) return "⚠ Scan stopped – WhatsApp is not installed or not watched"
         val quiet = SleepSchedule.inQuietHours(prefs) || SleepSchedule.skipNote(prefs) != null
-        val windowH = prefs.scanHours.toDouble()
+        val windowH = (windowHoursOverride ?: prefs.scanHours).toDouble()
         val learned = AutoGreeting.learned(ctx)
         val groupNames = setOf(GroupFlow.norm(GroupFlow.GROUP_1), GroupFlow.norm(GroupFlow.GROUP_2),
             GroupFlow.norm(prefs.groupCheckName))
         val items = mutableListOf<Item>()
+        val pendingReplies = mutableListOf<Item>()
         var stopped: String? = null
 
         for (pkg in pkgs) {
@@ -204,11 +220,16 @@ class ChatScan(
                     val groupish = Regex("^[^:\\n]{1,40}: ").containsMatchIn(row.preview) && !row.outgoing
                     val everAnswered = stored?.answeredEver == true
                     val maybeGreeting = AutoGreeting.matchesKnown(row.preview, learned) || !everAnswered
+                    if (row.outgoing && row.pendingSend && row.unread == 0) {
+                        // A048: your reply is still waiting to leave the phone: don't send a second one
+                        pendingReplies.add(Item(row, pkg, key, Verdict.ANSWERED, everAnswered, row.preview.trim()))
+                        continue
+                    }
                     var v = classify(row, prefs.scanIncludeGreeting, prefs.scanConfirmOpen, maybeGreeting)
                     if (groupish && !prefs.groups && v != Verdict.CHECK && prefs.scanConfirmOpen) v = Verdict.CHECK
                     items.add(Item(row, pkg, key, v, everAnswered, row.preview.trim()))
                 }
-                progress(0, 0, "Reading the chats list… ${items.size} chat(s) in the last ${prefs.scanHours} h")
+                progress(0, 0, "Reading the chats list… ${items.size} chat(s) in the last ${windowLabel(windowH)}")
                 if (stop || oldRun >= 4) break
                 scrolls++
                 if (fresh == 0) emptyScrolls++ else emptyScrolls = 0
@@ -223,7 +244,7 @@ class ChatScan(
         for (it in items.filter { it.verdict == Verdict.CHECK }) {
             if (stop) break
             if (!screenOn()) { stopped = "screen turned off"; break }
-            if (opens >= MAX_OPENS) { stopped = "opened $MAX_OPENS chats, the most per scan"; break }
+            if (opens >= maxOpens) { stopped = "opened $maxOpens chats, the most per scan"; break }
             progress(checked, total, "Checking ${checked + 1} of $total… ${it.row.name}")
             opens++
             val chatG = store.greetingsFor(it.key)
@@ -252,7 +273,10 @@ class ChatScan(
             store.log(it.row.name, "SCAN", "Scan found an unanswered chat" + if (it.greetingOnly) " (only an auto-greeting followed)" else "")
             found++
         }
+        for (it in pendingReplies) {
+            store.log(it.row.name, "SCAN", "Your last reply is still pending in WhatsApp (clock icon) – not re-sent")
+        }
         progress(checked, total, "Finishing…")
-        return summary(found, already, checked, total, quiet, stopped)
+        return summary(found, already, checked, total, quiet, stopped, pendingReplies.size)
     }
 }
