@@ -156,6 +156,21 @@ ok('"Later"' in SU and "SignUpActivity.open(this, firstLaunch = true)" in MA and
    "first-launch offer with Later, shown once")
 ok("AuthStore.signedIn(this) || AuthStore.promptShown(this)" in MA, "no offer when signed in")
 
+
+# ---- A046: sign-in explanation (no invented password) + Sending… recovery + Info mode ----
+ok("const val EXPLAIN" in SU and "A 6-digit code will be sent to your email" in SU and "use it to sign in" in SU, "explanation on the card")
+ok("The mobile number is optional" in SU and "leave it blank to skip" in SU and "No SMS is sent." in SU, "phone stays optional in the text")
+explain = SU[SU.find("const val EXPLAIN"):SU.find("const val WORK_TIMEOUT_MS")]
+ok("password" not in explain.lower(), "card explanation must not claim a password step")
+ok("password" not in SU[SU.find("private fun buildForm"):SU.find("private fun buildCode")].lower(), "form text must not mention a password")
+ok('InfoMode.mark(explain, "signup_explain")' in SU, "explanation is an Info mode walkthrough step")
+for k in ("signup_email", "signup_phone", "signup_send", "signup_google", "signup_later"):
+    ok(f'"{k}"' in SU, f"Info mode marks {k}")
+ok("WORK_TIMEOUT_MS = 40_000L" in SU and "fun beginWork" in SU and "fun finishWork" in SU, "watchdog for Sending…")
+ok("MSG_SLOW" in SU and "That is taking too long" in SU, "timeout message recovers the button")
+ok("postDelayed(workTimeout, WORK_TIMEOUT_MS)" in SU and "removeCallbacks(workTimeout)" in SU, "watchdog is armed and cancelled")
+ok("connectTimeout = 15000" in SA and "readTimeout = 20000" in SA, "HTTP timeouts still in place")
+
 # ---- release notes: dashboard steps ----
 top = RN[:RN.find("A030 –")]
 for p in ("{{ .Token }}", "Magic Link", "Confirm signup", "SMTP", "sinnogram://auth-callback", "Redirect URLs"):

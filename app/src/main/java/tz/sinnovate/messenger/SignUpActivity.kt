@@ -42,6 +42,13 @@ class SignUpActivity : Activity() {
 
         fun isCallback(uri: Uri?): Boolean =
             uri != null && uri.scheme == "sinnogram" && uri.host == "auth-callback"
+
+        // Shown on the sign-in card and in Info mode. Matches the real flow: email code
+        // (or Google), phone optional, no password step.
+        const val EXPLAIN =
+            "Enter a valid email and, if you want, a mobile number. A 6-digit code will be sent to your email; use it to sign in. The mobile number is optional — leave it blank to skip. No SMS is sent."
+        const val WORK_TIMEOUT_MS = 40_000L
+        const val MSG_SLOW = "That is taking too long. Check your internet and try again."
     }
 
     private val io = Executors.newSingleThreadExecutor()
@@ -55,6 +62,14 @@ class SignUpActivity : Activity() {
     private var googlePending = false
     private var pausedSinceGoogle = false
     private var resendBtn: Button? = null
+    // A046: if a network call never returns, "Sending…" / "Checking…" must recover
+    private var workSeq = 0
+    private val workTimeout = Runnable {
+        if (!busy) return@Runnable
+        workSeq++
+        busy = false
+        setStatus(MSG_SLOW, true)
+    }
     private val tick = object : Runnable {
         override fun run() {
             paintResend()
@@ -103,7 +118,25 @@ class SignUpActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacks(tick)
+        main.removeCallbacks(workTimeout)
         super.onDestroy()
+    }
+
+    private fun beginWork(statusText: String = "") {
+        busy = true
+        status = statusText
+        workSeq++
+        main.removeCallbacks(workTimeout)
+        main.postDelayed(workTimeout, WORK_TIMEOUT_MS)
+        build()
+    }
+
+    // Ignore a late result if a newer attempt or the watchdog already took over.
+    private fun finishWork(seq: Int, block: () -> Unit) {
+        if (seq != workSeq) return
+        main.removeCallbacks(workTimeout)
+        busy = false
+        block()
     }
 
     private fun setStatus(s: String, error: Boolean) {
@@ -128,16 +161,20 @@ class SignUpActivity : Activity() {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
     private fun buildForm(card: LinearLayout) {
-        card.addView(UiKit.label(this,
-            "Your account keeps you signed in on this phone. We email you a 6-digit code. The phone number is optional; leave it blank to skip. No SMS is sent.",
+        card.addView(UiKit.label(this, "Your account keeps you signed in on this phone.",
             0.85f, false, UiKit.MUTED))
+        val explain = UiKit.label(this, EXPLAIN, 0.95f, false, UiKit.INK)
+        InfoMode.mark(explain, "signup_explain")
+        card.addView(explain)
         card.addView(UiKit.label(this, "Email (required)", 0.85f, false, UiKit.MUTED))
         val email = UiKit.input(this, "you@example.com", emailDraft)
         email.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        InfoMode.mark(email, "signup_email")
         card.addView(email, full())
         card.addView(UiKit.label(this, "Phone number (optional)", 0.85f, false, UiKit.MUTED))
         val phone = UiKit.input(this, "07XX XXX XXX or +255…", phoneDraft)
         phone.inputType = InputType.TYPE_CLASS_PHONE
+        InfoMode.mark(phone, "signup_phone")
         card.addView(phone, full())
 
         val send = UiKit.button(this, if (busy) "Sending…" else "Send code") {
@@ -146,6 +183,7 @@ class SignUpActivity : Activity() {
             sendCode(emailDraft, phoneDraft, resend = false)
         }
         send.isEnabled = !busy
+        InfoMode.mark(send, "signup_send")
         card.addView(send, full())
 
         card.addView(UiKit.label(this, "or", 0.85f, false, UiKit.MUTED).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER }, full())
@@ -155,9 +193,12 @@ class SignUpActivity : Activity() {
             startGoogle(phoneDraft)
         }
         google.isEnabled = !busy
+        InfoMode.mark(google, "signup_google")
         card.addView(google, full())
 
-        card.addView(UiKit.button(this, "Later", primary = false) { finish() }, full())
+        val later = UiKit.button(this, "Later", primary = false) { finish() }
+        InfoMode.mark(later, "signup_later")
+        card.addView(later, full())
     }
 
     private fun buildCode(card: LinearLayout) {
@@ -165,19 +206,24 @@ class SignUpActivity : Activity() {
             0.9f, false, UiKit.INK))
         val code = UiKit.input(this, "123456", "", number = true)
         code.filters = arrayOf(InputFilter.LengthFilter(6))
+        InfoMode.mark(code, "signup_code")
         card.addView(code, full())
         val verify = UiKit.button(this, if (busy) "Checking…" else "Verify") { verifyCode(code.text.toString()) }
         verify.isEnabled = !busy
+        InfoMode.mark(verify, "signup_verify")
         card.addView(verify, full())
         val resend = UiKit.button(this, "Resend code", primary = false) { sendCode(emailDraft, phoneDraft, resend = true) }
         resendBtn = resend
+        InfoMode.mark(resend, "signup_resend")
         card.addView(resend, full())
-        card.addView(UiKit.button(this, "Change email", primary = false) {
+        val change = UiKit.button(this, "Change email", primary = false) {
             AuthStore.clearPending(this)
             mode = "form"
             status = ""
             build()
-        }, full())
+        }
+        InfoMode.mark(change, "signup_change_email")
+        card.addView(change, full())
         main.removeCallbacks(tick)
         main.post(tick)
     }
@@ -206,9 +252,8 @@ class SignUpActivity : Activity() {
             setStatus(if (resend) "You can resend in $left s." else "A code was just sent. Enter it below.", resend)
             return
         }
-        busy = true
-        status = ""
-        build()
+        beginWork()
+        val seq = workSeq
         io.execute {
             val err = try {
                 SupabaseAuth.sendEmailCode(email, phone)
@@ -216,13 +261,14 @@ class SignUpActivity : Activity() {
                 null
             } catch (e: Exception) { SupabaseAuth.generalMessage(e) }
             runOnUiThread {
-                busy = false
-                if (err == null) {
-                    emailDraft = email
-                    phoneDraft = phone
-                    mode = "code"
-                    setStatus(if (resend) "New code sent." else "Code sent. Check your email.", false)
-                } else setStatus(err, true)
+                finishWork(seq) {
+                    if (err == null) {
+                        emailDraft = email
+                        phoneDraft = phone
+                        mode = "code"
+                        setStatus(if (resend) "New code sent." else "Code sent. Check your email.", false)
+                    } else setStatus(err, true)
+                }
             }
         }
     }
@@ -233,19 +279,18 @@ class SignUpActivity : Activity() {
         if (!Regex("^[0-9]{6}$").matches(code)) { setStatus("Enter the 6 digits from the email.", true); return }
         val email = emailDraft.ifBlank { AuthStore.pendingEmail(this) }
         val sentAt = AuthStore.codeSentAt(this)
-        busy = true
-        status = ""
-        build()
+        beginWork()
+        val seq = workSeq
         io.execute {
             try {
                 val s = SupabaseAuth.verifyEmailCode(email, code)
                 AuthStore.save(this, s)
                 val phoneNote = savePendingPhone(s)
                 AuthStore.clearPending(this)
-                runOnUiThread { busy = false; done(s.email.ifBlank { email }, phoneNote) }
+                runOnUiThread { finishWork(seq) { done(s.email.ifBlank { email }, phoneNote) } }
             } catch (e: Exception) {
                 val msg = SupabaseAuth.verifyMessage(e, sentAt)
-                runOnUiThread { busy = false; setStatus(msg, true) }
+                runOnUiThread { finishWork(seq) { setStatus(msg, true) } }
             }
         }
     }
@@ -321,10 +366,9 @@ class SignUpActivity : Activity() {
             setStatus("Google sign-in did not finish. Tap Sign in with Google again.", true)
             return
         }
-        busy = true
-        status = "Finishing Google sign-in…"
         statusError = false
-        build()
+        beginWork("Finishing Google sign-in…")
+        val seq = workSeq
         io.execute {
             try {
                 val s = SupabaseAuth.exchangePkce(code, verifier)
@@ -332,11 +376,11 @@ class SignUpActivity : Activity() {
                 AuthStore.clearVerifier(this)
                 val phoneNote = savePendingPhone(s)
                 AuthStore.clearPending(this)
-                runOnUiThread { busy = false; done(s.email, phoneNote) }
+                runOnUiThread { finishWork(seq) { done(s.email, phoneNote) } }
             } catch (e: Exception) {
                 AuthStore.clearVerifier(this)
                 val msg = SupabaseAuth.generalMessage(e)
-                runOnUiThread { busy = false; setStatus("Google sign-in failed: $msg", true) }
+                runOnUiThread { finishWork(seq) { setStatus("Google sign-in failed: $msg", true) } }
             }
         }
     }

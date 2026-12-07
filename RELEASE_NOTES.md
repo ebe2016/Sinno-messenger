@@ -1,3 +1,15 @@
+A046 – Clearer sign-in explanation on the Sign in / Sign up screen, added to the Info walkthrough; "Sending…" recovers if the request hangs.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+The sign-in card now explains the real steps at the top, above the fields: enter a valid email and, if you want, a mobile number; a 6-digit code is sent to your email; use it to sign in. The mobile number is optional — leave it blank to skip. No SMS is sent. The app does not have a "create a new password" step (you sign in with the email code, or with Google), so the text does not mention a password.
+
+The Info-mode walkthrough on this screen now includes that explanation, plus the Email, Phone, Send code, Google and Later controls (and the code screen). It used to have only two steps, ending at Version, with nothing about how to sign in.
+
+If Send code (or Verify / finishing Google) stays on "Sending…" or "Checking…" because the network call hangs, the button recovers after 40 seconds with "That is taking too long. Check your internet and try again." Timeouts and error messages already cleared it in the usual cases.
+
+Package id and signing key are unchanged, so this installs over A045. The release file is SINNOGRAM_A046.apk (exactly one APK).
+
 A045 – Smaller gears inside the tab chips; "Scan Waiting list" with a progress bar, badges and "Reply to all now"; the activity log is kept in a database and backed up to Supabase.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
