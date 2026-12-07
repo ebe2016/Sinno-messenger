@@ -14,11 +14,13 @@ package tz.sinnovate.messenger
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -263,6 +265,47 @@ class WaAccessibilityService : AccessibilityService() {
             }
         } catch (_: Exception) { }
         return false
+    }
+
+    // A049: screenshot of what is on screen (Android 11+), as base64 JPEG for the AI. Call from a
+    // background thread (it waits for the system's answer). Returns (image or null, plain reason).
+    // Never logs or stores the image.
+    fun screenshotBase64(timeoutMs: Long = 6_000L): Pair<String?, String> {
+        if (android.os.Build.VERSION.SDK_INT < 30) return Pair(null, "needs Android 11 or newer")
+        if (Looper.myLooper() == Looper.getMainLooper()) return Pair(null, "not on the main thread")
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var image: String? = null
+        var why = "no answer from Android"
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(shot: ScreenshotResult) {
+                    try {
+                        val hb = shot.hardwareBuffer
+                        val hw = Bitmap.wrapHardwareBuffer(hb, shot.colorSpace)
+                        val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        try { hb.close() } catch (_: Exception) { }
+                        if (soft == null) why = "could not copy the screenshot"
+                        else {
+                            val out = java.io.ByteArrayOutputStream()
+                            soft.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                            image = ImageUtil.toBase64Jpeg(out.toByteArray(), 1600)
+                            why = if (image == null) "screenshot was not a picture" else "ok"
+                        }
+                    } catch (e: Exception) {
+                        why = "screenshot error"
+                    } finally { latch.countDown() }
+                }
+                override fun onFailure(errorCode: Int) {
+                    why = if (errorCode == 3) "Android refused (turn Accessibility off and on once)"
+                          else "Android refused the screenshot (code $errorCode)"
+                    latch.countDown()
+                }
+            })
+        } catch (e: Exception) {
+            return Pair(null, "Accessibility cannot take screenshots yet (turn it off and on once)")
+        }
+        try { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { }
+        return Pair(image, why)
     }
 
     // [P002] Read the open chat; null when WhatsApp is not showing a chat

@@ -1469,6 +1469,27 @@ class FloatingBubble(
             gl.setOnClickListener { openGear("group") }
             head.addView(gl)
         }
+        // A049: what the last photo read did, with a one-tap fix when the photo could not be read
+        prefs.photoStatusLine.takeIf { it.isNotBlank() }?.let { line ->
+            val failed = line.startsWith("Photo not read")
+            val pl = text(line + " · " + SleepSchedule.dateTime(prefs.photoStatusAt, prefs), size() - 2f,
+                if (failed) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
+            InfoMode.mark(pl, "photo_status")
+            head.addView(pl)
+            when (prefs.photoStatusFix) {
+                ImageUtil.FIX_PERMISSION -> head.addView(pill("Open photo permission settings", false) {
+                    startAct(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + host.packageName)))
+                })
+                ImageUtil.FIX_AUTODOWNLOAD -> head.addView(pill("Open WhatsApp (Settings → Storage and data)", false) {
+                    val pm = host.packageManager
+                    val i = pm.getLaunchIntentForPackage(prefs.photoStatusPkg)
+                        ?: pm.getLaunchIntentForPackage(WaListenerService.WA)
+                        ?: pm.getLaunchIntentForPackage(WaListenerService.WAB)
+                    if (i != null) startAct(i) else toast("WhatsApp is not installed")
+                })
+            }
+        }
         prefs.lastScanLine.takeIf { it.isNotBlank() }?.let { line ->
             val sl = text(line + " · " + SleepSchedule.dateTime(prefs.lastScanAt, prefs), size() - 2f,
                 if (line.contains("failed") || line.contains("couldn't")) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }

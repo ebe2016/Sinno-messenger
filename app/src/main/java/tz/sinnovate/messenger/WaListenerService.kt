@@ -21,6 +21,7 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
+import android.os.PowerManager
 import android.app.Person
 import android.app.RemoteInput
 import android.content.Intent
@@ -439,30 +440,83 @@ class WaListenerService : NotificationListenerService() {
         }
     }
 
-    // [P012] Photo messages waiting in this chat? Attach the matching auto-downloaded photos
-    // to the newest customer message (runs on the background thread)
+    // [P012] Photo messages waiting in this chat? Attach the matching auto-downloaded photos to the
+    // newest customer message (runs on the background thread). A049: every outcome is logged and
+    // shown as a plain reason on the Quick actions card; when the file is not found, a screenshot of
+    // the open chat (Android 11+) is the fallback. Image bytes are never logged.
     private fun withLivePhotos(p: Pending, hist: List<AiClient.Msg>): List<AiClient.Msg> {
-        if (!prefs.livePhotos || hist.isEmpty() || hist.last().role != "user") return hist
+        if (hist.isEmpty() || hist.last().role != "user") return hist
         val photos = store.chat(p.chatKey)?.pending?.filter { ImageUtil.isPhotoText(it.text) } ?: return hist
         if (photos.isEmpty()) return hist
+        if (!prefs.livePhotos) {
+            photoStatus(p, "Photo skipped: \"Let the AI see photos in live messages\" is off.", ImageUtil.FIX_NONE)
+            return hist
+        }
         val since = photos.minOf { it.time } - 30_000
         val clash = synchronized(photoMsgs) {
             photoMsgs.removeAll { it.second < System.currentTimeMillis() - 3_600_000 }
             photoMsgs.any { it.first != p.chatKey && it.second >= since - 60_000 }
         }
-        if (clash) {
-            store.log(p.chatName, "INFO", "Photo not shown to AI: another chat sent a photo at the same time")
-            return hist
+        val access = ImageUtil.access(this)
+        var reason: String
+        var fix = ImageUtil.FIX_NONE
+        var imgs: List<String> = emptyList()
+        when {
+            clash -> reason = ImageUtil.REASON_CLASH
+            access != ImageUtil.Access.FULL -> { reason = ImageUtil.reasonNoPermission(access); fix = ImageUtil.FIX_PERMISSION }
+            else -> {
+                reason = ImageUtil.REASON_NO_FILE; fix = ImageUtil.FIX_AUTODOWNLOAD
+                // WhatsApp may still be saving the file: look up to three times, two seconds apart
+                for (attempt in 0 until 3) {
+                    val uris = ImageUtil.recentWhatsAppPhotos(this, p.pkg, since, minOf(3, photos.size))
+                    imgs = uris.mapNotNull { ImageUtil.uriToBase64(this, it) }
+                    if (imgs.isNotEmpty()) break
+                    if (attempt < 2) try { Thread.sleep(2_000) } catch (_: InterruptedException) { break }
+                }
+            }
         }
-        val uris = ImageUtil.recentWhatsAppPhotos(this, p.pkg, since, minOf(3, photos.size))
-        val imgs = uris.mapNotNull { ImageUtil.uriToBase64(this, it) }
-        if (imgs.isEmpty()) {
-            store.log(p.chatName, "INFO", "Photo not found (turn on photo auto-download in WhatsApp)")
-            return hist
+        if (imgs.isNotEmpty()) {
+            photoStatus(p, "Photo read: ${imgs.size} photo(s) shown to the AI for ${p.chatName}.", ImageUtil.FIX_NONE)
+            val last = hist.last()
+            return hist.dropLast(1) + AiClient.Msg(last.role, last.text, imgs)
         }
-        store.log(p.chatName, "INFO", "Showing ${imgs.size} photo(s) to the AI")
-        val last = hist.last()
-        return hist.dropLast(1) + AiClient.Msg(last.role, last.text, imgs)
+        // Fallback: the file was not found. Screenshot of the chat, only when it is open on screen.
+        val shot = screenshotOfOpenChat(p)
+        if (shot.first != null) {
+            photoStatus(p, "Photo read from a screenshot of the open chat for ${p.chatName} (the photo file was not found).",
+                ImageUtil.FIX_NONE)
+            val last = hist.last()
+            return hist.dropLast(1) + AiClient.Msg(last.role,
+                last.text + "\n[Attached: a screenshot of the WhatsApp chat; the customer's photo is in it.]", listOf(shot.first!!))
+        }
+        photoStatus(p, reason + " " + shot.second, fix)
+        return hist
+    }
+
+    // A049: the open chat must be this customer's, the screen on, Android 11+ and Accessibility able to screenshot
+    private fun screenshotOfOpenChat(p: Pending): Pair<String?, String> {
+        if (android.os.Build.VERSION.SDK_INT < 30) return Pair(null, "(Screenshot fallback needs Android 11 or newer.)")
+        val a = WaAccessibilityService.instance ?: return Pair(null, "(Screenshot fallback: turn on SINNO accessibility.)")
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isInteractive) return Pair(null, "(Screenshot fallback: the screen is off.)")
+        val open = a.readOpenChat()
+        if (open == null || !open.name.equals(p.chatName, true))
+            return Pair(null, "(Screenshot fallback only works while this chat is open on screen.)")
+        val r = a.screenshotBase64()
+        return if (r.first != null) r else Pair(null, "(Screenshot fallback failed: ${r.second}.)")
+    }
+
+    private fun photoStatus(p: Pending, line: String, fix: String) {
+        val kind = when {
+            line.startsWith("Photo read") -> "OK"
+            line.startsWith("Photo skipped") -> "SKIPPED"
+            else -> "FAILED"
+        }
+        store.log(p.chatName, "INFO", "Photo $kind: " + line.removePrefix("Photo read: ").removePrefix("Photo skipped: ").removePrefix("Photo not read: ").take(200))
+        prefs.photoStatusFix = fix
+        prefs.photoStatusPkg = p.pkg
+        prefs.photoStatusLine = line
+        main.post { try { ReplyStatus.notifyChanged() } catch (_: Exception) { } }
     }
 
     // [P013] Wait a typing time that fits the reply length, then send

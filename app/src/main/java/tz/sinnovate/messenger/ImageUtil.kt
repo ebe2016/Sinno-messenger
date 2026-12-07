@@ -36,16 +36,48 @@ object ImageUtil {
     fun canReadPhotos(ctx: Context): Boolean =
         ctx.checkSelfPermission(photoPermission()) == PackageManager.PERMISSION_GRANTED
 
+    // A049: Android 14+ lets the user share only "selected photos"; then new WhatsApp photos are invisible
+    enum class Access { FULL, PARTIAL, NONE }
+
+    fun access(ctx: Context): Access = when {
+        canReadPhotos(ctx) -> Access.FULL
+        Build.VERSION.SDK_INT >= 34 &&
+            ctx.checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") ==
+            PackageManager.PERMISSION_GRANTED -> Access.PARTIAL
+        else -> Access.NONE
+    }
+
+    // What to ask for on the Allow button (Android 14+ also needs the "selected" permission listed)
+    fun permissionRequest(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 34)
+            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+        else arrayOf(photoPermission())
+
+    // Plain reasons shown on the Quick actions status line; fix = which one-tap button to offer
+    const val FIX_NONE = ""
+    const val FIX_PERMISSION = "perm"
+    const val FIX_AUTODOWNLOAD = "autodl"
+
+    fun reasonNoPermission(a: Access): String =
+        if (a == Access.PARTIAL)
+            "Photo not read: Android only lets SINNO see the photos you selected. Allow all photos."
+        else "Photo not read: no photo permission. Allow photo access."
+
+    const val REASON_NO_FILE =
+        "Photo not read: WhatsApp has not saved it on the phone. Turn on photo auto-download in WhatsApp " +
+        "(Settings → Storage and data → Media auto-download)."
+    const val REASON_CLASH = "Photo not read: another chat sent a photo at the same moment, so it was skipped to avoid mixing them up."
+
     // [P003] Photo bytes -> small JPEG -> base64 text (null if it is not a readable picture)
-    fun toBase64Jpeg(bytes: ByteArray): String? {
+    fun toBase64Jpeg(bytes: ByteArray, maxSide: Int = MAX_SIDE): String? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val scale = MAX_SIDE.toFloat() / maxOf(bmp.width, bmp.height)
+        val scale = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
         val sized = if (scale < 1f)
             Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
         else bmp

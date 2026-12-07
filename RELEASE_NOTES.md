@@ -1,3 +1,18 @@
+A049 – Customer photos are read more reliably (with a screenshot fallback and clear reasons); new default instructions for photo adverts and bare greetings.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Photos: your connected AI (Gemini, ChatGPT or Claude, whichever is active) already received photos that WhatsApp auto-downloaded. This version makes that dependable and visible. It uses the existing switch "Let the AI see photos in live messages" (Settings → Photos); there is no new switch.
+- Every photo read is written to the Activity log as OK, SKIPPED or FAILED with the reason (never the picture itself) and shown on the Quick actions card with the time.
+- If the photo can't be read, the card says why in plain words and offers a one-tap fix: no photo permission, or Android 14+ sharing only "selected photos" (button: Open photo permission settings → choose Allow all); WhatsApp has not saved the photo because media auto-download is off (button: Open WhatsApp → Settings → Storage and data → Media auto-download); another chat sent a photo at the same moment (skipped so photos are not mixed up); or the switch is off.
+- SINNOGRAM now looks for the saved photo three times, two seconds apart, because WhatsApp can still be saving it.
+- Screenshot fallback: only when the photo file isn't found, SINNOGRAM takes a screenshot of the chat and sends that to the AI instead. Limits: Android 11 or newer; SINNOGRAM Accessibility must be on (after this update turn Accessibility off and on once so Android grants the screenshot ability); the customer's chat must be open on the screen with the screen on, otherwise it cannot see the photo and the log says so. No storage permission is needed for it.
+- A photo with no caption still gets a reply: it is treated like any customer message (the AI receives the photo, or is told it can't see it and asks which course they mean).
+
+New default instructions (DEFAULT_PROMPT): for a photo advert the AI names the course it shows, puts fee, duration, schedule and delivery on bullet lines, ends with the svt.ac.tz link and one follow-up question; prices come only from the svt.ac.tz knowledge base (if the advert's price differs, the knowledge base price is used and it says Ismail will confirm); if the course is unclear it lists the main courses and asks which one; a bare "Hello" or "Habari" gets a short welcome and the question "which course?". If you still have the previous default text saved it is upgraded once; if you edited your instructions they are left alone (Settings → AI setup → restore the default text to get the new one).
+
+Package id and signing key are unchanged, so this installs over A048. The release file is SINNOGRAM_A049.apk (exactly one APK).
+
 A048 – Late customer messages are no longer lost; new "Rescan all chats (old and new)" button; group-invite check is now visible and bilingual.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

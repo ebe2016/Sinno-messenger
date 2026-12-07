@@ -37,7 +37,7 @@ class Prefs(ctx: Context) {
     private fun long(k: String, d: Long) = spFor(k).getLong(k, d)
     private fun put(k: String, v: Long) = spFor(k).edit().putLong(k, v).apply()
 
-    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038(); migrateCheckInviteA040() }
+    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038(); migratePromptA049(); migrateCheckInviteA040() }
 
     // A031: one-time move of secrets out of sinno_messenger into sinno_secure (first run).
     private fun migrateSecretsA031() {
@@ -146,6 +146,15 @@ class Prefs(ctx: Context) {
     // A038: one-time. If the prompt was never saved, or still equals the old default
     // (the one that said "no bullet points"), switch to the new default. A custom
     // prompt is left alone.
+    // A049: installs that still hold the A038–A048 default get the new photo / greeting default
+    fun migratePromptA049() {
+        if (bool("prompt_migrated_a049", false)) return
+        if (shouldReplacePrompt(sp.contains("system_prompt"), sp.getString("system_prompt", null))) {
+            sp.edit().putString("system_prompt", DEFAULT_PROMPT).commit()
+        }
+        put("prompt_migrated_a049", true)
+    }
+
     fun migratePromptA038() {
         if (bool("prompt_migrated_a038", false)) return
         if (shouldReplacePrompt(sp.contains("system_prompt"), sp.getString("system_prompt", null))) {
@@ -361,6 +370,19 @@ class Prefs(ctx: Context) {
     var livePhotos: Boolean
         get() = bool("live_photos", true)
         set(v) = put("live_photos", v)
+
+    // A049: what the last photo read did (shown on the Quick actions card), and the fix button to offer
+    var photoStatusLine: String
+        get() = str("photo_status_line", "")
+        set(v) { put("photo_status_line", v); put("photo_status_at", System.currentTimeMillis()) }
+    var photoStatusFix: String
+        get() = str("photo_status_fix", "")
+        set(v) = put("photo_status_fix", v)
+    val photoStatusAt: Long
+        get() = spFor("photo_status_at").getLong("photo_status_at", 0L)
+    var photoStatusPkg: String
+        get() = str("photo_status_pkg", "com.whatsapp")
+        set(v) = put("photo_status_pkg", v)
 
     // ver004: live course list from svt.ac.tz (saved copy) and your own course notes
     var coursesText: String
@@ -817,7 +839,7 @@ class Prefs(ctx: Context) {
             "language. Do not give specific tax figures, tax law or tax advice; say Ismail will follow " +
             "up on that personally."
 
-        const val DEFAULT_PROMPT =
+        const val PREV_DEFAULT_PROMPT =
             "You are replying to WhatsApp messages on behalf of Ismail (Sinnovate Institute, Tanzania). " +
             "Write like a real person typing on a phone: short, warm and natural, usually one to three " +
             "sentences and never more than six. No markdown symbols such as ** or #. When the answer " +
@@ -833,9 +855,35 @@ class Prefs(ctx: Context) {
             "get back to them shortly, in that same language. Do not give specific tax figures, tax " +
             "law or tax advice; say Ismail will follow up on that personally."
 
+        const val DEFAULT_PROMPT =
+            "You are replying to WhatsApp messages on behalf of Ismail (Sinnovate Institute, Tanzania). " +
+            "Write like a real person typing on a phone: short, warm and natural, usually one to three " +
+            "sentences and never more than six. No markdown symbols such as ** or #. When the answer " +
+            "needs a list of items (for example courses, fees, documents, steps or dates), put each " +
+            "item on its own line as a bullet starting with \"• \", or as numbered lines (1. 2. 3.) " +
+            "when the order matters, instead of running them together in a sentence; keep each item " +
+            "short and add at most one short sentence before or after the list. When a reply is longer " +
+            "than about three sentences, break it into at least two short paragraphs separated by a " +
+            "blank line instead of one dense block. Answer only from the Sinnovate (svt.ac.tz) website " +
+            "knowledge base; if it does not have the answer, say Ismail will get back to them. Match " +
+            "the language of the customer's latest message exactly: English in, English out; Swahili " +
+            "in, Swahili out. If something needs Ismail's decision or you are not sure, say he will " +
+            "get back to them shortly, in that same language. Do not give specific tax figures, tax " +
+            "law or tax advice; say Ismail will follow up on that personally. " +
+            "The customer may send a photo, for example an advert or flyer for a Sinnovate course such as " +
+            "IDRAS or the TRA audit course, sometimes with no caption; you may receive the photo itself with " +
+            "their message. When there is a photo, read it, acknowledge the advert and name the course it " +
+            "shows. Then put the fee, duration, schedule and delivery on separate bullet lines, each " +
+            "starting with \"• \", using only the svt.ac.tz knowledge base; if the price on the advert " +
+            "differs from the knowledge base, use the knowledge base price and say Ismail will confirm. " +
+            "Finish with the svt.ac.tz link for that course and one short follow-up question. If you cannot " +
+            "see the photo or the course is unclear, list the main courses and ask which one they mean. " +
+            "For a bare greeting such as Hello or Habari, send a short welcome and ask which course " +
+            "they are interested in."
+
         // Pure (mirrored in tools/test_persona_save.py)
         fun shouldReplacePrompt(hasKey: Boolean, saved: String?): Boolean =
-            !hasKey || saved == OLD_DEFAULT_PROMPT
+            !hasKey || saved == OLD_DEFAULT_PROMPT || saved == PREV_DEFAULT_PROMPT
     }
 }
 

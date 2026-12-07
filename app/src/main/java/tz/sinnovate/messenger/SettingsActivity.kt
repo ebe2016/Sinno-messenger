@@ -455,14 +455,20 @@ class SettingsActivity : Activity() {
             "same moment, the photo is skipped to avoid mixing them up.", 0.85f, false, UiKit.MUTED))
         val livePhotos = UiKit.switch(this, "Let the AI see photos in live messages", prefs.livePhotos) { on -> prefs.livePhotos = on }
         photosCard.addView(livePhotos)
-        val canRead = ImageUtil.canReadPhotos(this)
+        val acc = ImageUtil.access(this)
         photosCard.addView(UiKit.sectionHeading(this, "Photo access"))
         photosCard.addView(UiKit.label(this,
-            if (canRead) "✔ Photo access allowed" else "✖ Photo access not allowed yet",
-            0.9f, true, if (canRead) UiKit.GREEN else UiKit.RED))
-        if (!canRead) photosCard.addView(UiKit.button(this, "Allow photo access") {
-            requestPermissions(arrayOf(ImageUtil.photoPermission()), 7)
+            when (acc) {
+                ImageUtil.Access.FULL -> "✔ Photo access allowed"
+                ImageUtil.Access.PARTIAL -> "✖ Only the photos you selected are shared. Choose Allow all so new WhatsApp photos can be read."
+                ImageUtil.Access.NONE -> "✖ Photo access not allowed yet"
+            }, 0.9f, true, if (acc == ImageUtil.Access.FULL) UiKit.GREEN else UiKit.RED))
+        if (acc != ImageUtil.Access.FULL) photosCard.addView(UiKit.button(this, "Allow photo access") {
+            requestPermissions(ImageUtil.permissionRequest(), 7)
         })
+        photosCard.addView(UiKit.label(this,
+            "If WhatsApp has not saved a photo, SINNO takes a screenshot of the chat instead, only when that chat " +
+            "is open on screen (Android 11 or newer, Accessibility on).", 0.8f, false, UiKit.MUTED))
         c.addView(photosCard)
         }
 
