@@ -1,3 +1,15 @@
+A047 – Clearer "Finish setting up SINNOGRAM" steps; Accessibility starts with Allow restricted settings; "Skip, don't show again".
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+The setup reminder is rewritten so each item says why it is needed and gives numbered steps. Accessibility (and notification access) on Android 13+ now starts with Step 1: Allow restricted settings (App info → ⋮ → Allow restricted settings, then confirm with your PIN or fingerprint), then Step 2: Turn on Accessibility (Installed apps → SINNOGRAM → On → Allow). On older Android the restricted-settings step is hidden. Accessibility is needed for auto-reply on the open chat, swipe-to-quote and group checks.
+
+The contradictory "(optional) (recommended)" label is gone; recommended items are tagged only "Recommended". The header says "1 step left" or "2 steps left" (never "step(s)"). "Don't ask again" is now "Skip, don't show again".
+
+The dialog has an Info (i) button. The walkthrough covers the header and each item, including why to sign in (so your activity log can be backed up and will survive a reinstall).
+
+Package id and signing key are unchanged, so this installs over A046. The release file is SINNOGRAM_A047.apk (exactly one APK).
+
 A046 – Clearer sign-in explanation on the Sign in / Sign up screen, added to the Info walkthrough; "Sending…" recovers if the request hangs.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

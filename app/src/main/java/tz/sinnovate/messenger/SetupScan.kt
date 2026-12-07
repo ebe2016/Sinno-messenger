@@ -7,8 +7,10 @@
  *               notification access, watching WhatsApp Business, AI key for the selected AI,
  *               battery / background limits, Auto-reply switch, notifications, Display over
  *               other apps, accessibility and the optional account. REQUIRED checks cannot be
- *               hidden; optional ones can be hidden per row ("Don't ask again") until the user
- *               runs Check setup by hand. AI key values are only ever judged here, never logged,
+ *               hidden; optional ones can be hidden per row ("Skip, don't show again") until the user
+ *               runs Check setup by hand. A047: each incomplete row says why it is needed and
+ *               gives numbered steps; Accessibility (and notification access) on Android 13+
+ *               starts with Allow restricted settings; titles use a single Recommended tag. AI key values are only ever judged here, never logged,
  *               shown or stored; a background "Test key" (ProviderConnect.test) runs at most once
  *               per hour per key and only the verdict is cached.
  */
@@ -54,6 +56,65 @@ object SetupScan {
     private val io = Executors.newSingleThreadExecutor()
 
     // ---- pure helpers (mirrored in tools/test_setup_scan.py) ----
+
+    // "1 step left" / "2 steps left" — never a slash-s after step
+    fun stepsLeft(n: Int): String = if (n == 1) "1 step left" else "$n steps left"
+
+    // Sideloaded apps on Android 13+ (API 33): the Accessibility / notification-listener
+    // switches stay greyed out until Allow restricted settings is turned on in App info.
+    fun usesRestrictedSettings(): Boolean = Build.VERSION.SDK_INT >= 33
+
+    const val SKIP_LABEL = "Skip, don't show again"
+    const val KEEP_OFF_LABEL = "Keep off"
+    fun hideLabel(id: String): String = if (id == "auto_reply") KEEP_OFF_LABEL else SKIP_LABEL
+
+    const val WHY_ACCESSIBILITY =
+        "Needed so SINNOGRAM can auto-reply on the chat that is open on screen, swipe-to-quote a customer's message, and run group checks."
+    const val STEPS_RESTRICTED =
+        "1. Tap “Step 1: Allow restricted settings”. App info opens. Tap ⋮ (top right) → Allow restricted settings, then confirm with your PIN or fingerprint."
+    const val STEPS_ACCESSIBILITY_2 =
+        "2. Come back, tap “Step 2: Turn on Accessibility”. Open Installed apps → SINNOGRAM → switch On → Allow."
+    const val STEPS_ACCESSIBILITY_ONLY =
+        "1. Tap “Turn on Accessibility”. Open Installed apps → SINNOGRAM → switch On → Allow."
+    const val WHY_ACCOUNT =
+        "Sign in so your activity log can be backed up and will survive a reinstall or a new phone, and so you stay signed in on this phone. SINNOGRAM still works if you skip this."
+    const val STEPS_ACCOUNT =
+        "1. Tap “Sign in / Sign up”.\n2. Enter a valid email and, if you want, a mobile number. A 6-digit code is sent to your email; use it to sign in (or use Sign in with Google)."
+    const val WHY_NOTIF_ACCESS =
+        "This is how SINNOGRAM reads WhatsApp and WhatsApp Business messages. Without it, nothing works."
+    const val STEPS_NOTIF_2 =
+        "2. Come back, tap “Step 2: Grant notification access” and turn the SINNOGRAM switch On."
+    const val STEPS_NOTIF_ONLY =
+        "1. Tap “Grant notification access” and turn the SINNOGRAM switch On."
+
+    fun accessibilityDetail(): String =
+        WHY_ACCESSIBILITY + "\n\n" + if (usesRestrictedSettings()) STEPS_RESTRICTED + "\n" + STEPS_ACCESSIBILITY_2 else STEPS_ACCESSIBILITY_ONLY
+
+    fun accessibilityActions(): List<Action> {
+        val aa = ArrayList<Action>()
+        if (usesRestrictedSettings()) {
+            aa.add(Action("Step 1: Allow restricted settings", Kind.RESTRICTED_SETTINGS))
+            aa.add(Action("Step 2: Turn on Accessibility", Kind.ACCESSIBILITY))
+        } else {
+            aa.add(Action("Turn on Accessibility", Kind.ACCESSIBILITY))
+        }
+        return aa
+    }
+
+    fun notifAccessDetail(): String =
+        WHY_NOTIF_ACCESS + "\n\n" + if (usesRestrictedSettings()) STEPS_RESTRICTED + "\n" + STEPS_NOTIF_2 else STEPS_NOTIF_ONLY
+
+    fun notifAccessActions(): List<Action> {
+        val na = ArrayList<Action>()
+        if (usesRestrictedSettings()) {
+            na.add(Action("Step 1: Allow restricted settings", Kind.RESTRICTED_SETTINGS))
+            na.add(Action("Step 2: Grant notification access", Kind.NOTIF_ACCESS))
+        } else {
+            na.add(Action("Grant notification access", Kind.NOTIF_ACCESS))
+        }
+        return na
+    }
+
 
     // null = the key looks usable; otherwise a short reason. Never includes the key itself.
     fun keyProblem(key: String?): String? {
@@ -106,9 +167,10 @@ object SetupScan {
             AiClient.PROVIDERS.filter { it != p && keyProblem(prefs.apiKey(it)) == null } else emptyList()
         val detail = when {
             ok -> ""
-            rejected -> "$label did not accept the saved key. Add the key again."
+            rejected -> "$label did not accept the saved key. Add the key again.\n\n1. Tap “Add AI key”.\n2. Paste a working key for $label and Save."
             else -> "No usable AI key for $label (key $problem). SINNOGRAM cannot write replies without it." +
-                (if (fallback.isNotEmpty()) " Right now it would fall back to ${fallback.joinToString(" / ") { aiLabel(it) }}." else "")
+                (if (fallback.isNotEmpty()) " Right now it would fall back to ${fallback.joinToString(" / ") { aiLabel(it) }}." else "") +
+                "\n\n1. Tap “Add AI key”.\n2. Paste your key for $label and Save."
         }
         return Check("ai_key", "AI key for ${label}", ok, true, detail,
             if (ok) emptyList() else listOf(Action("Add AI key", Kind.ADD_AI_KEY)))
@@ -118,18 +180,10 @@ object SetupScan {
         val prefs = Prefs(ctx)
         val out = ArrayList<Check>()
 
-        // 1 + 2. Notification access (and the Android 13+ restricted-settings way out)
+        // 1 + 2. Notification access (Android 13+: Allow restricted settings first)
         val access = notificationAccess(ctx)
-        val na = ArrayList<Action>()
-        na.add(Action("Grant notification access", Kind.NOTIF_ACCESS))
-        if (Build.VERSION.SDK_INT >= 33) na.add(Action("Allow restricted settings", Kind.RESTRICTED_SETTINGS))
         out.add(Check("notif_access", "Notification access", access, true,
-            "This is how SINNOGRAM reads WhatsApp and WhatsApp Business messages. Without it nothing works." +
-                (if (Build.VERSION.SDK_INT >= 33)
-                    "\nIf the switch is greyed out (Android 13+, app installed from a file): tap Allow restricted settings, " +
-                        "then ⋮ (top right) → Allow restricted settings, come back and tap Grant notification access."
-                else ""),
-            if (access) emptyList() else na))
+            notifAccessDetail(), if (access) emptyList() else notifAccessActions()))
 
         // 3. Watch WhatsApp Business (when installed)
         val hasBiz = installed(ctx, WAB)
@@ -137,7 +191,7 @@ object SetupScan {
         if (hasBiz) {
             val on = prefs.watchBusiness
             out.add(Check("watch_business", "Watch WhatsApp Business", on, true,
-                "WhatsApp Business is installed, but SINNOGRAM is set not to watch it.",
+                "WhatsApp Business is installed on this phone, but SINNOGRAM is set not to watch it, so Business chats will not be read or answered.\n\n1. Tap “Turn on” to start watching WhatsApp Business.",
                 if (on) emptyList() else listOf(Action("Turn on", Kind.WATCH_BUSINESS_ON))))
         }
         if (!hasBiz && !hasWa) {
@@ -152,46 +206,46 @@ object SetupScan {
         val battOk = ignoringBattery(ctx)
         val restricted = backgroundRestricted(ctx)
         val ba = ArrayList<Action>()
-        if (!battOk) ba.add(Action("Allow running in background", Kind.BATTERY_OPT))
-        if (restricted) ba.add(Action("Open App info", Kind.APP_INFO))
+        var step = 1
+        if (!battOk) { ba.add(Action("Step $step: Allow running in the background", Kind.BATTERY_OPT)); step++ }
+        if (restricted) { ba.add(Action("Step $step: Open App info", Kind.APP_INFO)); step++ }
         out.add(Check("battery", "Running in the background", battOk && !restricted, true,
-            (if (!battOk) "Battery saver can stop SINNOGRAM while the screen is off, so customers get no reply.\n" else "") +
-                (if (restricted) "Android has restricted SINNOGRAM in the background: open App info → Battery → Unrestricted.\n" else "") +
-                "Samsung: Settings → Battery → Background usage limits → remove SINNOGRAM from Sleeping apps and Deep sleeping apps.",
+            buildString {
+                append("Battery saver or a background limit can stop SINNOGRAM while the screen is off, so customers get no reply.\n")
+                var n = 1
+                if (!battOk) { append("\n$n. Tap “Allow running in the background” and allow it."); n++ }
+                if (restricted) { append("\n$n. Tap “Open App info” → Battery → Unrestricted."); n++ }
+                append("\n\nSamsung: Settings → Battery → Background usage limits → remove SINNOGRAM from Sleeping apps and Deep sleeping apps.")
+            },
             ba))
 
         // 6. Auto-reply switch (asked, never switched on without a tap)
         val autoOn = prefs.enabled
-        out.add(Check("auto_reply", "Auto-reply switch", autoOn, false,
-            "Auto-reply is off, so messages are only recorded and put on Waiting. Turn it on when you want SINNOGRAM to answer.",
+        out.add(Check("auto_reply", "Auto-reply", autoOn, false,
+            "Auto-reply is off, so messages are only recorded and put on Waiting. Turn it on when you want SINNOGRAM to answer customers automatically.\n\n1. Tap “Turn on Auto-reply”.",
             if (autoOn) emptyList() else listOf(Action("Turn on Auto-reply", Kind.AUTO_REPLY_ON))))
 
         // 7. Notifications (reuses NotifyPrompt's test)
         val notifOn = NotifyPrompt.notificationsOn(ctx)
         out.add(Check("notifications", "Notifications", notifOn, false,
-            "Needed for update progress, the lock-screen status and opening the app from the floating icon.",
+            "Needed so you can see update progress, the lock-screen status, and open the app from the floating icon.\n\n1. Tap “Allow notifications” and allow them.",
             if (notifOn) emptyList() else listOf(Action("Allow notifications", Kind.ALLOW_NOTIFICATIONS))))
 
         // 8. Display over other apps
         val over = FloatingBubble.canOverlay(ctx)
         out.add(Check("overlay", "Display over other apps", over, false,
-            "Needed for the floating SINNOGRAM icon on top of WhatsApp.",
+            "Needed for the floating SINNOGRAM icon on top of WhatsApp, so you can reply without leaving the chat.\n\n1. Tap “Allow display over other apps”.\n2. Turn the SINNOGRAM switch On, then come back.",
             if (over) emptyList() else listOf(Action("Allow display over other apps", Kind.OVERLAY))))
 
-        // 9. Accessibility
+        // 9. Accessibility (Android 13+: Allow restricted settings first; hide that step on older Android)
         val acc = WaAccessibilityService.instance != null
-        val aa = ArrayList<Action>()
-        aa.add(Action("Open Accessibility settings", Kind.ACCESSIBILITY))
-        if (Build.VERSION.SDK_INT >= 33) aa.add(Action("Allow restricted settings", Kind.RESTRICTED_SETTINGS))
-        out.add(Check("accessibility", "Accessibility (optional)", acc, false,
-            "Lets SINNOGRAM act on the chat that is open on screen." +
-                (if (Build.VERSION.SDK_INT >= 33) "\nIf it is greyed out: Allow restricted settings (⋮ → Allow restricted settings)." else ""),
-            if (acc) emptyList() else aa))
+        out.add(Check("accessibility", "Accessibility", acc, false,
+            accessibilityDetail(), if (acc) emptyList() else accessibilityActions()))
 
         // 10. Account
         val signed = try { AuthStore.signedIn(ctx) } catch (_: Exception) { false }
-        out.add(Check("account", "SINNOGRAM account (optional)", signed, false,
-            "Sign in to keep your account linked. SINNOGRAM works without it.",
+        out.add(Check("account", "SINNOGRAM account", signed, false,
+            "$WHY_ACCOUNT\n\n$STEPS_ACCOUNT",
             if (signed) emptyList() else listOf(Action("Sign in / Sign up", Kind.SIGN_IN))))
 
         // 11. A040: invite link is Recommended when the after-each-reply switch is on
@@ -199,8 +253,8 @@ object SetupScan {
         val inviteMode = prefs.inviteIfNotJoined
         if (GroupInvitePolicy.needsInviteLink(inviteOn, inviteMode)) {
             val hasLink = prefs.groupInviteLink.trim().isNotEmpty()
-            out.add(Check("invite_link", "Group invite link (recommended)", hasLink, false,
-                "The switch to check SINNOVATE INSTITUTE GROUP 2 after each reply is on, but no invite link is saved, so SINNO cannot send an invite when the customer has not joined.",
+            out.add(Check("invite_link", "Group invite link", hasLink, false,
+                "The switch to check SINNOVATE INSTITUTE GROUP 2 after each reply is on, but no invite link is saved, so SINNO cannot send an invite when the customer has not joined.\n\n1. Tap “Add invite link”.\n2. Paste the group invite link and Save.",
                 if (hasLink) emptyList() else listOf(Action("Add invite link", Kind.ADD_INVITE_LINK))))
         }
 

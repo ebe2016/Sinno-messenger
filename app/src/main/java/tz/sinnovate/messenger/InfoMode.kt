@@ -78,6 +78,15 @@ object InfoMode {
     fun toggle(scope: View? = null, introKey: String? = null) {
         if (on) exit() else enter(scope, introKey)
     }
+
+    // Start the walkthrough on one layer only (for a pop-up such as the setup dialog),
+    // so the screen behind it does not also start a tour.
+    fun enterLayer(layer: InfoLayer, scope: View? = null, introKey: String? = null) {
+        browse = false
+        on = true
+        layers.toList().forEach { if (it === layer) it.startWalkthrough(scope, introKey) else it.hideTour() }
+        fire()
+    }
     fun setBrowse(onBrowse: Boolean) {
         browse = onBrowse
         layers.toList().forEach { it.onBrowseChanged() }

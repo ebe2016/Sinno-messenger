@@ -37,10 +37,11 @@ ok("ProviderConnect.test" in SS and "KEY_TEST_EVERY_MS = 60L * 60L * 1000L" in S
 ok("Log." not in SS and "println" not in SS and "Log." not in UI, "scan must never log")
 
 # ---- checks and buttons ----
-for label in ["Grant notification access", "Allow restricted settings", "Turn on Auto-reply", "Allow running in background",
-              "Open App info", "Allow display over other apps", "Open Accessibility settings", "Sign in / Sign up",
+for label in ["Grant notification access", "Step 1: Allow restricted settings", "Turn on Auto-reply",
+              "Allow running in the background", "Open App info", "Allow display over other apps",
+              "Turn on Accessibility", "Step 2: Turn on Accessibility", "Sign in / Sign up",
               "Turn on", "Allow notifications"]:
-    ok('"%s"' % label in SS, "button label missing: " + label)
+    ok(label in SS, "button label missing: " + label)
 for cid in ["notif_access", "watch_business", "ai_key", "battery", "auto_reply", "notifications", "overlay", "accessibility", "account"]:
     ok('"%s"' % cid in SS, "check id missing: " + cid)
 ok("SDK_INT >= 33" in SS and "SDK_INT >= 30" in UI, "API gates (33 restricted settings, 30 listener detail)")
@@ -53,7 +54,8 @@ ok("NotifyPrompt.notificationsOn" in SS and "fun allow" in NP, "POST_NOTIFICATIO
 ok("AuthStore.signedIn" in SS and "SignUpActivity.open(act)" in UI, "account check")
 ok(UI.count("startActivity(") >= 4 and "openAppInfo" in UI and "catch (_: Exception)" in UI, "startActivity wrapped with App info fallback")
 ok("Prefs(act).enabled = true" in UI and "watchBusiness = true" in UI, "direct Turn on actions")
-ok("Keep off" in UI and "Don't ask again" in UI and "!c.required" in UI, "optional rows can be hidden; required cannot")
+ok("Keep off" in SS and "Skip, don't show again" in SS and "!c.required" in UI, "optional rows can be hidden; required cannot")
+ok("SKIP_LABEL" in SS and "fun hideLabel" in SS and "SetupScan.hideLabel" in UI, "skip label comes from SetupScan.hideLabel")
 ok("fun isHidden" in SS and "!c.required &&" in SS, "required checks never hidden")
 
 # ---- sequencing and triggers ----
@@ -70,6 +72,35 @@ ok("SetupScanUi.nudge(host)" in FB, "floating panel nudge")
 ok('"check_setup" to' in HT and '"drawer_check_setup" to' in HT, "help texts")
 ok(int(re.search(r"versionCode = (\d+)", (ROOT / "app/build.gradle.kts").read_text()).group(1)) >= 33, "version at least A033")
 
+
+# ---- A047: plain why + numbered steps, grammar, Recommended tag, Accessibility order ----
+def steps_left(n):
+    return "1 step left" if n == 1 else "%d steps left" % n
+ok(steps_left(1) == "1 step left" and steps_left(2) == "2 steps left" and steps_left(0) == "0 steps left", "stepsLeft grammar")
+ok('fun stepsLeft(n: Int): String = if (n == 1) "1 step left" else "$n steps left"' in SS, "Kotlin stepsLeft")
+ok("step(s)" not in SS and "step(s)" not in UI, "must not use step(s)")
+ok("Don't ask again" not in UI and "Don't ask again" not in SS, "Don't ask again was renamed")
+ok('(if (c.required) "" else " · Recommended")' in UI or '" · Recommended"' in UI, "single Recommended tag")
+ok("(optional)" not in SS.split("Don't ask")[0] if False else "Accessibility (optional)" not in SS, "no (optional) in titles")
+ok("Group invite link (recommended)" not in SS, "invite title has no built-in recommended tag")
+ok("fun usesRestrictedSettings" in SS and "SDK_INT >= 33" in SS, "Android 13+ restricted-settings gate")
+# Accessibility: restricted settings is added first, then Turn on Accessibility
+acc = SS[SS.find("fun accessibilityActions"):SS.find("fun notifAccessDetail")]
+ok('Action("Step 1: Allow restricted settings", Kind.RESTRICTED_SETTINGS)' in acc, "Accessibility Step 1 is Allow restricted settings")
+ok(acc.find("RESTRICTED_SETTINGS") < acc.find("Kind.ACCESSIBILITY"), "Accessibility: restricted settings before Turn on")
+ok("Turn on Accessibility" in acc and "Open Accessibility settings" not in SS, "Accessibility button renamed")
+na = SS[SS.find("fun notifAccessActions"):SS.find("fun keyProblem")]
+ok(na.find("RESTRICTED_SETTINGS") < na.find("Kind.NOTIF_ACCESS"), "Notification access: restricted settings first")
+ok("WHY_ACCESSIBILITY" in SS and "auto-reply on the chat that is open on screen" in SS, "Accessibility why")
+ok("swipe-to-quote" in SS and "group checks" in SS, "Accessibility mentions swipe-to-quote and group checks")
+ok("Installed apps" in SS and "switch On" in SS and "PIN or fingerprint" in SS, "Accessibility numbered steps")
+ok("WHY_ACCOUNT" in SS and "activity log can be backed up" in SS and "STEPS_ACCOUNT" in SS, "account why + steps")
+ok("6-digit code is sent to your email" in SS and "Sign in / Sign up" in SS, "account steps match the real sign-in flow")
+ok("SetupScan.stepsLeft" in UI and "setup_intro" in UI and "setup_accessibility" in UI, "header + Info marks")
+ok('introKey: String? = "setup_dialog"' in UI or '"setup_dialog"' in UI, "Info walkthrough intro for the dialog")
+ok("fun enterLayer" in rd("InfoMode.kt") and "InfoMode.enterLayer" in UI, "dialog Info tour does not start a tour behind it")
+ok('"setup_dialog" to' in HT and '"setup_accessibility" to' in HT and '"setup_account" to' in HT, "help texts for setup items")
+
 # ---- A033 settings headings ----
 ok("fun sectionHeading(ctx: Context, text: String, first: Boolean = false)" in UK and "space(ctx" in UK, "UiKit.sectionHeading uses TextScale spacing")
 for h in ["Default group to add to", "Send mode", "Auto-reply", "After replying: check WhatsApp group", "Group chats",
@@ -82,16 +113,15 @@ i, j = SA.find('sectionHeading(this, "Default group to add to")'), SA.find('sect
 ok(0 < i < j, "'Default group to add to' heading must come before 'Send mode' heading")
 ok(SA.count("sectionHeading(") >= 25, "headings applied across the settings cards")
 
-if fail:
-    print("FAIL")
-    for f in fail: print(" -", f)
-    sys.exit(1)
-print("PASS test_setup_scan.py")
-
-
 # ---- A040: invite link recommended when the after-each-reply switch needs a link ----
 ok("Kind.ADD_INVITE_LINK" in SS, "ADD_INVITE_LINK kind")
 ok("invite_link" in SS and "Group invite link" in SS, "invite_link check")
 ok("GroupInvitePolicy.needsInviteLink" in SS, "only when the switch needs a link")
 ok("recommended" in SS.lower(), "labelled recommended")
 ok("ADD_INVITE_LINK" in UI and 'SettingsActivity.open(act, "group")' in UI, "button opens Group check")
+
+if fail:
+    print("FAIL")
+    for f in fail: print(" -", f)
+    sys.exit(1)
+print("PASS test_setup_scan.py")

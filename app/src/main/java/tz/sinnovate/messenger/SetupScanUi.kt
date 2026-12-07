@@ -8,9 +8,12 @@
  *               passes (no "All set" pop-up on normal opens). It opens on every app open while
  *               anything is incomplete (MainActivity, after the restore card and the sign-up
  *               offer). "Later" only closes it until the next open. Required rows cannot be
- *               hidden; optional rows have "Don't ask again" (hides that row only). Check setup
+ *               hidden; optional rows have "Skip, don't show again" (hides that row only). Check setup
  *               (Settings, floating-icon menu) shows all rows again and ends with "All set ✔"
  *               when nothing is missing. Every startActivity is wrapped and falls back to App info.
+ *               A047: header uses "1 step left" / "2 steps left"; optional rows are tagged
+ *               Recommended once; each row has Info-mode help; Accessibility buttons are ordered
+ *               with Allow restricted settings first on Android 13+.
  */
 package tz.sinnovate.messenger
 
@@ -21,6 +24,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
@@ -35,7 +41,23 @@ object SetupScanUi {
     private var dialog: AlertDialog? = null
     private var owner: Activity? = null
     private var content: LinearLayout? = null
+    private var host: InfoHost? = null
+    private var titleView: android.widget.TextView? = null
+    private var infoFromDialog = false
     private var manual = false
+
+    private val helpKey = mapOf(
+        "notif_access" to "setup_notif_access",
+        "watch_business" to "setup_watch_business",
+        "ai_key" to "setup_ai_key",
+        "battery" to "setup_battery",
+        "auto_reply" to "setup_auto_reply",
+        "notifications" to "setup_notifications",
+        "overlay" to "setup_overlay",
+        "accessibility" to "setup_accessibility",
+        "account" to "setup_account",
+        "invite_link" to "setup_invite_link"
+    )
 
     fun showing(): Boolean = dialog?.isShowing == true
 
@@ -97,15 +119,16 @@ object SetupScanUi {
             if (n == 0) return
             lastNudge = now
             Toast.makeText(ctx.applicationContext,
-                "SINNOGRAM setup: $n step(s) left. Open ☰ → Check setup.", Toast.LENGTH_LONG).show()
+                "SINNOGRAM setup: ${SetupScan.stepsLeft(n)}. Open ☰ → Check setup.", Toast.LENGTH_LONG).show()
         } catch (_: Exception) { }
     }
 
     // The screen that owns the pop-up is going away
     fun release(act: Activity?) {
         if (act != null && owner !== act) return
+        if (infoFromDialog) { InfoMode.exit(); infoFromDialog = false }
         try { dialog?.dismiss() } catch (_: Exception) { }
-        dialog = null; owner = null; content = null
+        dialog = null; owner = null; content = null; host = null; titleView = null
     }
 
     private fun show(act: Activity, asManual: Boolean) {
@@ -117,18 +140,52 @@ object SetupScanUi {
             setPadding(p, p / 2, p, 0)
             setBackgroundColor(android.graphics.Color.WHITE)
         }
-        val scroll = ScrollView(act).apply { addView(box) }
+        val scroll = ScrollView(act).apply { addView(box, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        val infoHost = InfoHost(act)
+        lateinit var iBtn: android.widget.TextView
+        iBtn = InfoMode.infoButton(act, overlay = false, onDark = false,
+            onEnter = { infoFromDialog = true; InfoMode.enterLayer(infoHost.layer, box, "setup_dialog") }
+        ) { InfoMode.paintInfoButton(iBtn) }
+        InfoMode.mark(iBtn, "info")
+        infoHost.infoBtn = iBtn
+        infoHost.contentRoot = box
+        val wrap = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(android.graphics.Color.WHITE)
+            val head = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val p = UiKit.space(act, 16)
+                setPadding(p, p, p / 2, 0)
+            }
+            val title = UiKit.label(act, if (asManual) TITLE_CHECK else TITLE, 1.1f, true, UiKit.GREEN_DARK)
+            titleView = title
+            head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            head.addView(iBtn)
+            addView(head)
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        infoHost.addView(wrap, FrameLayoutParams(act))
         val d = AlertDialog.Builder(act)
-            .setTitle(if (asManual) TITLE_CHECK else TITLE)
-            .setView(scroll)
+            .setView(infoHost)
             .setNegativeButton(if (asManual) "Close" else "Later", null)
             .create()
-        d.setOnDismissListener { if (dialog === d) { dialog = null; owner = null; content = null } }
-        dialog = d; owner = act; content = box
+        d.setOnDismissListener {
+            if (dialog === d) {
+                if (InfoMode.on) InfoMode.exit()
+                dialog = null; owner = null; content = null; host = null; titleView = null
+            }
+        }
+        dialog = d; owner = act; content = box; host = infoHost
         render(act)
         if (dialog !== d) return   // nothing to show after all
-        try { d.show() } catch (_: Exception) { dialog = null; owner = null; content = null }
+        try { d.show() } catch (_: Exception) { dialog = null; owner = null; content = null; host = null; titleView = null }
     }
+
+    private fun FrameLayoutParams(act: Activity) =
+        android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
     private fun render(act: Activity) {
         val d = dialog ?: return
@@ -138,14 +195,16 @@ object SetupScanUi {
         if (rows.isEmpty() && !manual) { release(act); return }   // all done: stop showing
         box.removeAllViews()
         if (rows.isEmpty()) {
-            d.setTitle(TITLE_OK)
+            titleView?.text = TITLE_OK
             box.addView(UiKit.label(act, "Everything SINNOGRAM needs is set up.", 1f, true, UiKit.GREEN_DARK))
         } else {
-            d.setTitle(if (manual) TITLE_CHECK else TITLE)
+            titleView?.text = if (manual) TITLE_CHECK else TITLE
             val req = rows.count { it.required }
-            box.addView(UiKit.label(act,
-                "${rows.size} step(s) left" + (if (req > 0) " · $req required" else "") +
-                    ". Tap a button to fix it; this list updates when you come back.", 0.9f, false, UiKit.MUTED))
+            val head = UiKit.label(act,
+                SetupScan.stepsLeft(rows.size) + (if (req > 0) " · $req required" else "") +
+                    ". Tap a button to fix it; this list updates when you come back.", 0.9f, false, UiKit.MUTED)
+            InfoMode.mark(head, "setup_intro")
+            box.addView(head)
             rows.forEach { addRow(act, box, it) }
         }
         if (manual) {
@@ -158,19 +217,23 @@ object SetupScanUi {
                 }
             }
         }
+        val h = host
+        if (h != null && InfoMode.on && !InfoMode.browse) h.layer.startWalkthrough(box, "setup_dialog")
     }
 
     private fun addRow(act: Activity, box: LinearLayout, c: SetupScan.Check) {
         box.addView(UiKit.divider(act))
-        box.addView(UiKit.label(act, (if (c.required) "✖ " else "○ ") + c.title + (if (c.required) "" else " (recommended)"),
-            1f, true, if (c.required) UiKit.RED else UiKit.GREEN_DARK).apply { setPadding(0, UiKit.space(act, 8), 0, 0) })
+        val tag = if (c.required) "" else " · Recommended"
+        val title = UiKit.label(act, (if (c.required) "✖ " else "○ ") + c.title + tag,
+            1f, true, if (c.required) UiKit.RED else UiKit.GREEN_DARK).apply { setPadding(0, UiKit.space(act, 8), 0, 0) }
+        helpKey[c.id]?.let { InfoMode.mark(title, it) }
+        box.addView(title)
         if (c.detail.isNotBlank()) box.addView(UiKit.label(act, c.detail, 0.85f, false, UiKit.MUTED))
         c.actions.forEachIndexed { i, a ->
             box.addView(UiKit.button(act, a.label, primary = i == 0) { perform(act, a.kind) })
         }
         if (!c.required) {
-            val label = if (c.id == "auto_reply") "Keep off" else "Don't ask again"
-            box.addView(UiKit.button(act, label, primary = false) {
+            box.addView(UiKit.button(act, SetupScan.hideLabel(c.id), primary = false) {
                 SetupScan.hide(act, c.id)
                 render(act)
             })
@@ -185,7 +248,7 @@ object SetupScanUi {
             SetupScan.Kind.AUTO_REPLY_ON -> { Prefs(act).enabled = true; render(act) }
             SetupScan.Kind.NOTIF_ACCESS -> openNotificationAccess(act)
             SetupScan.Kind.RESTRICTED_SETTINGS -> {
-                Toast.makeText(act, "Tap ⋮ (top right) → Allow restricted settings, then come back.",
+                Toast.makeText(act, "Tap ⋮ (top right) → Allow restricted settings, confirm with your PIN or fingerprint, then come back.",
                     Toast.LENGTH_LONG).show()
                 openAppInfo(act)
             }
