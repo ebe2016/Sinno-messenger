@@ -3717,7 +3717,7 @@ class FloatingBubble(
             })
             val lh = sheetHeading("Last group-check entries (Activity log)")
             InfoMode.mark(lh, "details_log"); box.addView(lh)
-            logLines(box) { StatusExplain.isGroupLogLine(it) }
+            logLines(box, { StatusExplain.isGroupLogLine(it) })
         }
     }
 
@@ -3813,7 +3813,7 @@ class FloatingBubble(
             })
             val lh = sheetHeading("Last auto-reply entries (Activity log)")
             InfoMode.mark(lh, "details_log"); box.addView(lh)
-            logLines(box) { t -> t.contains("AUTO_ERR") || t.contains("Notification gone") || t.contains("Send failed") || t.contains("AI failed") }
+            logLines(box, { t -> t.contains("AUTO_ERR") || t.contains("Notification gone") || t.contains("Send failed") || t.contains("AI failed") })
         }
     }
 
