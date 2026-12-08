@@ -1,3 +1,18 @@
+A052 – "General settings" in the profile menu now opens the App settings screen directly, instead of the Profile steps list.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What went wrong: the profile menu item "⚙ General settings" opened the Profile screen (the numbered steps list with "2 of 16 done"), which only has an "App settings →" button at the bottom. The menu item was wired to the Profile steps screen.
+
+What changed:
+- Profile menu → "⚙ General settings" now opens the full App settings screen (all sections, with search), the same screen that "App settings →" opens. Back returns to where you were.
+- The bottom button of the tab settings screens (opened by the header ⚙ gear) said "All settings in Profile →" and also led to the Profile steps list. It is now "App settings →" and opens the full App settings screen.
+- The Sleeping / Quiet hours status badge also opened the Profile steps list; it now opens App settings at Sleep schedule / Quiet hours.
+- Back from App settings returns to the screen it was opened from: if App settings replaced the Profile steps list or a tab settings screen in the same window, Back shows that screen again; otherwise Back leaves settings as before.
+- The Profile steps list is unchanged when it is opened on purpose. The 👤 profile icon still opens the profile menu, and "Profile setup" is unchanged.
+
+Package id and signing key are unchanged, so this installs over A051. The release file is SINNOGRAM_A052.apk (exactly one APK).
+
 A051 – When adding a customer to the group fails, SINNOGRAM goes back to their chat and sends the invite text with the link. Two toggles choose "try to add first" or "send group invitation only".
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

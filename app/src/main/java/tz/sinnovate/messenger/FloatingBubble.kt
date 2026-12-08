@@ -3673,7 +3673,8 @@ class FloatingBubble(
         })
         box.addView(menuItem("⚙  General settings", "app_settings",
             sub = "Text size, window, floating icon, sleep, AI, updates and other app-wide settings") {
-            openApp { SettingsActivity.openProfile(host) }
+            // A052: General settings opens the full App settings screen (not the Profile steps list)
+            openApp { SettingsActivity.openAppSettings(host) }
         })
         box.addView(menuHeading("Tools"))
         box.addView(menuItem("📊  Daily stats", "profile_stats", sub = "Replies sent, waiting, answered today") { openPage("stats") })

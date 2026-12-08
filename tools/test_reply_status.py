@@ -58,8 +58,8 @@ ok('SettingsActivity.openFilter(ctx, TabSettings.FILTER_WAITING, "send")' in op,
 ok("Kind.AUTO_OFF, Kind.AWAKE" in op or ("Kind.AWAKE" in op and "FILTER_WAITING" in op.split("Kind.AWAKE")[1][:200]
     and "FILTER_WAITING" in op.split("Kind.AUTO_OFF")[-1][:200]),
    "both AUTO_OFF and AWAKE open the Auto-reply switch")
-ok("Kind.SLEEPING -> SettingsActivity.openProfile(ctx, \"sleep\")" in op, "Sleeping tap unchanged")
-ok("Kind.QUIET -> SettingsActivity.openProfile(ctx, \"quiet\")" in op, "Quiet hours tap unchanged")
+ok("Kind.SLEEPING -> SettingsActivity.openAppSettings(ctx, \"sleep\")" in op, "Sleeping tap opens App settings (A052)")
+ok("Kind.QUIET -> SettingsActivity.openAppSettings(ctx, \"quiet\")" in op, "Quiet hours tap opens App settings (A052)")
 
 # main screen title bar uses openSetting (compact = false)
 ok("ReplyStatus.badge(act, compact = false)" in UI and "ReplyStatus.openSetting(act, kind)" in UI,

@@ -181,8 +181,9 @@ object ReplyStatus {
 
     fun openSetting(ctx: Context, kind: Kind) {
         when (kind) {
-            Kind.SLEEPING -> SettingsActivity.openProfile(ctx, "sleep")
-            Kind.QUIET -> SettingsActivity.openProfile(ctx, "quiet")
+            // A052: app-wide settings live on the App settings screen, not the Profile steps list
+            Kind.SLEEPING -> SettingsActivity.openAppSettings(ctx, "sleep")
+            Kind.QUIET -> SettingsActivity.openAppSettings(ctx, "quiet")
             Kind.AUTO_OFF, Kind.AWAKE ->
                 SettingsActivity.openFilter(ctx, TabSettings.FILTER_WAITING, "send")
         }

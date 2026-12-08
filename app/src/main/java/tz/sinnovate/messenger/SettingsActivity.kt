@@ -33,6 +33,7 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.Toast
 import java.util.concurrent.Executors
+import java.util.ArrayDeque
 
 class SettingsActivity : Activity() {
 
@@ -80,6 +81,22 @@ class SettingsActivity : Activity() {
             open(ctx, section, filter)
         }
 
+        // A052: open the full App settings screen directly (all sections, searchable), optionally scrolled
+        // to a section. Never the Profile steps list. A fresh screen is started so Back returns to where
+        // the user was.
+        fun openAppSettings(ctx: Context, section: String? = null) {
+            val i = Intent(ctx, SettingsActivity::class.java)
+            if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val sec = when (section) {
+                "pause" -> "timing"
+                "display" -> "text"
+                else -> section
+            }
+            if (!sec.isNullOrBlank()) i.putExtra(EXTRA_SECTION, sec)
+            i.putExtra(EXTRA_FILTER, "")
+            ctx.startActivity(i)
+        }
+
         // Open Profile (app-wide settings). The full searchable Settings stays at open(ctx).
         fun openProfile(ctx: Context, section: String? = null) {
             open(ctx, section, TabSettings.FILTER_PROFILE)
@@ -109,6 +126,8 @@ class SettingsActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private var updateStatusView: TextView? = null
     private var filterArg: String? = null
+    // A052: filters of the screens this activity replaced ("" = full App settings); Back walks back through them
+    private val filterStack = ArrayDeque<String>()
     private var pendingInstall = false
     private var updateProgressListener: (() -> Unit)? = null
     private var pendingCheck = false
@@ -123,7 +142,16 @@ class SettingsActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!InfoMode.consumeBack()) super.onBackPressed()
+        if (InfoMode.consumeBack()) return
+        // A052: this screen replaced another filtered screen in the same activity: go back to it first
+        val prev = if (filterStack.isEmpty()) null else filterStack.removeLast()
+        if (prev != null) {
+            filterArg = prev.ifBlank { null }
+            intent?.putExtra(EXTRA_FILTER, prev)
+            build()
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -199,7 +227,12 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        filterArg = intent?.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
+        // only when the new intent names a filter (an install / update intent leaves the screen as it is)
+        if (intent?.hasExtra(EXTRA_FILTER) == true) {
+            val newFilter = intent.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
+            if (newFilter != filterArg) filterStack.addLast(filterArg ?: "")
+            filterArg = newFilter
+        }
         showInstallStatus(intent)
         if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) pendingCheck = true
         if (intent?.getBooleanExtra(EXTRA_START_INSTALL, false) == true) pendingInstall = true
@@ -250,7 +283,7 @@ class SettingsActivity : Activity() {
 
     // [P001] Build the screen
     private fun build() {
-        filterArg = intent?.getStringExtra(EXTRA_FILTER)?.ifBlank { null }
+        // A052: filterArg is kept by onCreate / onNewIntent / Back (it can differ from the launch intent)
         val empty = UiKit.label(this, "No settings match. Clear the search (✕) or try another word.",
             0.95f, true, UiKit.MUTED).apply {
             tag = "sinno_search_empty"
@@ -269,7 +302,7 @@ class SettingsActivity : Activity() {
         val top = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         searchBar?.let { top.addView(it) }
         top.addView(viewsUi.bar())
-        val c = UiKit.screen(this, TabSettings.title(filterArg), onGear = null, onBack = { finish() },
+        val c = UiKit.screen(this, TabSettings.title(filterArg), onGear = null, onBack = { onBackPressed() },
             extraTop = top, showGear = false)
 
         UpdateProgress.justUpdatedMessage(this)?.let {
@@ -797,8 +830,9 @@ class SettingsActivity : Activity() {
         // A025: tab settings end with a link to Profile; Profile ends with a link to App settings
         if (filterArg != null && filterArg != TabSettings.FILTER_PROFILE) {
             c.addView(UiKit.divider(this))
-            val all = UiKit.button(this, "All settings in Profile  →", primary = true) {
-                openProfile(this)
+            // A052: goes to the full App settings screen (was the Profile steps list)
+            val all = UiKit.button(this, "App settings  →", primary = true) {
+                openAppSettings(this)
             }
             InfoMode.mark(all, "all_settings_profile")
             c.addView(all)
@@ -806,7 +840,7 @@ class SettingsActivity : Activity() {
         if (filterArg == TabSettings.FILTER_PROFILE) {
             c.addView(UiKit.divider(this))
             val app = UiKit.button(this, "App settings  →", primary = true) {
-                open(this)   // full searchable Settings
+                openAppSettings(this)   // full searchable Settings, on top of Profile so Back returns here
             }
             InfoMode.mark(app, "app_settings")
             c.addView(app)
