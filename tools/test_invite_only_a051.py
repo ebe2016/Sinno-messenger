@@ -147,9 +147,9 @@ ok("Failed or not added" in GA and 'if (noLink)' in GA, "status line avoids 'fai
 # ---------------------------------------------------------------- invitation-only mode
 ok('LINK to "Send group invitation only"' in POL, "old dropdown label renamed")
 ok("invitation only" in G and "prefs.inviteIfNotJoined == GroupInvitePolicy.LINK && !forceAdd" in G, "invitation-only skips add flow")
-early = G.split('// A051: "Send group invitation only"')[1].split("// Step 1: tap the header")[0]
-ok("clickChatHeader" not in early and "Add to groups" not in early.replace("no Add to groups", ""), "no contact info / picker in invitation-only")
-ok(G.index('// A051: "Send group invitation only"') < G.index("// Step 1: tap the header"), "invitation-only decided before contact info")
+# A055: invitation-only still never taps Add to groups, but now READS Groups in common first (inviteGuarded)
+early = G.split("// Invitation only (B).")[1].split("if (ticked.size == 1) return processOne")[0]
+ok("inviteGuarded(" in early and "clickChatHeader" not in early and "clickExactText(GroupFlow.addToGroupsLabels" not in early, "A055: invitation-only reads membership, never taps Add to groups")
 
 # ---------------------------------------------------------------- toggles
 ok('const val TRY_ADD = "Try to add first, send link if it fails"' in UI, "toggle label 1")

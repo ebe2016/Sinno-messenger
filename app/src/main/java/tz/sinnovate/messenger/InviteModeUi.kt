@@ -20,6 +20,8 @@ object InviteModeUi {
     // A053: the two tick boxes' labels (the A051 wording is the explanation under each)
     const val LABEL_A = "A. Check and invite automatically"
     const val LABEL_B = "B. Send invitation only"
+    const val LABEL_ASK = "Ask me before each automatic invite"
+    const val LABEL_PREVIEW = "Wait for link preview before sending (seconds)"
 
     fun add(ctx: Context, box: LinearLayout, prefs: Prefs, onChanged: () -> Unit) {
         val mode = prefs.inviteIfNotJoined
@@ -53,6 +55,51 @@ object InviteModeUi {
         box.addView(UiKit.label(ctx, TRY_ADD, 0.8f, false, UiKit.MUTED).apply { setPadding(UiKit.dp(ctx, 36), 0, 0, 0) })
         box.addView(onlySw)
         box.addView(UiKit.label(ctx, INVITE_ONLY, 0.8f, false, UiKit.MUTED).apply { setPadding(UiKit.dp(ctx, 36), 0, 0, 0) })
+        // A055: the saved-contacts rule (on by default)
+        val unsavedSw = tick(SavedContact.LABEL, prefs.inviteOnlyUnsaved) { on ->
+            prefs.inviteOnlyUnsaved = on
+            onChanged()
+        }
+        unsavedSw.contentDescription = SavedContact.LABEL
+        InfoMode.mark(unsavedSw, "invite_only_unsaved")
+        box.addView(unsavedSw)
+        box.addView(UiKit.label(ctx,
+            "On: saved contacts are never invited. Off: every customer who is not in the group is invited. People already in the group are never invited either way.",
+            0.8f, false, UiKit.MUTED).apply { setPadding(UiKit.dp(ctx, 36), 0, 0, 0) })
+        val askSw = tick(LABEL_ASK, prefs.askBeforeInvite) { on -> prefs.askBeforeInvite = on; onChanged() }
+        askSw.contentDescription = LABEL_ASK
+        InfoMode.mark(askSw, "ask_before_invite")
+        box.addView(askSw)
+        box.addView(UiKit.label(ctx,
+            "On: an automatic invite shows its exact message with Send and Skip, and nothing goes out until you tap Send. Off: invites are sent without asking.",
+            0.8f, false, UiKit.MUTED).apply { setPadding(UiKit.dp(ctx, 36), 0, 0, 0) })
+        // A055: wait for the group link preview (picture) before tapping Send
+        box.addView(UiKit.label(ctx, LABEL_PREVIEW, 0.9f, true))
+        val preview = UiKit.input(ctx, "Seconds (0–15)", prefs.linkPreviewSec.toString(), number = true)
+        preview.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                prefs.linkPreviewSec = s?.toString()?.trim()?.toIntOrNull() ?: 4
+            }
+        })
+        InfoMode.mark(preview, "link_preview_wait")
+        box.addView(preview)
+        box.addView(UiKit.label(ctx, "After the invite text is typed, SINNO waits this long so the group's picture can load in the link preview, then taps Send. Default 4.",
+            0.8f, false, UiKit.MUTED))
+        if (!SavedContact.granted(ctx)) {
+            box.addView(UiKit.button(ctx, "Allow contacts access", primary = false) {
+                if (ctx is android.app.Activity) SavedContact.explainAndRequest(ctx)
+                else try {
+                    ctx.startActivity(android.content.Intent(ctx, SettingsActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra("ask_contacts", true))
+                } catch (_: Exception) { }
+            })
+            box.addView(UiKit.label(ctx,
+                "Without contacts access SINNO uses the chat title: a name means a saved contact, a +number means not saved. If that is unclear, no invite is sent.",
+                0.8f, false, UiKit.MUTED).apply { setPadding(UiKit.dp(ctx, 36), 0, 0, 0) })
+        }
         if (mode == GroupInvitePolicy.MARK) {
             box.addView(UiKit.label(ctx, "Currently: Only mark Not joined (no invite). Tick one of the two above to send invites.",
                 0.85f, false, UiKit.MUTED))

@@ -46,7 +46,10 @@ object GroupFlow {
     }
 
     val addToGroupsLabels = listOf("add to groups", "add to group", "ongeza kwenye vikundi", "ongeza kwenye kikundi")
-    private val noGroupsStarts = listOf("no groups in common", "hakuna vikundi", "hakuna kikundi")
+    private val noGroupsStarts = listOf("no groups in common", "no common groups", "hakuna vikundi", "hakuna kikundi")
+    // A055: the "See all" row that expands a long "Groups in common" list
+    val seeAllLabels = listOf("see all", "view all", "angalia zote", "ona zote")
+    private fun isSeeAll(n: String) = seeAllLabels.any { n == it || n.startsWith("$it ") }
     private val terminators = listOf(
         "create group with", "unda kikundi", "add to group", "ongeza kwenye",
         "clear chat", "futa gumzo", "block", "zuia", "report", "ripoti"
@@ -61,7 +64,10 @@ object GroupFlow {
         val sawEnd: Boolean,
         val joinedGroup: String? = null,
         // A053: every line of the "Groups in common" section (to tell WHICH of several groups they are in)
-        val commonGroups: List<String> = emptyList()
+        val commonGroups: List<String> = emptyList(),
+        // A055: a "See all" row was seen, and whether the full list was opened and read
+        val sawSeeAll: Boolean = false,
+        val expanded: Boolean = false
     ) {
         val groupsKnown get() = noGroups || sawGroupsHeading
         val done get() = joined || sawAdd || sawEnd
@@ -72,10 +78,17 @@ object GroupFlow {
     fun notJoinedKnown(scan: Scan): Boolean = !scan.joined && (scan.groupsKnown || scan.sawAdd || scan.sawEnd)
 
     // A053: is the customer in THIS group (several groups are ticked)? Exact name in "Groups in common"
-    fun inCommon(scan: Scan, group: String): Boolean {
+    // A055: also accepts a name WhatsApp shortened with "…" ("SINNOVATE INSTITUTE GR…")
+    fun matchesGroup(line: String, group: String): Boolean {
         val g = norm(group)
-        return g.isNotEmpty() && scan.commonGroups.any { norm(it) == g }
+        val n = norm(line)
+        if (g.isEmpty() || n.isEmpty()) return false
+        if (n == g) return true
+        val cut = line.trim().endsWith("…") || line.trim().endsWith("...")
+        return cut && n.length >= 8 && g.startsWith(n)
     }
+
+    fun inCommon(scan: Scan, group: String): Boolean = scan.commonGroups.any { matchesGroup(it, group) }
 
     private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
     private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }
@@ -90,6 +103,7 @@ object GroupFlow {
         var end = false
         var joinedGroup: String? = null
         val common = mutableListOf<String>()
+        var seeAll = false
         for (raw in lines) {
             val n = norm(raw)
             if (n.isEmpty()) continue
@@ -97,6 +111,7 @@ object GroupFlow {
             if (groupsHeading.matches(n) || (n.startsWith("vikundi") && (n.contains("pamoja") || n.contains("mnavyo")))) {
                 heading = true; inSection = true; continue
             }
+            if (inSection && isSeeAll(n)) { seeAll = true; continue }
             if (isAddRow(n)) { add = true; inSection = false; continue }
             if (isTerminator(n)) {
                 if (n.startsWith("clear chat") || n.startsWith("futa gumzo") || n.startsWith("block") ||
@@ -110,7 +125,7 @@ object GroupFlow {
                 if (joinedGroup == null) joinedGroup = raw.trim()
             }
         }
-        return Scan(joined, noGroups, heading, add, end, joinedGroup, common)
+        return Scan(joined, noGroups, heading, add, end, joinedGroup, common, seeAll)
     }
 
     private val selectedCount = Regex("(\\d+) (of|kati ya) (\\d+)")

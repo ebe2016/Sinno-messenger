@@ -662,6 +662,26 @@ class Prefs(ctx: Context) {
         set(v) { put("last_group_check_line", v); put("last_group_check_at", System.currentTimeMillis()) }
     val lastGroupCheckAt: Long
         get() = spFor("last_group_check_at").getLong("last_group_check_at", 0L)
+    // A055: invite only numbers that are NOT saved as contacts (default ON, also after an upgrade)
+    var inviteOnlyUnsaved: Boolean
+        get() = bool("invite_only_unsaved", true)
+        set(v) = put("invite_only_unsaved", v)
+
+    // A055: seconds to wait after the invite text is typed so the group link preview (picture) can load, 0..15
+    var linkPreviewSec: Int
+        get() = int("link_preview_sec", 4).coerceIn(0, 15)
+        set(v) = put("link_preview_sec", v.coerceIn(0, 15))
+
+    // A055: "Ask me before each automatic invite": show the exact message with Send / Skip first (default OFF)
+    var askBeforeInvite: Boolean
+        get() = bool("ask_before_invite", false)
+        set(v) = put("ask_before_invite", v)
+
+    // A055: pause invites without turning the Group check off (queued checks wait; manual taps still work)
+    var invitesPaused: Boolean
+        get() = bool("invites_paused", false)
+        set(v) = put("invites_paused", v)
+
     // A054: the app version that recorded the line ("" for results stored before A054)
     val lastGroupCheckVersion: String
         get() = str("last_group_check_ver", "")

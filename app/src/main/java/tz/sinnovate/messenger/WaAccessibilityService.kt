@@ -367,18 +367,21 @@ class WaAccessibilityService : AccessibilityService() {
     // A041: quote = the customer message being answered. When "Quote the customer's message when
     // it isn't the latest" is on and something is below that bubble, it is quoted first (swipe
     // right, or long-press → Reply); if quoting fails the reply is sent normally.
-    fun fillAndSend(text: String, pressSend: Boolean, quote: String? = null, onDone: (String) -> Unit) {
-        if (quote.isNullOrBlank() || !Prefs(this).quoteNotLatest) return fillNow(text, pressSend, onDone)
+    // A055: sendDelayMs = how long to wait before tapping Send (the group link preview needs time to load);
+    // cancelled() is polled during that wait: when it turns true the typed text is cleared and nothing is sent.
+    fun fillAndSend(text: String, pressSend: Boolean, quote: String? = null, sendDelayMs: Long = 450L,
+                    cancelled: (() -> Boolean)? = null, onDone: (String) -> Unit) {
+        if (quote.isNullOrBlank() || !Prefs(this).quoteNotLatest) return fillNow(text, pressSend, sendDelayMs, cancelled, onDone)
         quoteIfNotLatest(quote) { res ->
             lastQuoteResult = res
-            main.postDelayed({ fillNow(text, pressSend, onDone) }, if (res == "quoted") 250L else 0L)
+            main.postDelayed({ fillNow(text, pressSend, sendDelayMs, cancelled, onDone) }, if (res == "quoted") 250L else 0L)
         }
     }
 
     // "quoted", "latest", "not found" or "failed" from the last reply (shown in the status line)
     @Volatile var lastQuoteResult: String? = null
 
-    private fun fillNow(text: String, pressSend: Boolean, onDone: (String) -> Unit) {
+    private fun fillNow(text: String, pressSend: Boolean, sendDelayMs: Long, cancelled: (() -> Boolean)?, onDone: (String) -> Unit) {
         val root = waRoot() ?: return onDone("Open the chat in WhatsApp first")
         val pkg = root.packageName.toString()
         val box = byId(root, pkg, "entry").firstOrNull()
@@ -391,13 +394,26 @@ class WaAccessibilityService : AccessibilityService() {
             return onDone("Could not type into WhatsApp")
         if (!pressSend) return onDone("Reply written – check it and tap Send")
 
-        // The Send button appears once there is text; give WhatsApp a moment
-        main.postDelayed({
+        // The Send button appears once there is text; give WhatsApp a moment (A055: and the link preview time to load)
+        val fireAt = android.os.SystemClock.uptimeMillis() + sendDelayMs.coerceAtLeast(450L)
+        fun tick() {
+            if (cancelled?.invoke() == true) {
+                // Stop inviting: take the typed text back out so nothing is left half-written
+                try {
+                    val b = waRoot()?.let { byId(it, pkg, "entry").firstOrNull() }
+                    b?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    })
+                } catch (_: Exception) { }
+                return onDone("stopped by user")
+            }
+            if (android.os.SystemClock.uptimeMillis() < fireAt) { main.postDelayed({ tick() }, 200); return }
             val r2 = waRoot()
             val send = r2?.let { byId(it, pkg, "send").firstOrNull() ?: findByDescription(it, listOf("Send", "Tuma")) }
             if (send != null && send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) onDone("Sent")
             else onDone("Reply written – tap Send (Send button not found)")
-        }, 450)
+        }
+        main.postDelayed({ tick() }, minOf(200L, sendDelayMs.coerceAtLeast(450L)))
     }
 
     private fun findByDescription(n: AccessibilityNodeInfo, words: List<String>): AccessibilityNodeInfo? {

@@ -48,6 +48,6 @@ ok("chats in the last" not in C or "windowLabel" in C, "progress line uses the s
 P = R("Prefs.kt"); G = R("GroupAddAfterReply.kt"); GC = R("GroupCheck.kt")
 ok("Habari {name}" in P and "OLD_DEFAULT_INVITE" in P, "invite default is English + Swahili")
 ok("no invite link set" in G and "needsInviteLink" in G, "no link = skipped with a visible reason")
-ok("membership not confirmed" in GC and "membership not confirmed" in G, "unconfirmed membership: said plainly, one invite")
+ok("InviteGuard.SKIP_WHY" in GC and "couldn't confirm membership" in R("InviteGuard.kt") and "unsure" in G, "A055: unconfirmed membership is skipped, said plainly (no invite)")
 ok("&& prefs.checkInviteAfterReply }?.let { line" not in F, "group check status line always visible")
 print("OK")

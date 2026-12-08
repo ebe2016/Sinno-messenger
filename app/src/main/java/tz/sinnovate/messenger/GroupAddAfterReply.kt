@@ -55,6 +55,31 @@ object GroupAddAfterReply {
     }
 
     @Volatile private var pumping = false
+
+    // A055: is any invite or group-check work running or queued? (shows the "⏹ Stop inviting" button)
+    fun workActive(ctx: Context): Boolean = GroupCheck.busy || pumping || queued(ctx) > 0
+
+    fun queued(ctx: Context): Int = synchronized(lock) { load(ctx).optJSONArray("pending")?.length() ?: 0 }
+
+    // A055: "⏹ Stop inviting": cancel the current step (nothing half-typed: text is only typed at the moment it is
+    // sent), clear the queue and log "stopped by user". Returns how many queued checks were dropped.
+    fun stopAll(ctx: Context): Int {
+        val dropped = synchronized(lock) {
+            val root = load(ctx)
+            val n = root.optJSONArray("pending")?.length() ?: 0
+            root.put("pending", JSONArray())
+            write(ctx, root)
+            n
+        }
+        val running = GroupCheck.stopActive()
+        pumping = false
+        try {
+            ChatStore(ctx).log("-", "INFO", "${GroupCheck.STOPPED} (cancelled the running step: $running, dropped $dropped queued)")
+            Prefs(ctx).recordGroupCheckLine("Group check: all – ${GroupCheck.STOPPED}", AppVersion.installedLabel(ctx))
+            ReplyStatus.notifyChanged()
+        } catch (_: Exception) { }
+        return dropped
+    }
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
 
@@ -144,6 +169,8 @@ object GroupAddAfterReply {
         if (pumping) return
         val prefs = Prefs(ctx)
         if (!prefs.checkInviteAfterReply && !prefs.addToGroupAfterAutoReply) return
+        // A055: invites paused (the Group check stays on; queued checks wait)
+        if (prefs.invitesPaused) return
         if (GroupCheck.busy) {
             main.postDelayed({ pump(ctx) }, 5_000L)
             return
@@ -220,6 +247,13 @@ object GroupAddAfterReply {
         ctx: Context, store: ChatStore, job: Job, id: String, rec: Record?, row: GroupCheck.Row
     ) {
         val now = System.currentTimeMillis()
+        // A055: "⏹ Stop inviting": the step was cancelled, nothing is recorded and nothing is retried
+        if (row.outcome == "stopped" && row.detail == GroupCheck.STOPPED) {
+            removePending(ctx, job.chatKey)
+            store.log(job.name, "INFO", GroupCheck.STOPPED)
+            status(ctx, job.name, GroupCheck.STOPPED)
+            return
+        }
         if (isTransientFailure(row.outcome, row.detail)) {
             store.log(job.name, "INFO", "Group add deferred: ${row.detail.ifBlank { row.outcome }}")
             status(ctx, job.name, "waiting – ${row.detail.ifBlank { row.outcome }}")
@@ -230,14 +264,19 @@ object GroupAddAfterReply {
         val result = resultOf(row.outcome)
         val detail = row.detail.ifBlank { row.outcome }
         val noLink = row.outcome == "no invite link" || (result != INVITED && detail.contains("no invite link"))
+        val unsure = row.outcome == "skipped"
+        val savedContact = row.outcome == SavedContact.OUTCOME
+        val whyShort = detail.substringBefore(" – no invite").trim()
         // A051: "no invite link" is a settings problem, not a failure of this customer: don't record it,
         // so the next reply tries again once the link is saved.
         if (!noLink) saveRecord(ctx, id, Record(result, now, (rec?.attempts ?: 0) + 1, detail))
         removePending(ctx, job.chatKey)
         val line = if (noLink) "No invite sent – no invite link set (open Group check and paste the group invite link)"
+        else if (savedContact) "Saved contact – no invite"
+        else if (unsure) "Skipped – $whyShort, so no invite was sent"
         else when (result) {
             ADDED -> "Added to ${groupNames(ctx)}"
-            ALREADY_MEMBER -> "Already a member of ${groupNames(ctx)}"
+            ALREADY_MEMBER -> "Already in ${groupNames(ctx)} – no invite"
             INVITED -> if (detail.contains("membership not confirmed"))
                 "Invite sent (couldn't confirm membership in WhatsApp, treated as not joined)"
             else "Invite sent for ${groupNames(ctx)} (not in the group)"
@@ -246,9 +285,11 @@ object GroupAddAfterReply {
         AutoReplyLog.record(ctx, job.name, "GROUP", line)
         store.log(job.name, "INFO", "Group check: $line")
         status(ctx, job.name, if (noLink) "no invite sent – no invite link set (open Group check and paste it)"
+        else if (savedContact) SavedContact.LINE
+        else if (unsure) "skipped – $whyShort"
         else when (result) {
             ADDED -> "added" + " to ${groupNames(ctx)}"
-            ALREADY_MEMBER -> "joined" + " ${groupNames(ctx)}"
+            ALREADY_MEMBER -> "already in ${groupNames(ctx)} – no invite"
             INVITED -> if (detail.contains("membership not confirmed")) "invited (membership not confirmed)" else "invited" + " to ${groupNames(ctx)}"
             else -> if (row.outcome == "not in group") "not joined (only marked)" else "failed – $detail"
         })

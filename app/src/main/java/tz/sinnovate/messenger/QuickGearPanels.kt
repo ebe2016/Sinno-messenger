@@ -396,6 +396,8 @@ class QuickGearPanels(
         save.watch("tpl", tpl, "qg_group_tpl")
         box.addView(UiKit.sectionHeading(ctx, "Invite message (the links of all ticked groups go in {link})"))
         box.addView(tpl)
+        box.addView(UiKit.sectionHeading(ctx, InvitePreview.HEADING))
+        box.addView(InvitePreview.view(ctx, tpl) { GroupList.selected(groups) })
         val btn = save.button {
             prefs.groupInviteTemplate = tpl.text.toString()
             true

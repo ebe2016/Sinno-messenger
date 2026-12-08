@@ -47,6 +47,14 @@ object GroupList {
     fun withLink(gs: List<Group>): List<Group> = gs.filter { it.link.isNotBlank() }
 
     // {link} becomes the link (one group) or one "• Name: link" line per group (several)
+    // A055: {name} = the first word of a saved contact's name, but the COMPLETE number when the chat title is a phone
+    // number ("+255 753 676 696"), so the greeting never shows a cut-off "+255"
+    fun firstName(title: String): String {
+        val t = title.trim()
+        if (SavedContact.looksLikeNumber(t)) return t
+        return t.substringBefore(" ").ifBlank { t }
+    }
+
     fun inviteText(template: String, firstName: String, groups: List<Group>): String {
         val links = withLink(groups)
         val linkText = when (links.size) {
@@ -85,7 +93,7 @@ object GroupList {
         gs.map { if (it.id == id) it.copy(selected = on) else it }
 
     // One Row outcome for a customer checked against several groups (most important first)
-    private val OUTCOME_ORDER = listOf("stopped", "failed", "no invite link", "invite sent", "added", "not in group", "already in group")
+    private val OUTCOME_ORDER = listOf("stopped", "failed", "skipped", "saved contact", "no invite link", "invite sent", "added", "not in group", "already in group")
     fun combineOutcome(outcomes: List<String>): String =
         OUTCOME_ORDER.firstOrNull { it in outcomes } ?: outcomes.firstOrNull() ?: "failed"
 

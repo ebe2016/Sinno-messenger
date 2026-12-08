@@ -300,6 +300,7 @@ class FloatingBubble(
 
     // A022: the same panel, shown full-screen as the launcher app
     fun attachTo(act: Activity) {
+        GroupCheck.previewAsker = { who, msg, answer -> showInvitePreview(who, msg, answer) }
         embedAct = act
         TextScale.addListener(this) { main.post { rebuildFromScale() } }
         buildPanel()
@@ -318,6 +319,7 @@ class FloatingBubble(
 
     // [P002] Start / stop the visibility check
     fun start() {
+        GroupCheck.previewAsker = { who, msg, answer -> showInvitePreview(who, msg, answer) }
         if (embedded) return
         if (running) return
         running = true
@@ -336,7 +338,24 @@ class FloatingBubble(
         main.post(tick)
     }
 
+    // A055: the exact message with Send / Skip (manual ✉ Send invite now, and automatic invites when asked)
+    private fun showInvitePreview(who: String, msg: String, answer: (Boolean) -> Unit): () -> Unit {
+        var done = false
+        fun finish(c: Boolean) { if (!done) { done = true; answer(c) } }
+        val dlg = android.app.AlertDialog.Builder(ctx)
+            .setTitle("Send this invite?")
+            .setMessage("To: $who\n\n$msg")
+            .setPositiveButton("Send") { _, _ -> finish(true) }
+            .setNegativeButton("Skip") { _, _ -> finish(false) }
+            .setOnCancelListener { finish(false) }
+            .create()
+        if (!embedded) dlg.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        try { dlg.show() } catch (_: Exception) { finish(false) }
+        return { done = true; try { dlg.dismiss() } catch (_: Exception) { } }
+    }
+
     fun stop() {
+        GroupCheck.previewAsker = null
         running = false
         main.removeCallbacks(tick)
         unregisterScreen()
@@ -655,7 +674,52 @@ class FloatingBubble(
 
     private fun attentionCount(): Int = store.officerList().size + store.waitingUnanswered().size
 
+    // A055: the red "⏹ Stop inviting" button right beside the floating icon (a window of its own), shown only
+    // while invites or group checks are running or queued. It runs the SAME stopInviting() as the status-card button.
+    private var stopFloater: View? = null
+    private var stopFloaterLp: WindowManager.LayoutParams? = null
+
+    private fun removeStopFloater() {
+        stopFloater?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        stopFloater = null; stopFloaterLp = null
+    }
+
+    private fun refreshStopFloater() {
+        val icon = bubbleView
+        val need = !embedded && icon != null &&
+            (GroupAddAfterReply.workActive(ctx) || groupCheck?.running == true)
+        if (!need || icon == null) { removeStopFloater(); return }
+        val ilp = icon.layoutParams as? WindowManager.LayoutParams ?: return
+        val screenW = ctx.resources.displayMetrics.widthPixels
+        val w = dp(150)
+        val iconW = if (icon.width > 0) icon.width else dp(52)
+        val x = if (ilp.x + iconW / 2 > screenW / 2) (ilp.x - w - dp(6)).coerceAtLeast(0) else ilp.x + iconW + dp(6)
+        val y = ilp.y + dp(6)
+        val existing = stopFloater
+        val lp = stopFloaterLp
+        if (existing != null && lp != null) {
+            if (lp.x != x || lp.y != y) { lp.x = x; lp.y = y; safeUpdate(existing, lp) }
+            return
+        }
+        val btn = TextView(ctx).apply {
+            text = STOP_LABEL
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, TextScale.sp(ctx, 13f))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply { setColor(RED); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Color.WHITE) }
+            elevation = dp(9).toFloat()
+            contentDescription = STOP_LABEL
+            setOnClickListener { stopInviting() }
+        }
+        InfoMode.mark(btn, "stop_inviting")
+        val nlp = overlayParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { this.x = x; this.y = y }
+        try { wm.addView(btn, nlp); stopFloater = btn; stopFloaterLp = nlp } catch (_: Exception) { }
+    }
+
     private fun refreshBadge() {
+        refreshStopFloater()
         val b = badge
         if (b != null) {
             val n = attentionCount()
@@ -790,6 +854,7 @@ class FloatingBubble(
                         lp.y = (oy + dy.toInt()).coerceAtLeast(0)
                         val over = magnetizeIfNearClose(lp, handle)
                         safeUpdate(handle, lp)
+                        if (handle === bubbleView) refreshStopFloater()
                         if (over && !closeVibrated) {
                             closeVibrated = true
                             handle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1002,6 +1067,7 @@ class FloatingBubble(
         if (!keepIcon) {
             bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
             bubbleView = null; badge = null; bubbleCircle = null; bubbleMoon = null
+            removeStopFloater()
         }
         buildPanel()
         if (!embedded) SetupScanUi.nudge(host)   // A033: floating panel has no pop-up room; a short toast points to Check setup
@@ -1034,6 +1100,7 @@ class FloatingBubble(
         panelView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         bubbleView = null; panelView = null; panelParams = null; body = null; badge = null
         bubbleCircle = null; bubbleMoon = null
+        removeStopFloater()
         dropShell()
     }
 
@@ -1461,6 +1528,27 @@ class FloatingBubble(
                 size() - 2f, MUTED, false))
         }
         addQuietBanner(head)
+        // A055: while any invite or group-check work is running or queued, a red "⏹ Stop inviting" button
+        if (GroupAddAfterReply.workActive(ctx) || groupCheck?.running == true) {
+            val queued = GroupAddAfterReply.queued(ctx)
+            val stopBtn = pill(STOP_LABEL, true) { stopInviting() }.apply {
+                setBackground(GradientDrawable().apply { setColor(RED); cornerRadius = dp(12).toFloat() })
+                contentDescription = "$STOP_LABEL ($queued waiting)"
+            }
+            InfoMode.mark(stopBtn, "stop_inviting")
+            head.addView(stopBtn)
+        }
+        if (prefs.checkInviteAfterReply) {
+            val pauseBtn = pill(if (prefs.invitesPaused) RESUME_LABEL else PAUSE_LABEL, false) {
+                if (InfoMode.on) return@pill
+                prefs.invitesPaused = !prefs.invitesPaused
+                if (!prefs.invitesPaused) GroupAddAfterReply.resume(ctx)
+                toast(if (prefs.invitesPaused) "Invites paused: the Group check stays on" else "Invites resumed")
+                renderBody()
+            }
+            InfoMode.mark(pauseBtn, "pause_invites")
+            head.addView(pauseBtn)
+        }
         // A018: the ONE place that says whether SINNO is sleeping (it used to repeat in three places)
         val sleepingNow = SleepSchedule.skipNote(prefs) != null
         val sleepLine = text(SleepSchedule.statusLine(prefs) ?: "Sleep schedule is off",
@@ -1954,8 +2042,40 @@ class FloatingBubble(
         return a.length > 20 && b.contains(a)
     }
 
+    // A055: "⏹ Stop inviting": cancel the running step safely, clear the queue, log "stopped by user"
+    private fun stopInviting() {
+        if (InfoMode.on) return
+        groupCheck?.requestStop()
+        val dropped = GroupAddAfterReply.stopAll(ctx)
+        inviteResendFor = null
+        quickStatus = "⏹ Stopped by user: the current step was cancelled and $dropped waiting check(s) were cleared"
+        toast("Stopped inviting")
+        refreshStopFloater()
+        if (body != null) renderBody()
+    }
+
+    // A055: after a manual tap that was refused ("already in the group" / "saved contact"), the next tap forces it
+    private fun askSecondTap(name: String, row: GroupCheck.Row): Boolean {
+        val why = when (row.outcome) {
+            "already in group" -> "$name is already in ${row.detail.ifBlank { "the group" }} – no invite."
+            SavedContact.OUTCOME -> "$name is a saved contact – no invite."
+            "already invited" -> "$name was already invited to the group."
+            else -> return false
+        }
+        inviteResendFor = name
+        quickStatus = "$why Tap Send group invite now again to send it anyway."
+        store.log(name, "INFO", if (row.outcome == SavedContact.OUTCOME) SavedContact.LINE else "already in group – no invite")
+        GroupAddAfterReply.status(ctx, name, if (row.outcome == SavedContact.OUTCOME) SavedContact.LINE else "already in ${row.detail} – no invite")
+        toast(why)
+        renderBody()
+        return true
+    }
+
     // A050: manual "Send group invite now" for the open 1-to-1 chat. Asks before inviting twice.
     private var inviteResendFor: String? = null
+    private val STOP_LABEL = "⏹ Stop inviting"
+    private val PAUSE_LABEL = "⏸ Pause invites"
+    private val RESUME_LABEL = "▶ Resume invites"
 
     private fun sendGroupInviteNow() {
         if (InfoMode.on) return
@@ -1988,6 +2108,7 @@ class FloatingBubble(
         groupCheck = run
         run.sendInviteNow(name, number, chat.pkg, force) { row ->
             groupCheck = null
+            if (askSecondTap(name, row)) return@sendInviteNow
             val line = if (row.outcome == "invite sent") "Group invite sent to $name"
                 else "Group invite NOT sent to $name: ${row.detail.ifBlank { row.outcome }}"
             quickStatus = line
@@ -3722,6 +3843,9 @@ class FloatingBubble(
     }
 
     private fun sheetSendInvite(customer: String, number: String?) {
+        // A055: the first tap checks membership and the saved-contact rule; a second tap sends anyway
+        val force = inviteResendFor.equals(customer, true)
+        if (force) inviteResendFor = null
         if (groupCheck?.running == true || GroupCheck.busy) { toast("A group check is already running"); return }
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
         if (GroupList.withLink(GroupList.selected(prefs.inviteGroups)).isEmpty()) {
@@ -3733,9 +3857,9 @@ class FloatingBubble(
         renderBody()
         val run = GroupCheck(host, prefs, store, onProgress = { }, onDone = { })
         groupCheck = run
-        // force = true: an explicit tap ignores the "invited once" record
-        run.sendInviteNow(customer, number, null, true) { row ->
+        run.sendInviteNow(customer, number, null, force) { row ->
             groupCheck = null
+            if (askSecondTap(customer, row)) return@sendInviteNow
             val line = if (row.outcome == "invite sent") "Group invite sent to $customer"
                 else "Group invite NOT sent to $customer: ${row.detail.ifBlank { row.outcome }}"
             quickStatus = line

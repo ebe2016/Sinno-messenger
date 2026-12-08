@@ -206,8 +206,8 @@ ok("GroupInvitePolicy.normMode" in P and 'GroupInvitePolicy.LINK' in P, "B (invi
 # group check uses every ticked group
 GC = R("GroupCheck.kt")
 ok("private fun processGroups" in GC and "GroupList.pending(" in GC and "deferInvite" in GC and "GroupList.combineOutcome" in GC, "GroupCheck: each ticked group, one combined invitation")
-ok("GroupList.inviteText(" in GC and "withLinks.forEach { store.markInvited(it.name" in GC, "invite message has every link; invited recorded per group")
-ok("GroupFlow.inCommon(scan, group)" in GC and "commonGroups" in R("GroupFlow.kt"), "which group the customer is in is read per group")
+ok("InvitePreview.build(" in GC and "withLinks.forEach { store.markInvited(it.name" in GC, "invite message has every link; invited recorded per group")
+ok("InviteGuard.membership(scan, group" in GC and "commonGroups" in R("GroupFlow.kt"), "which group the customer is in is read per group")
 GA = R("GroupAddAfterReply.kt")
 ok("fun pendingGroups" in GA and "groupNames(ctx)" in GA, "after-reply check: per-group pending and group names in status lines")
 # help texts for every new key

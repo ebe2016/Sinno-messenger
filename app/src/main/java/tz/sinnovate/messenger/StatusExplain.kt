@@ -33,6 +33,21 @@ object StatusExplain {
         val t = what.lowercase()
         val g = groups.ifBlank { "the group" }
         return when {
+            has(t, "stopped by user") -> Explain("stopped",
+                "You tapped ⏹ Stop inviting. The step that was running was cancelled and the queue was cleared. Nothing was left half-typed in a chat.",
+                "Nothing to do. Customers are checked again after their next reply.", false, false)
+            has(t, "couldn't confirm membership", "couldn\u2019t confirm membership") -> Explain("unsure",
+                "SINNO could not read the customer's \"Groups in common\" (the contact info did not open, the list could not be read, or it timed out), so it could not tell whether they are already in $g. To avoid inviting someone who is already in the group, no invite was sent.",
+                "Tap 🔁 Retry check to read it again. If you know they are not in the group, tap ✉ Send invite now (it asks you to confirm).", true, false)
+            has(t, "saved contact") && has(t, "no invite") -> Explain("saved",
+                "This number is saved as a contact on your phone, and \"Invite only numbers not saved as contacts\" is ticked, so no invite was sent.",
+                "Nothing to do. To invite saved contacts too, untick that box in the Group check gear. ✉ Send invite now asks for a second tap before it sends anyway.", false, false)
+            has(t, "saved contact") -> Explain("unsure_saved",
+                "SINNO could not tell whether this number is a saved contact (no contacts access and an unclear chat title), so no invite was sent.",
+                "Allow contacts access in the Group check gear, then tap 🔁 Retry check.", true, false)
+            has(t, "already in") && has(t, "no invite") -> Explain("joined",
+                "The customer is already in $g, so no invite was sent.",
+                "Nothing to do. ✉ Send invite now will ask for a second tap before it sends anyway.", false, false)
             has(t, "select group") && has(t, "grayed", "greyed", "disabled") -> Explain("grayed",
                 "SINNO opened WhatsApp's \"Add to groups\" list but $g was grayed out, so it could not be picked. WhatsApp greys a group out when you can't add people to it (for example only admins can add).",
                 "Tap ✉ Send invite now to send the invitation with the link instead, or change the group in the Group check gear.", true, false)

@@ -196,6 +196,10 @@ class SettingsActivity : Activity() {
     private var firstResume = true
     override fun onResume() {
         super.onResume()
+        if (intent?.getBooleanExtra("ask_contacts", false) == true) {
+            intent.removeExtra("ask_contacts")
+            SavedContact.explainAndRequest(this)
+        }
         if (firstResume) firstResume = false else build()
         SetupScanUi.refresh(this)   // A033: back from a fix screen -> Check setup list shrinks
         UpdateProgress.justUpdatedMessage(this)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
@@ -264,6 +268,9 @@ class SettingsActivity : Activity() {
     // Photo permission answered: tell the user (the screen updates next time it opens)
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == SavedContact.REQ) Toast.makeText(this,
+            if (SavedContact.granted(this)) "Contacts access allowed" else "Contacts access not allowed: SINNO will use the chat title instead",
+            Toast.LENGTH_LONG).show()
         if (requestCode == 7) Toast.makeText(this,
             if (ImageUtil.canReadPhotos(this)) "Photo access allowed" else
                 "Photo access not allowed (choose \"Allow all\" if Android asks)", Toast.LENGTH_LONG).show()
@@ -1248,6 +1255,8 @@ class SettingsActivity : Activity() {
         card.addView(link)
         card.addView(UiKit.sectionHeading(this, "Invite message ({name} {link})"))
         card.addView(tpl)
+        card.addView(UiKit.sectionHeading(this, InvitePreview.HEADING))
+        card.addView(InvitePreview.view(this, tpl) { GroupList.selected(prefs.inviteGroups) })
         card.addView(UiKit.sectionHeading(this, "Delay between contacts (seconds, randomised)"))
         val delays = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
         delays.addView(dmin, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {

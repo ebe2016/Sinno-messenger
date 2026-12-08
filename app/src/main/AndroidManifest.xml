@@ -27,6 +27,9 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- A055: tells whether a customer's number is saved as a contact (invitations go only to unsaved numbers) -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- ver004: floating SINNO-MSG icon over WhatsApp, shown only while WhatsApp is on screen -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- ver015: lock-screen notification (status and buttons, no customer text) -->

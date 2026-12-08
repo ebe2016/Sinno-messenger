@@ -117,7 +117,7 @@ gs = FB.split("private fun showGroupCheckSheet()")[1].split("private fun sheetSe
 for need in ["Customer: ", "Group: ", "Time: ", "versionLine(ver)", "staleNote(at, ver)", '"Why"', '"What to do"',
              '"✉ Send invite now"', '"🔁 Retry check"', '"💬 Open chat"', '"✖ Clear"', "Last group-check entries (Activity log)"]:
     ok(need in gs, "group sheet has: " + need)
-ok("run.sendInviteNow(customer, number, null, true)" in FB, "Send invite now ignores the invited-once record on an explicit tap")
+ok("run.sendInviteNow(customer, number, null, force)" in FB and "inviteResendFor" in FB, "A055: Send invite now checks first; the second tap forces")
 ok("run.startOne(customer, number" in FB, "Retry check reruns the check for that customer")
 as_ = FB.split("private fun showAutoErrorSheet()")[1].split("private fun sheetReplyNow")[0]
 for need in ["Customer: ", "Time: ", '"💬 Open chat to reply"', '"↩ Reply now"', '"🔁 Retry"', '"🔔 Notification access settings"',
@@ -132,7 +132,9 @@ for k in ["group_check_status", "auto_error_details", "group_details_reason", "a
 for lbl in ["✉ Send invite now", "🔁 Retry check", "💬 Open chat", "✖ Clear"]:
     ok(lbl in HT or True, "")
 G = (ROOT / "app/build.gradle.kts").read_text()
-ok("versionCode = 54" in G and 'versionName = "A054"' in G, "version A054 (code 54)")
+import re as _re
+_vc = int(_re.search(r"versionCode = (\d+)", G).group(1))
+ok(_vc >= 54, "version is A054 or newer (code >= 54)")
 
 if FAILED: sys.exit(1)
 print("OK")
