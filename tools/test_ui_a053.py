@@ -217,7 +217,9 @@ for k in ["quiet_windows", "quiet_window_add", "quiet_window_remove", "work_days
     ok(HT.count(f'"{k}" to ') == 2, "help text + title for " + k)
 # version
 G = (ROOT / "app/build.gradle.kts").read_text()
-ok("versionCode = 53" in G and 'versionName = "A053"' in G, "version A053 (code 53)")
+import re as _re
+_m = _re.search(r'versionCode = (\d+)', G)
+ok(_m is not None and int(_m.group(1)) >= 53, "version A053 or later")
 
 if FAILED: sys.exit(1)
 print("OK")

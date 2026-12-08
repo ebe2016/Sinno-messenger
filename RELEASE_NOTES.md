@@ -1,3 +1,24 @@
+A054 – The Group check and Auto-reply status lines can be tapped to see why something happened and what to do. Old results are greyed out and marked.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Why: the status card showed a red "Group check: +255 753 676 696 – failed – failed: select group "SINNOVATE INSTITUTE GROUP 2" – timed out" from 8 Dec 10:03, recorded on A050. There was no way to read the reason or redo it, and nothing said it was old.
+
+What changed:
+- The Group check status line on the status card now ends with "› Details" and can be tapped. It opens "Group check details" with:
+  - Customer and Group (the ticked groups).
+  - Time, and "Recorded by A0xx" (the app version that recorded the result).
+  - Result: the stored text.
+  - Why: the reason in plain words. It explains each kind of result: could not select the group in time, group grayed out, WhatsApp did not let SINNO add the customer, no invite link, accessibility off, screen off, waiting for sleep or quiet hours, switch off, group chat, invited, added/joined, queued.
+  - What to do: the next step.
+  - Actions: "✉ Send invite now" (sends your invite message with the links of the ticked groups to that customer's chat, using the normal invite path; because you tapped it yourself it is sent even if the customer was invited before), "🔁 Retry check" (runs the check again for that customer with the current setting A or B), "💬 Open chat" (opens that customer's chat in WhatsApp), "✖ Clear" (hides the line).
+  - "Last group-check entries (Activity log)": the last five matching entries, newest first.
+- The Auto-reply status line, when it shows an error (for example "Error: Notification gone – reply from WhatsApp"), also ends with "› Details" and opens "Auto-reply error details": customer, time, app version, the error, Why, What to do, and the actions "💬 Open chat to reply", "↩ Reply now", "🔁 Retry", "🔔 Notification access settings" or "♿ Accessibility settings" when that is the cause, and "✖ Clear", plus the last auto-reply entries of the Activity log. The error, its chat, time and app version are now saved, so they survive a restart; a reply that is sent clears it.
+- Old results: a result recorded by an older app version (including results stored before A054, which have no saved version) or more than 6 hours old is shown grey and marked "(old, from A050)" when the version is known, "(old, from an earlier version)" when it is not, or "(old)" when it is from this version but too old. A newer check replaces the line.
+- Info mode explains the status lines and every button in the details.
+
+Package id and signing key are unchanged, so this installs over A053. The release file is SINNOGRAM_A054.apk (exactly one APK).
+
 A053 – Every ⚙ gear now sits inside its button or card (top right). The status card has a gear for quiet-hours windows, a random reply delay and more. The Group check card only shows its state; its settings, two tick boxes and a list of groups are inside its gear.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

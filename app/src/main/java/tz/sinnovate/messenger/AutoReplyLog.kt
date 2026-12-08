@@ -38,6 +38,12 @@ object AutoReplyLog {
         lastAttemptAt = e.time
         lastOutcome = e.outcome
         lastError = if (e.outcome == "ERR") e.detail else if (e.outcome == "SENT") null else lastError
+        // A054: remember the last error (chat, time, app version) so the status card can explain it
+        try {
+            val p = Prefs(ctx)
+            if (e.outcome == "ERR") p.recordAutoError(e.chat, e.detail, AppVersion.installedLabel(ctx))
+            else if (e.outcome == "SENT") p.clearAutoError()
+        } catch (_: Exception) { }
         ChatStore(ctx).backup("AUTO_" + e.outcome, e.chat, e.detail)
         val list = load(ctx).toMutableList()
         list.add(0, e)
@@ -74,6 +80,9 @@ object AutoReplyLog {
                 "Auto-reply status: Paused until ${SleepSchedule.clock(prefs.pauseAllUntil, prefs)}"
             lastOutcome == "ERR" && !lastError.isNullOrBlank() ->
                 "Auto-reply status: Error: $lastError"
+            // A054: after a restart the in-memory error is gone; the saved one is still shown
+            lastOutcome == null && prefs.lastAutoErrorText.isNotBlank() ->
+                "Auto-reply status: Error: ${prefs.lastAutoErrorText}"
             prefs.enabled -> "Auto-reply status: Running"
             else -> "Auto-reply status: Off"
         }

@@ -1469,20 +1469,39 @@ class FloatingBubble(
         sleepLine.setOnClickListener { openGear("sleep") }
         head.addView(sleepLine)
         val st = AutoReplyLog.statusLine(ctx, prefs, store)
-        val stLine = text(st, size() - 1f,
-            if (st.contains("Error:")) RED else if (st.contains("Paused") || st.contains("Off")) MUTED else GREEN_DARK,
+        // A054: an error on the Auto-reply status line is tappable: it opens the details sheet
+        // errors recorded before A054 are not saved separately: take the newest one from the auto-reply log
+        if (st.contains("Error:") && prefs.lastAutoErrorText.isBlank()) {
+            AutoReplyLog.load(ctx).firstOrNull { it.outcome == "ERR" }?.let { e ->
+                prefs.lastAutoErrorText = e.detail
+                prefs.lastAutoErrorChat = e.chat
+                prefs.noteAutoErrorTime(e.time)
+            }
+        }
+        val autoErr = st.contains("Error:") && prefs.lastAutoErrorText.isNotBlank()
+        val autoStale = autoErr && StatusExplain.isStale(prefs.lastAutoErrorAt, prefs.lastAutoErrorVersion,
+            AppVersion.installedLabel(ctx), System.currentTimeMillis())
+        val stLine = text(st + (if (autoErr) StatusExplain.HINT + (if (autoStale) " " + StatusExplain.staleTag(prefs.lastAutoErrorVersion, AppVersion.installedLabel(ctx)) else "") else ""),
+            size() - 1f,
+            if (autoStale) MUTED else if (st.contains("Error:")) RED else if (st.contains("Paused") || st.contains("Off")) MUTED else GREEN_DARK,
             false).apply { setPadding(0, dp(6), 0, 0) }
-        InfoMode.mark(stLine, "auto_reply_status")
-        stLine.setOnClickListener { openGear("send") }
+        InfoMode.mark(stLine, if (autoErr) "auto_error_details" else "auto_reply_status")
+        stLine.setOnClickListener { if (autoErr) showAutoErrorSheet() else openGear("send") }
         head.addView(stLine)
         quickStatus?.let { head.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         // A041: what the after-reply group check last did
+        // A054: tappable, with a "› Details" hint; an old result is greyed out and marked
         prefs.lastGroupCheckLine.takeIf { it.isNotBlank() }?.let { line ->
             val at = prefs.lastGroupCheckAt
-            val gl = text(line + (if (at > 0) " · " + SleepSchedule.dateTime(at, prefs) else ""), size() - 2f,
-                if (line.contains("failed") || line.contains("no invite link")) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
+            val cur = AppVersion.installedLabel(ctx)
+            val stale = StatusExplain.isStale(at, prefs.lastGroupCheckVersion, cur, System.currentTimeMillis())
+            val problem = StatusExplain.groupProblem(StatusExplain.splitGroupLine(line).what)
+            val gl = text(line + (if (at > 0) " · " + SleepSchedule.dateTime(at, prefs) else "") + StatusExplain.HINT +
+                (if (stale) " " + StatusExplain.staleTag(prefs.lastGroupCheckVersion, cur) else ""), size() - 2f,
+                if (stale) MUTED else if (problem) RED else MUTED, false).apply { setPadding(0, dp(6), 0, 0) }
+            gl.minHeight = dp(40)
             InfoMode.mark(gl, "group_check_status")
-            gl.setOnClickListener { openGear("group") }
+            gl.setOnClickListener { showGroupCheckSheet() }
             head.addView(gl)
         }
         // A049: what the last photo read did, with a one-tap fix when the photo could not be read
@@ -3595,6 +3614,228 @@ class FloatingBubble(
     }
 
     // Our own screens would sit under the panel, so fold the panel into the icon first
+    // ---------------- A054: details sheets for the Group check and Auto-reply status lines ----------------
+    private var detailsDialog: android.app.AlertDialog? = null
+
+    private fun sheetLabel(s: String, muted: Boolean = false, bold: Boolean = false, color: Int? = null) =
+        text(s, size() - (if (muted) 2f else 1f), color ?: if (muted) MUTED else INK, bold)
+            .apply { setPadding(0, dp(4), 0, dp(2)) }
+
+    private fun sheetHeading(s: String) =
+        text(s, size() - 1f, GREEN_DARK, true).apply { setPadding(0, dp(10), 0, dp(2)) }
+
+    private fun actionPill(label: String, help: String, primary: Boolean = false, onTap: () -> Unit): View {
+        val b = pill(label, primary) { detailsDialog?.dismiss(); onTap() }
+        InfoMode.mark(b, help)
+        return b
+    }
+
+    private fun showDetailsSheet(title: String, build: (LinearLayout) -> Unit) {
+        detailsDialog?.dismiss()
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        build(box)
+        val scroll = ScrollView(ctx).apply { addView(box) }
+        try {
+            val d = android.app.AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setView(scroll)
+                .setPositiveButton("Close", null)
+                .create()
+            if (!embedded) d.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            d.show()
+            detailsDialog = d
+        } catch (_: Exception) { toast("Could not open the details") }
+    }
+
+    // customer name -> phone number, from the stored chats or from a name that is itself a number
+    private fun customerNumber(name: String): String? {
+        val fromStore = store.waiting().firstOrNull { it.name.equals(name, true) }
+            ?: store.allPeople().firstOrNull { it.name.equals(name, true) }
+        return fromStore?.number ?: WaOpen.numberFromName(name)
+    }
+
+    private fun versionLine(version: String): String =
+        if (version.isNotBlank()) "Recorded by $version" else "Recorded by an earlier version (before A054)"
+
+    private fun staleNote(at: Long, version: String): String? {
+        val cur = AppVersion.installedLabel(ctx)
+        if (!StatusExplain.isStale(at, version, cur, System.currentTimeMillis())) return null
+        val tag = StatusExplain.staleTag(version, cur)
+        return "This result is $tag. It may be out of date; a newer check replaces it."
+    }
+
+    private fun logLines(box: LinearLayout, want: (String) -> Boolean, max: Int = 5) {
+        val rows = try { store.readLog(300) } catch (_: Exception) { emptyList() }
+        val hits = rows.filter { want(it.optString("text")) || want(it.optString("kind")) }.take(max)
+        if (hits.isEmpty()) {
+            box.addView(sheetLabel("No earlier entries in the Activity log.", muted = true))
+            return
+        }
+        hits.forEach { e ->
+            box.addView(sheetLabel("• " + SleepSchedule.dateTime(e.optLong("time"), prefs) + "  " + e.optString("text"), muted = true))
+        }
+    }
+
+    // ---- Group check details ----
+    private fun showGroupCheckSheet() {
+        val line = prefs.lastGroupCheckLine
+        if (line.isBlank()) return
+        val split = StatusExplain.splitGroupLine(line)
+        val customer = split.customer
+        val groups = GroupList.names(prefs.inviteGroups).ifBlank { prefs.groupCheckName }
+        val ex = StatusExplain.group(split.what, groups)
+        val at = prefs.lastGroupCheckAt
+        val ver = prefs.lastGroupCheckVersion
+        val number = if (customer.isNotBlank()) customerNumber(customer) else null
+        showDetailsSheet("Group check details") { box ->
+            box.addView(sheetLabel("Customer: " + customer.ifBlank { "unknown" }, bold = true))
+            box.addView(sheetLabel("Group: " + groups.ifBlank { "none ticked" }))
+            box.addView(sheetLabel("Time: " + (if (at > 0) SleepSchedule.dateTime(at, prefs) else "unknown")))
+            box.addView(sheetLabel(versionLine(ver)))
+            staleNote(at, ver)?.let { box.addView(sheetLabel(it, color = MUTED, bold = true)) }
+            box.addView(sheetHeading("Result"))
+            box.addView(sheetLabel(split.what))
+            val rh = sheetHeading("Why"); InfoMode.mark(rh, "group_details_reason"); box.addView(rh)
+            box.addView(sheetLabel(ex.reason))
+            box.addView(sheetHeading("What to do"))
+            box.addView(sheetLabel(ex.todo))
+            box.addView(sheetHeading("Actions"))
+            if (customer.isBlank()) {
+                box.addView(sheetLabel("The customer is not named in this result, so only Clear is available.", muted = true))
+            } else {
+                box.addView(actionPill("✉ Send invite now", "details_send_invite", primary = true) { sheetSendInvite(customer, number) })
+                box.addView(actionPill("🔁 Retry check", "details_retry_check") { sheetRetryCheck(customer, number) })
+                box.addView(actionPill("💬 Open chat", "details_open_chat") {
+                    WaOpen.open(ctx, number ?: customer, null, null)
+                })
+            }
+            box.addView(actionPill("✖ Clear", "details_clear") {
+                prefs.clearGroupCheckLine(); renderBody()
+            })
+            val lh = sheetHeading("Last group-check entries (Activity log)")
+            InfoMode.mark(lh, "details_log"); box.addView(lh)
+            logLines(box) { StatusExplain.isGroupLogLine(it) }
+        }
+    }
+
+    private fun sheetSendInvite(customer: String, number: String?) {
+        if (groupCheck?.running == true || GroupCheck.busy) { toast("A group check is already running"); return }
+        if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
+        if (GroupList.withLink(GroupList.selected(prefs.inviteGroups)).isEmpty()) {
+            toast("Add the group invite link first (Group check gear)")
+            quickGear = "groupcard"; setPanelFocusable(true); renderBody()
+            return
+        }
+        quickStatus = "Sending the group invite to $customer…"
+        renderBody()
+        val run = GroupCheck(host, prefs, store, onProgress = { }, onDone = { })
+        groupCheck = run
+        // force = true: an explicit tap ignores the "invited once" record
+        run.sendInviteNow(customer, number, null, true) { row ->
+            groupCheck = null
+            val line = if (row.outcome == "invite sent") "Group invite sent to $customer"
+                else "Group invite NOT sent to $customer: ${row.detail.ifBlank { row.outcome }}"
+            quickStatus = line
+            store.log(customer, "INFO", line)
+            GroupAddAfterReply.status(ctx, customer, if (row.outcome == "invite sent") "invite sent (you tapped ✉ Send invite now)"
+                else "invite NOT sent – ${row.detail.ifBlank { row.outcome }}")
+            toast(line)
+            renderBody()
+        }
+    }
+
+    private fun sheetRetryCheck(customer: String, number: String?) {
+        if (groupCheck?.running == true || GroupCheck.busy) { toast("A group check is already running"); return }
+        if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
+        quickStatus = "Retrying the group check for $customer…"
+        GroupAddAfterReply.status(ctx, customer, "retrying (you tapped 🔁 Retry check)")
+        renderBody()
+        val run = GroupCheck(host, prefs, store, onProgress = { }, onDone = { })
+        groupCheck = run
+        run.startOne(customer, number, null, checkOnly = prefs.groupCheckOnly, alreadyOpen = false, afterReply = true) { row ->
+            groupCheck = null
+            val detail = row.detail.ifBlank { row.outcome }
+            val what = when (row.outcome) {
+                "invite sent" -> "invited (you tapped 🔁 Retry check)"
+                "added" -> "added"
+                "already in group" -> "joined"
+                else -> if (row.outcome == "no invite link") "no invite sent – no invite link set (open Group check and paste it)"
+                else "${row.outcome} – $detail"
+            }
+            GroupAddAfterReply.status(ctx, customer, what)
+            quickStatus = "Group check: $customer – $what"
+            renderBody()
+        }
+    }
+
+    // ---- Auto-reply error details ----
+    private fun showAutoErrorSheet() {
+        val detail = prefs.lastAutoErrorText
+        if (detail.isBlank()) return
+        val customer = prefs.lastAutoErrorChat.takeIf { it.isNotBlank() && it != "-" } ?: ""
+        val at = prefs.lastAutoErrorAt
+        val ver = prefs.lastAutoErrorVersion
+        val ex = StatusExplain.auto(detail)
+        val number = if (customer.isNotBlank()) customerNumber(customer) else null
+        showDetailsSheet("Auto-reply error details") { box ->
+            box.addView(sheetLabel("Customer: " + customer.ifBlank { "unknown" }, bold = true))
+            box.addView(sheetLabel("Time: " + (if (at > 0) SleepSchedule.dateTime(at, prefs) else "unknown")))
+            box.addView(sheetLabel(versionLine(ver)))
+            staleNote(at, ver)?.let { box.addView(sheetLabel(it, color = MUTED, bold = true)) }
+            box.addView(sheetHeading("Error"))
+            box.addView(sheetLabel(detail))
+            val rh = sheetHeading("Why"); InfoMode.mark(rh, "auto_error_reason"); box.addView(rh)
+            box.addView(sheetLabel(ex.reason))
+            box.addView(sheetHeading("What to do"))
+            box.addView(sheetLabel(ex.todo))
+            box.addView(sheetHeading("Actions"))
+            if (customer.isNotBlank()) {
+                box.addView(actionPill("💬 Open chat to reply", "details_open_chat", primary = true) { WaOpen.open(ctx, number ?: customer, null, null) })
+                box.addView(actionPill("↩ Reply now", "details_reply_now") { sheetReplyNow(customer, number) })
+                box.addView(actionPill("🔁 Retry", "details_retry_reply") { sheetReplyNow(customer, number) })
+            }
+            when (ex.fix) {
+                "notification" -> box.addView(actionPill("🔔 Notification access settings", "details_notif_settings") {
+                    startAct(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                })
+                "accessibility" -> box.addView(actionPill("♿ Accessibility settings", "details_a11y_settings") {
+                    startAct(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                })
+            }
+            box.addView(actionPill("✖ Clear", "details_clear") {
+                prefs.clearAutoError()
+                AutoReplyLog.lastError = null
+                AutoReplyLog.lastOutcome = null
+                renderBody()
+            })
+            val lh = sheetHeading("Last auto-reply entries (Activity log)")
+            InfoMode.mark(lh, "details_log"); box.addView(lh)
+            logLines(box) { t -> t.contains("AUTO_ERR") || t.contains("Notification gone") || t.contains("Send failed") || t.contains("AI failed") }
+        }
+    }
+
+    // Reply now for a customer who may not be on screen: open the chat, then reply on screen
+    private fun sheetReplyNow(customer: String, number: String?) {
+        if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
+        val listener = svc ?: WaListenerService.instance ?: return toast("Grant notification access so SINNO can reply")
+        val open = WaAccessibilityService.instance?.readOpenChat()
+        val go = {
+            quickBusy = true
+            quickStatus = "SINNO is replying to $customer…"
+            renderBody()
+            listener.replyNowOnScreen { msg ->
+                main.post { quickBusy = false; quickStatus = msg; renderBody() }
+            }
+        }
+        if (open != null && open.name.equals(customer, true)) { go(); return }
+        WaOpen.open(ctx, number ?: customer, null, null)
+        quickStatus = "Opening $customer's chat… tap ↩ Reply now again when it is open."
+        renderBody()
+    }
+
     private fun showFullReason(reason: String) {
         val dlg = android.app.AlertDialog.Builder(ctx)
             .setTitle("Reason")

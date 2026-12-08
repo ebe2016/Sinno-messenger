@@ -50,7 +50,7 @@ object GroupAddAfterReply {
     // A041: one visible line on Quick actions / AI jobs about the last after-reply check
     fun status(ctx: Context, name: String, what: String) {
         val line = "Group check: $name – $what"
-        try { Prefs(ctx).lastGroupCheckLine = line } catch (_: Exception) { }
+        try { Prefs(ctx).recordGroupCheckLine(line, AppVersion.installedLabel(ctx)) } catch (_: Exception) { }
         try { ReplyStatus.notifyChanged() } catch (_: Exception) { }
     }
 

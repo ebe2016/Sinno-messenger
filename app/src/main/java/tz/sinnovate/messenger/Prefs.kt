@@ -662,6 +662,47 @@ class Prefs(ctx: Context) {
         set(v) { put("last_group_check_line", v); put("last_group_check_at", System.currentTimeMillis()) }
     val lastGroupCheckAt: Long
         get() = spFor("last_group_check_at").getLong("last_group_check_at", 0L)
+    // A054: the app version that recorded the line ("" for results stored before A054)
+    val lastGroupCheckVersion: String
+        get() = str("last_group_check_ver", "")
+
+    fun recordGroupCheckLine(line: String, version: String) {
+        put("last_group_check_line", line)
+        put("last_group_check_at", System.currentTimeMillis())
+        put("last_group_check_ver", version)
+    }
+
+    fun clearGroupCheckLine() {
+        put("last_group_check_line", "")
+        put("last_group_check_ver", "")
+    }
+
+    // A054: the last auto-reply error shown on the status card ("" = cleared / none)
+    var lastAutoErrorText: String
+        get() = str("auto_err_text", "")
+        set(v) = put("auto_err_text", v)
+    var lastAutoErrorChat: String
+        get() = str("auto_err_chat", "")
+        set(v) = put("auto_err_chat", v)
+    val lastAutoErrorAt: Long
+        get() = spFor("auto_err_at").getLong("auto_err_at", 0L)
+    val lastAutoErrorVersion: String
+        get() = str("auto_err_ver", "")
+
+    fun recordAutoError(chat: String, text: String, version: String) {
+        put("auto_err_chat", chat)
+        put("auto_err_text", text)
+        put("auto_err_at", System.currentTimeMillis())
+        put("auto_err_ver", version)
+    }
+
+    // keeps the original time of an error found in the auto-reply log
+    fun noteAutoErrorTime(t: Long) = put("auto_err_at", t)
+
+    fun clearAutoError() {
+        put("auto_err_text", "")
+        put("auto_err_chat", "")
+    }
 
     fun applyCheckInviteLegacy() {
         val on = bool("check_invite_after_reply", false)
