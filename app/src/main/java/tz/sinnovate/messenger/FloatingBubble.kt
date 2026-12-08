@@ -1728,12 +1728,7 @@ class FloatingBubble(
         if (prefs.checkInviteAfterReply) {
             card.addView(text(GroupInvitePolicy.MODE_LABEL, size() - 2f, MUTED, false)
                 .apply { setPadding(0, dp(6), 0, 0) })
-            val dd = UiKit.dropdown(ctx, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { id ->
-                prefs.inviteIfNotJoined = id
-                renderBody()
-            }
-            InfoMode.mark(dd, "invite_if_not_joined")
-            card.addView(dd)
+            InviteModeUi.add(ctx, card, prefs) { renderBody() }
             if (GroupInvitePolicy.needsInviteLink(true, prefs.inviteIfNotJoined) &&
                 prefs.groupInviteLink.isBlank()
             ) {
@@ -2000,7 +1995,7 @@ class FloatingBubble(
         renderBody()
         val run = GroupCheck(host, prefs, store, onProgress = { }, onDone = { })
         groupCheck = run
-        run.startOne(name, postCheckNumber, pkg, checkOnly = !add, alreadyOpen = true) { row ->
+        run.startOne(name, postCheckNumber, pkg, checkOnly = !add, alreadyOpen = true, forceAdd = add) { row ->
             groupCheck = null
             when (row.outcome) {
                 "already in group" -> {
@@ -3268,18 +3263,6 @@ class FloatingBubble(
         delays.addView(dmax, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         box.addView(text("Delay between contacts (seconds, randomised)", size() - 2f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
         box.addView(delays)
-        box.addView(Switch(ctx).apply {
-            text = "Check only, don't add"
-            isChecked = prefs.groupCheckOnly
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
-            setOnCheckedChangeListener { _, on -> prefs.groupCheckOnly = on }
-        })
-        box.addView(Switch(ctx).apply {
-            text = "Send invite link if adding fails"
-            isChecked = prefs.groupInviteOnFail
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
-            setOnCheckedChangeListener { _, on -> prefs.groupInviteOnFail = on }
-        })
         box.addView(pill("Save group options", true) {
             val chosen = when {
                 rb2.isChecked -> GroupFlow.GROUP_2

@@ -1157,12 +1157,7 @@ class SettingsActivity : Activity() {
             "After a reply is actually sent to a 1-to-1 customer (auto-reply or SINNO reply), SINNO looks under Groups in common for the default group. If they have already joined, they are marked and nothing more is sent. If not, the choice below is used, once per customer, and waits during delays, sleep and quiet hours.",
             0.85f, false, UiKit.MUTED))
         card.addView(UiKit.sectionHeading(this, GroupInvitePolicy.MODE_LABEL))
-        val modeDd = UiKit.dropdown(this, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { id ->
-            prefs.inviteIfNotJoined = id
-            refreshInviteWarn()
-        }
-        InfoMode.mark(modeDd, "invite_if_not_joined")
-        card.addView(modeDd)
+        InviteModeUi.add(this, card, prefs) { refreshInviteWarn() }
         card.addView(warnBox)
         refreshInviteWarn = refreshInviteWarn@ {
             warnBox.removeAllViews()
@@ -1226,19 +1221,8 @@ class SettingsActivity : Activity() {
         })
         delays.addView(dmax, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(delays)
-        card.addView(UiKit.sectionHeading(this, "Adding and invites"))
-        card.addView(UiKit.switch(this, "Check only, don't add", prefs.groupCheckOnly) { on ->
-            prefs.groupCheckOnly = on
-            prefs.syncCheckInviteFromLegacy()
-            UiKit.setDropdown(modeDd, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined)
-            refreshInviteWarn()
-        })
-        card.addView(UiKit.switch(this, "Send invite link if adding fails", prefs.groupInviteOnFail) { on ->
-            prefs.groupInviteOnFail = on
-            prefs.syncCheckInviteFromLegacy()
-            UiKit.setDropdown(modeDd, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined)
-            refreshInviteWarn()
-        })
+        // A051: the older "Check only, don't add" / "Send invite link if adding fails" switches are gone here;
+        // the two toggles under "If the customer is not in the group" decide this.
         card.addView(track.button {
             val group = when (chosen) {
                 "g2" -> GroupFlow.GROUP_2

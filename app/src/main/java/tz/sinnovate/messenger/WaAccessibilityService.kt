@@ -88,6 +88,13 @@ class WaAccessibilityService : AccessibilityService() {
             try { onWindowChange?.invoke() } catch (_: Exception) { }
             try { WaListenerService.instance?.onOpenChatMaybeChanged() } catch (_: Exception) { }
         }
+        // A051: some dialogs only report a content change; the handler is cheap (debounced) when no dialog is shown
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            val wpkg = e.packageName?.toString()
+            if (wpkg == WaListenerService.WA || wpkg == WaListenerService.WAB) {
+                try { InviteDialog.onWindow(applicationContext, this, wpkg) } catch (_: Exception) { }
+            }
+        }
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
             type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             try { WaListenerService.instance?.onOpenChatMaybeChanged() } catch (_: Exception) { }
@@ -414,12 +421,28 @@ class WaAccessibilityService : AccessibilityService() {
 
     fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
-    // Visible text and descriptions on the WhatsApp window, lowercased
+    // Visible text and descriptions on the WhatsApp window, lowercased.
+    // A051: every open WhatsApp window is read (an alert dialog such as "Couldn't add …" can be its own
+    // window on top of WhatsApp, which the single-window lookup could miss).
     fun screenWords(): String {
-        val root = waRoot() ?: return ""
+        val roots = waRoots()
+        if (roots.isEmpty()) return ""
         val sb = StringBuilder()
-        collectText(root, sb)
+        for (r in roots) collectText(r, sb)
         return sb.toString().lowercase()
+    }
+
+    private fun waRoots(): List<AccessibilityNodeInfo> {
+        val out = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            for (w in windows) {
+                val r = w.root ?: continue
+                val p = r.packageName?.toString()
+                if (p == WaListenerService.WA || p == WaListenerService.WAB) out.add(r)
+            }
+        } catch (_: Exception) { }
+        if (out.isEmpty()) waRoot()?.let { out.add(it) }
+        return out
     }
 
     private fun collectText(n: AccessibilityNodeInfo, sb: StringBuilder) {
@@ -430,8 +453,10 @@ class WaAccessibilityService : AccessibilityService() {
 
     // First node whose text or description contains any of the phrases (case-insensitive)
     fun findPhrase(phrases: List<String>, clickableOnly: Boolean = false): AccessibilityNodeInfo? {
-        val root = waRoot() ?: return null
-        return findPhraseIn(root, phrases.map { it.lowercase() }, clickableOnly)
+        for (root in waRoots()) {
+            findPhraseIn(root, phrases.map { it.lowercase() }, clickableOnly)?.let { return it }
+        }
+        return null
     }
 
     private fun findPhraseIn(n: AccessibilityNodeInfo, phrases: List<String>, clickableOnly: Boolean): AccessibilityNodeInfo? {
@@ -574,10 +599,24 @@ class WaAccessibilityService : AccessibilityService() {
         return clickWithParents(n)
     }
 
+    // A051: the group row is shown but grayed out / cannot be picked (the row or a parent is disabled)
+    fun rowDisabledExact(name: String): Boolean {
+        val root = waRoot() ?: return false
+        var n: AccessibilityNodeInfo? = findNorm(root, GroupFlow.norm(name)) ?: return false
+        var hops = 0
+        while (n != null && hops < 5) {
+            if (!n.isEnabled) return true
+            n = n.parent
+            hops++
+        }
+        return false
+    }
+
     // Click a button/row whose whole text (or description) equals one of the labels
     fun clickExactText(labels: List<String>): Boolean {
-        val root = waRoot() ?: return false
-        for (l in labels) {
+        val roots = waRoots()
+        if (roots.isEmpty()) return false
+        for (root in roots) for (l in labels) {
             val n = findNorm(root, GroupFlow.norm(l)) ?: continue
             return clickWithParents(n)
         }

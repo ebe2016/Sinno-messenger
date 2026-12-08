@@ -18,7 +18,7 @@ object GroupInvitePolicy {
     const val MODE_LABEL = "If the customer is not in the group"
 
     val MODE_OPTIONS = listOf(
-        LINK to "Send the invite link (don't add)",
+        LINK to "Send group invitation only",
         ADD to "Try to add, then send link if it fails",
         MARK to "Only mark Not joined"
     )
@@ -57,6 +57,10 @@ object GroupInvitePolicy {
         }
         return on to mode
     }
+
+    // Pure (mirrored in tools/test_invite_only_a051.py)
+    fun switchUntouchedToInviteOnly(userSet: Boolean, stored: String?): Boolean =
+        !userSet && stored?.lowercase() == ADD
 
     fun needsInviteLink(on: Boolean, mode: String): Boolean = on && normMode(mode) != MARK
 

@@ -1,3 +1,18 @@
+A051 – When adding a customer to the group fails, SINNOGRAM goes back to their chat and sends the invite text with the link. Two toggles choose "try to add first" or "send group invitation only".
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Why the invite was not sent for +255 657 084 415 (screenshot taken on A049, status "failed: select group "SINNOVATE INSTITUTE GROUP 2" – timed out"): the mode was "Try to add, then send link if it fails". When SINNOGRAM could not select the group in the "Add to groups" picker it stopped with that failure. Only the later step, after the confirm tick (WhatsApp's "Couldn't add" dialog), sent the invite. The same was true in A050.
+
+What changed:
+- Every failure in the add flow now falls back to the invite: the group is grayed out or cannot be selected in the picker, permission or admin denial, a timeout ("select group … timed out"), the picker not opening, and the "Couldn't add … You can invite them privately to join" dialog. SINNOGRAM closes the dialog or picker (Cancel / Back), goes back to that customer's chat (opened by phone number, and it checks that the chat on screen is that customer), and sends your invite text with the group link from the message box. It is recorded, so the same person is never invited twice.
+- Two toggles replace the dropdown "If the customer is not in the group": "Try to add first, send link if it fails" and "Send group invitation only (don't try to add)". Turning one on turns the other off. "Send group invitation only (don't try to add)" never opens the contact info or the Add to groups picker: it just sends your invite text with the link in the customer's chat. It is the default for new installs, and installs that were still on the old default are switched to it on upgrade unless you picked a mode yourself. If you had chosen "Only mark Not joined", that is kept.
+- If no group invite link is saved, the status line says "no invite sent – no invite link set (open Group check and paste it)" instead of "failed". Set the link in the gear next to "Check WhatsApp group" (Group check).
+- The old switches "Check only, don't add" and "Send invite link if adding fails" are removed from Settings and the group panel; the two toggles decide this.
+- WhatsApp's dialog is now also noticed when it only reports a content change, and all WhatsApp windows are read, so a dialog on top of WhatsApp is not missed.
+
+Package id and signing key are unchanged, so this installs over A050. The release file is SINNOGRAM_A051.apk (exactly one APK).
+
 A050 – When WhatsApp can't add someone to the group ("You can invite them privately"), SINNOGRAM now sends the invite link itself; new "Send group invite now" button.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

@@ -67,6 +67,7 @@ object InviteDialog {
         run.startInviteAfterDialog(name, number, pkg) { row ->
             val line = when (row.outcome) {
                 "invite sent" -> "invite sent" + (if (row.detail.isNotBlank()) " (${row.detail})" else "")
+                "no invite link" -> "no invite sent – no invite link set (open Group check and paste it)"
                 else -> "invite NOT sent – ${row.detail.ifBlank { row.outcome }}"
             }
             store.log(name, "INFO", "Group invite after the add failed: $line")

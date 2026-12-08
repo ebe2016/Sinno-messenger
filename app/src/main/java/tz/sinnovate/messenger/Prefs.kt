@@ -37,7 +37,7 @@ class Prefs(ctx: Context) {
     private fun long(k: String, d: Long) = spFor(k).getLong(k, d)
     private fun put(k: String, v: Long) = spFor(k).edit().putLong(k, v).apply()
 
-    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038(); migratePromptA049(); migrateCheckInviteA040() }
+    init { migrateSecretsA031(); migrateSleepStartDefault(); migrateLongSleepWindowA019(); migratePromptA038(); migratePromptA049(); migrateCheckInviteA040(); migrateInviteOnlyA051() }
 
     // A031: one-time move of secrets out of sinno_messenger into sinno_secure (first run).
     private fun migrateSecretsA031() {
@@ -528,7 +528,22 @@ class Prefs(ctx: Context) {
         set(v) { put("check_invite_after_reply", v); applyCheckInviteLegacy() }
     var inviteIfNotJoined: String
         get() = GroupInvitePolicy.normMode(str("invite_if_not_joined", GroupInvitePolicy.LINK))
-        set(v) { put("invite_if_not_joined", GroupInvitePolicy.normMode(v)); applyCheckInviteLegacy() }
+        set(v) { put("invite_if_not_joined", GroupInvitePolicy.normMode(v)); put("invite_mode_user_set", true); applyCheckInviteLegacy() }
+
+    // A051: the user picked an invite mode themselves (then upgrades must not change it)
+    fun markInviteModeUserSet() = put("invite_mode_user_set", true)
+
+    // A051: installs whose mode is still "try to add, then send link" and who never chose it themselves
+    // (the A040 migration derived it from older defaults) switch to "Send group invitation only".
+    fun migrateInviteOnlyA051() {
+        if (bool("invite_only_migrated_a051", false)) return
+        if (GroupInvitePolicy.switchUntouchedToInviteOnly(bool("invite_mode_user_set", false),
+                str("invite_if_not_joined", GroupInvitePolicy.LINK))) {
+            put("invite_if_not_joined", GroupInvitePolicy.LINK)
+            applyCheckInviteLegacy()
+        }
+        put("invite_only_migrated_a051", true)
+    }
 
     // A041: quote the customer's message when it is not the newest bubble in the chat
     var quoteNotLatest: Boolean
@@ -601,6 +616,7 @@ class Prefs(ctx: Context) {
 
     // After a change to the older controls, refresh the A040 switch and dropdown.
     fun syncCheckInviteFromLegacy() {
+        markInviteModeUserSet()
         val (on, mode) = GroupInvitePolicy.fromLegacy(
             addToGroupAfterAutoReply, postReplyGroupCheck, groupCheckOnly, groupInviteOnFail)
         put("check_invite_after_reply", on)

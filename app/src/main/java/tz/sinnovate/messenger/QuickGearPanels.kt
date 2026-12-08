@@ -275,10 +275,7 @@ class QuickGearPanels(
             rerender()
         })
         box.addView(UiKit.sectionHeading(ctx, GroupInvitePolicy.MODE_LABEL))
-        box.addView(UiKit.dropdown(ctx, GroupInvitePolicy.MODE_OPTIONS, prefs.inviteIfNotJoined) { v ->
-            prefs.inviteIfNotJoined = v
-            rerender()
-        })
+        InviteModeUi.add(ctx, box, prefs) { rerender() }
         val viaWa = UiKit.switch(ctx, "Use WhatsApp's own Invite button when it can't add (instead of my message with the link)",
             prefs.inviteViaWhatsAppButton) { on -> prefs.inviteViaWhatsAppButton = on }
         InfoMode.mark(viaWa, "invite_via_whatsapp")

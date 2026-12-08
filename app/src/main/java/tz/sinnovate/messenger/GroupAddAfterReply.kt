@@ -221,9 +221,13 @@ object GroupAddAfterReply {
         }
         val result = resultOf(row.outcome)
         val detail = row.detail.ifBlank { row.outcome }
-        saveRecord(ctx, id, Record(result, now, (rec?.attempts ?: 0) + 1, detail))
+        val noLink = row.outcome == "no invite link" || (result != INVITED && detail.contains("no invite link"))
+        // A051: "no invite link" is a settings problem, not a failure of this customer: don't record it,
+        // so the next reply tries again once the link is saved.
+        if (!noLink) saveRecord(ctx, id, Record(result, now, (rec?.attempts ?: 0) + 1, detail))
         removePending(ctx, job.chatKey)
-        val line = when (result) {
+        val line = if (noLink) "No invite sent – no invite link set (open Group check and paste the group invite link)"
+        else when (result) {
             ADDED -> "Added to the default SINNOVATE group"
             ALREADY_MEMBER -> "Already a member of a SINNOVATE group"
             INVITED -> if (detail.contains("membership not confirmed"))
@@ -233,7 +237,8 @@ object GroupAddAfterReply {
         }
         AutoReplyLog.record(ctx, job.name, "GROUP", line)
         store.log(job.name, "INFO", "Group check: $line")
-        status(ctx, job.name, when (result) {
+        status(ctx, job.name, if (noLink) "no invite sent – no invite link set (open Group check and paste it)"
+        else when (result) {
             ADDED -> "added"
             ALREADY_MEMBER -> "joined"
             INVITED -> if (detail.contains("membership not confirmed")) "invited (membership not confirmed)" else "invited"

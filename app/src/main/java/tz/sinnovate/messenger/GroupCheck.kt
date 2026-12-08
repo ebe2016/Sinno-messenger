@@ -70,7 +70,10 @@ class GroupCheck(
         "couldn't add", "couldn\u2019t add", "can\u2019t add", "invite them privately", "invite privately",
         "haikuweza kumwongeza", "imeshindwa kuongeza", "mwalike faraghani",
         "only invite", "invite only", "via link", "privacy",
-        "haiwezi kuongeza", "hakuwezi", "alika tu", "kiungo tu"
+        "haiwezi kuongeza", "hakuwezi", "alika tu", "kiungo tu",
+        // A051: permission / admin denial
+        "only admins", "not an admin", "admins can add", "admin approval", "permission", "not allowed",
+        "ni wasimamizi tu", "si msimamizi", "ruhusa"
     )
     private val confirmAdd = listOf("add", "ongeza", "invite", "alika", "ok", "sawa")
 
@@ -95,6 +98,7 @@ class GroupCheck(
         checkOnly: Boolean,
         alreadyOpen: Boolean = true,
         afterReply: Boolean = false,
+        forceAdd: Boolean = false,
         onResult: (Row) -> Unit
     ) {
         if (running || !tryBegin()) {
@@ -121,7 +125,7 @@ class GroupCheck(
                             group = false, firstSeen = 0L, lastInAt = 0L,
                             answeredEver = true, reason = "", imported = false, pending = emptyList()
                         )
-                        processOne(p, group, a11y, checkOnly, alreadyOpen)
+                        processOne(p, group, a11y, checkOnly, alreadyOpen, forceAdd)
                     }
                 }
             } catch (e: Exception) {
@@ -234,7 +238,8 @@ class GroupCheck(
     private fun processOne(
         p: ChatStore.Chat, group: String, a11y: WaAccessibilityService,
         checkOnly: Boolean = prefs.groupCheckOnly,
-        alreadyOpen: Boolean = false
+        alreadyOpen: Boolean = false,
+        forceAdd: Boolean = false
     ): Row {
         val number = p.number ?: WaOpen.numberFromName(p.name)
         if (number == null) return fail(p, "open chat", "no phone number")
@@ -245,6 +250,12 @@ class GroupCheck(
             main.post { WaOpen.open(ctx, number, p.pkg, null) }
             if (!waitFor(12_000) { a11y.readOpenChat() != null }) return fail(p, "open chat")
             sleep(800)
+        }
+
+        // A051: "Send group invitation only": no contact info, no Add to groups, no group picking.
+        if (prefs.inviteIfNotJoined == GroupInvitePolicy.LINK && !forceAdd) {
+            if (store.isInvited(group, number, p.name)) return Row(p.name, "invite sent", "invite already sent in an earlier run")
+            return sendInviteMessage(p, number, group, a11y, "invitation only", alreadyThere = false)
         }
 
         // Step 1: tap the header name/number next to the avatar
@@ -290,19 +301,19 @@ class GroupCheck(
         if (!scan.sawAdd) {
             // maybe the row is just below the last scroll position
             val ok = scrollUntil(a11y, 6) { a11y.hasExactText(GroupFlow.addToGroupsLabels) }
-            if (!ok) { backToChat(a11y); return fail(p, "find Add to groups", "row not found at the end of the list") }
+            if (!ok) { backToChat(a11y); return addFailed(p, number, group, a11y, "find Add to groups", "row not found at the end of the list") }
         }
 
         // Step 3: tap Add to groups
         if (!a11y.clickExactText(GroupFlow.addToGroupsLabels)) {
-            backToChat(a11y); return fail(p, "tap Add to groups")
+            backToChat(a11y); return addFailed(p, number, group, a11y, "tap Add to groups")
         }
         val onPicker = waitFor(8_000) { GroupFlow.selectedOf(a11y.visibleTexts()) != null }
-        if (!onPicker) { backToChat(a11y); return fail(p, "open Add to groups list") }
+        if (!onPicker) { backToChat(a11y); return addFailed(p, number, group, a11y, "open Add to groups list") }
         sleep(600)
 
         // Step 4: pick the default group (exact row text; search if not visible; never My status)
-        if (GroupFlow.isStatusRow(group)) { backToChat(a11y); return fail(p, "select group", "status row is never allowed") }
+        if (GroupFlow.isStatusRow(group)) { backToChat(a11y); return addFailed(p, number, group, a11y, "select group", "status row is never allowed") }
         var visible = a11y.hasRowExact(group)
         if (!visible) {
             if (a11y.clickSearchIcon()) {
@@ -313,20 +324,25 @@ class GroupCheck(
             }
         }
         if (!visible) visible = scrollUntil(a11y, 12) { a11y.hasRowExact(group) }
-        if (!visible) { backToChat(a11y); return fail(p, "find group \"$group\"", "not in the list") }
+        if (!visible) { backToChat(a11y); return addFailed(p, number, group, a11y, "find group \"$group\"", "not in the list") }
 
+        // A051: grayed-out / not selectable group: don't keep trying, invite by message instead
+        if (a11y.rowDisabledExact(group)) {
+            backToChat(a11y)
+            return addFailed(p, number, group, a11y, "select group \"$group\"", "the group is grayed out")
+        }
         var selected = false
         repeat(2) { attempt ->
             if (selected || stop) return@repeat
             if (!a11y.clickRowExact(group)) return@repeat
             selected = waitFor(3_000) { GroupFlow.selectedOf(a11y.visibleTexts()) == 1 }
         }
-        if (!selected) { backToChat(a11y); return fail(p, "select group \"$group\"") }
+        if (!selected) { backToChat(a11y); return addFailed(p, number, group, a11y, "select group \"$group\"") }
         SleepSchedule.skipNote(prefs)?.let { backToChat(a11y); return Row(p.name, "stopped", it) }
 
         // Step 5: tick button, then any Add / OK dialog
         sleep(400)
-        if (!a11y.clickConfirmFab()) { backToChat(a11y); return fail(p, "tap confirm tick") }
+        if (!a11y.clickConfirmFab()) { backToChat(a11y); return addFailed(p, number, group, a11y, "tap confirm tick") }
         sleep(1000)
         a11y.clickExactText(listOf("add", "ongeza", "ok", "sawa", "confirm"))
 
@@ -403,6 +419,8 @@ class GroupCheck(
     }
 
     // A040: send the invite template in the 1-to-1 chat (no Add to groups). Once per customer.
+    // A040: send the invite template in the 1-to-1 chat (no Add to groups). Once per customer.
+    // A051: same send path as the rest (closes picker/dialog, returns to THIS customer's chat, verifies the name).
     private fun inviteByLinkInChat(
         p: ChatStore.Chat, number: String, group: String,
         a11y: WaAccessibilityService, why: String
@@ -411,37 +429,7 @@ class GroupCheck(
             backToChat(a11y)
             return Row(p.name, "invite sent", "invite already sent in an earlier run")
         }
-        val link = prefs.groupInviteLink
-        if (link.isBlank()) {
-            backToChat(a11y)
-            return Row(p.name, "failed", "$why – no invite link set")
-        }
-        backToChat(a11y)
-        sleep(600)
-        main.post { WaOpen.open(ctx, number, p.pkg, null) }
-        if (!waitFor(10_000) { a11y.readOpenChat() != null }) {
-            return Row(p.name, "failed", "$why – could not reopen the chat to send the invite")
-        }
-        sleep(500)
-        val msg = prefs.groupInviteTemplate
-            .replace("{name}", p.name.substringBefore(" ").ifBlank { p.name })
-            .replace("{link}", link)
-        var sent = false
-        var err = "no response"
-        val done = java.util.concurrent.CountDownLatch(1)
-        main.post {
-            a11y.fillAndSend(msg, true) { r ->
-                sent = r == "Sent"
-                err = r
-                done.countDown()
-            }
-        }
-        try { done.await(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) { }
-        if (sent) {
-            store.markInvited(group, number, p.name)
-            return Row(p.name, "invite sent", "via chat message ($why)")
-        }
-        return Row(p.name, "failed", "$why – invite not sent ($err)")
+        return sendInviteMessage(p, number, group, a11y, why)
     }
 
     // A050: WhatsApp's "Couldn't add … You can invite them privately to join" dialog is on screen
@@ -458,15 +446,28 @@ class GroupCheck(
         val link = prefs.groupInviteLink
         if (link.isBlank()) {
             backToChat(a11y)
-            return Row(p.name, "failed", "$why – no invite link set")
+            return Row(p.name, "no invite link", "$why – no invite link set: open Group check and paste it")
         }
         if (!alreadyThere) {
             if (number == null) { backToChat(a11y); return Row(p.name, "failed", "$why – no phone number to open the chat") }
+            // A051: leave the picker / dialog / contact info first (back), then open the customer's chat.
+            // The chat must be THIS customer: check the name on screen before typing the invite.
             backToChat(a11y)
-            sleep(600)
-            main.post { WaOpen.open(ctx, number, p.pkg, null) }
-            if (!waitFor(10_000) { a11y.readOpenChat() != null }) {
-                return Row(p.name, "failed", "$why – could not reopen the chat to send the invite")
+            val thisChat = {
+                a11y.readOpenChat()?.let { o ->
+                    val digits = o.name.filter { c -> c.isDigit() }
+                    o.name.equals(p.name, true) || (digits.length >= 9 && number.filter { c -> c.isDigit() }.endsWith(digits.takeLast(9)))
+                } == true
+            }
+            var opened = thisChat()
+            for (attempt in 0 until 2) {
+                if (opened) break
+                sleep(600)
+                main.post { WaOpen.open(ctx, number, p.pkg, null) }
+                opened = waitFor(10_000) { thisChat() }
+            }
+            if (!opened) {
+                return Row(p.name, "failed", "$why – could not get back to the customer's chat to send the invite")
             }
             sleep(500)
         }
@@ -533,7 +534,7 @@ class GroupCheck(
             }
             if (!hasLink) {
                 backToChat(a11y)
-                return Row(p.name, "failed", "$why – tapped Invite but WhatsApp's Send button was not found, and no invite link is set")
+                return Row(p.name, "no invite link", "$why – no invite link set: open Group check and paste it")
             }
         }
         if (dialog) {
@@ -589,7 +590,7 @@ class GroupCheck(
                 val group = prefs.groupCheckName.trim()
                 val a11y = a11y()
                 when {
-                    prefs.groupInviteLink.isBlank() -> Row(name, "failed", "no invite link set (open Group check and paste it)")
+                    prefs.groupInviteLink.isBlank() -> Row(name, "no invite link", "no invite link set: open Group check and paste it")
                     a11y == null -> Row(name, "failed", "failed: turn on SINNO accessibility first")
                     !screenOn() -> Row(name, "failed", "failed: the screen is off")
                     !force && store.isInvited(group, number, name) -> Row(name, "already invited", "")
@@ -606,6 +607,20 @@ class GroupCheck(
             } finally { running = false; end() }
             main.post { onResult(row) }
         }, "invite-now").start()
+    }
+
+    // A051: the add flow could not finish (for example "select group … timed out"). Instead of stopping with
+    // "failed", send the invite link, like the A050 "Couldn't add" dialog path, when the setting allows it.
+    private fun addFailed(
+        p: ChatStore.Chat, number: String?, group: String, a11y: WaAccessibilityService,
+        step: String, why: String = "timed out"
+    ): Row {
+        if (!prefs.groupInviteOnFail || stop) return fail(p, step, why)
+        if (store.isInvited(group, number, p.name)) {
+            backToChat(a11y)
+            return Row(p.name, "invite sent", "invite already sent in an earlier run")
+        }
+        return inviteAfterAddFailed(p, number, group, a11y, "could not add ($step – $why)")
     }
 
     private fun backToChat(a11y: WaAccessibilityService) {

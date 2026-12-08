@@ -32,7 +32,7 @@ for need in ["prefs.autoSendScreen", "prefs.setReplyDelay", "prefs.quoteNotLates
 ok(not re.search(r"\bput\(", Q) and "getSharedPreferences" not in Q, "no duplicate pref storage in panels")
 ok("UiKit.dropdown" in Q and "RadioButton" not in Q and "radioCard" not in Q, "dropdowns, not radios")
 ok("SectionSave(ctx)" in Q and "✔ Done" in Q and "saveBtn.performClick()" in Q, "Save + Done behaviour")
-ok("GroupInvitePolicy.MODE_OPTIONS" in Q and "Default group" in Q, "group panel has the if-not-in-group dropdown")
+ok("InviteModeUi.add(" in Q and "Default group" in Q, "group panel has the two if-not-in-group toggles (A051)")
 ok("confirmAutomatic" in Q, "Automatic send mode is confirmed")
 
 # bubble wiring

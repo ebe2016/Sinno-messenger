@@ -30,7 +30,7 @@ ok(int(re.search(r"versionCode = (\d+)", GRADLE).group(1)) >= 40, "version at le
 # ---- policy object ----
 ok("Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined" in POLICY, "switch label")
 ok("If the customer is not in the group" in POLICY, "dropdown label")
-ok("Send the invite link (don't add)" in POLICY, "mode link")
+ok("Send group invitation only" in POLICY, "mode link (A051 name)")
 ok("Try to add, then send link if it fails" in POLICY, "mode add")
 ok("Only mark Not joined" in POLICY, "mode mark")
 ok('const val LINK = "link"' in POLICY and 'const val ADD = "add"' in POLICY and 'const val MARK = "mark"' in POLICY, "mode ids")
@@ -119,7 +119,7 @@ ok("prefs.checkInviteAfterReply" in GADD, "queue keys off the new switch")
 # Settings: one switch at the top of the Group check card, dropdown not radios
 ok("GroupInvitePolicy.SWITCH_LABEL" in SETT, "settings uses the switch label")
 ok("After each reply" in SETT, "section at top of Group check")
-ok("GroupInvitePolicy.MODE_OPTIONS" in SETT and "UiKit.dropdown" in SETT, "mode is a dropdown")
+ok("InviteModeUi.add(" in SETT, "mode is two toggles (A051)")
 # the new mode must not use radio cards / choice() in the group card
 gcard = SETT.split("private fun addGroupCard")[1].split("private fun jobRow")[0]
 ok("radio" not in gcard.lower() or "radioCard" not in gcard, "no radio buttons on Group check card")
@@ -146,8 +146,8 @@ ok("recommended" in SCAN.lower() and "invite link" in SCAN.lower(), "labelled re
 ok('SettingsActivity.open(act, "group")' in SCAN_UI and "ADD_INVITE_LINK" in SCAN_UI, "Add invite link opens Group check")
 
 # Dropdowns, not radio, for the new mode in the bubble too
-ok("UiKit.dropdown(ctx, GroupInvitePolicy.MODE_OPTIONS" in BUB, "quick row uses a dropdown")
+ok("InviteModeUi.add(" in BUB, "quick row uses two toggles (A051)")
 quick = BUB.split("private fun checkInviteQuickCard")[1].split("private fun addPostCheckViews")[0]
-ok("UiKit.dropdown" in quick and "radioCard" not in quick, "no radios in the quick invite card")
+ok("InviteModeUi.add(" in quick and "radioCard" not in quick, "no radios in the quick invite card")
 
 print("group invite after each reply (A040) tests passed")
