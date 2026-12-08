@@ -112,6 +112,7 @@ object GroupFlow {
         return null
     }
 
+    private fun isCreateRow(n: String) = n.startsWith("create group with") || n.startsWith("unda kikundi")
     private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
     private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }
 
@@ -126,19 +127,23 @@ object GroupFlow {
         var joinedGroup: String? = null
         val common = mutableListOf<String>()
         var seeAll = false
+        var afterHeading = false       // A058: the "N Groups in common" heading was seen and the real end not yet
         for (raw in lines) {
             val n = norm(raw)
             if (n.isEmpty()) continue
-            if (noGroupsStarts.any { n.startsWith(it) }) { noGroups = true; inSection = false; continue }
+            if (noGroupsStarts.any { n.startsWith(it) }) { noGroups = true; inSection = false; afterHeading = false; continue }
             if (groupsHeading.matches(n) || (n.startsWith("vikundi") && (n.contains("pamoja") || n.contains("mnavyo")))) {
-                heading = true; inSection = true; continue
+                heading = true; inSection = true; afterHeading = true; continue
             }
             if (inSection && isSeeAll(n)) { seeAll = true; continue }
-            if (isAddRow(n)) { add = true; inSection = false; continue }
+            // A058: on WhatsApp Business "Create group with" and "Add to groups" sit BETWEEN the "2 Groups in common"
+            // heading and the group rows. They are not the end of the section: keep reading until Clear chat / Block / Report.
+            val middleRow = afterHeading && (isAddRow(n) || isCreateRow(n))
+            if (isAddRow(n)) { add = true; if (!middleRow) inSection = false; continue }
             if (isTerminator(n)) {
                 if (n.startsWith("clear chat") || n.startsWith("futa gumzo") || n.startsWith("block") ||
-                    n.startsWith("zuia") || n.startsWith("report") || n.startsWith("ripoti")) end = true
-                inSection = false
+                    n.startsWith("zuia") || n.startsWith("report") || n.startsWith("ripoti")) { end = true; afterHeading = false }
+                if (!middleRow) inSection = false
                 continue
             }
             if (inSection) common.add(raw.trim())

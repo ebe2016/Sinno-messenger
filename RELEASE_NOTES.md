@@ -1,3 +1,18 @@
+A058 – Fixed: a contact who is in a SINNOVATE group was still invited when WhatsApp Business shows the "Groups in common" heading ABOVE "Create group with" and "Add to groups", with the group rows below them.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What happened: on the contact info of +255 743 603 583 the order was: "2 Groups in common", then "Create group with ~ Annalee", then "Add to groups", then the rows "SINNOVATE INSTITUTE 🎓" and "SINNOVATE INSTITUTE GROUP 2", then Clear chat, Block and Report. SINNOGRAM read "Create group with" and "Add to groups" as the end of the Groups in common section, so the two SINNOVATE rows under them were never read. It concluded "not in the group" and sent the invitation. This was the same in A055, A056 and A057.
+
+What changed:
+- After the "N Groups in common" heading (singular or plural), "Create group with" and "Add to groups" no longer end the section. The rows are read until Clear chat, Block or Report, so group rows that come after those two rows are found.
+- The one-group-per-person rule from A057 still applies: being in any SINNOVATE group blocks every invitation and every add.
+- The red "⏹ Stop inviting" button beside the floating icon is a window of SINNOGRAM, not of WhatsApp, so it is not read as part of the contact info. It only takes taps on itself.
+
+Please install A058. If an older build is installed, this problem continues.
+
+Package id and signing key are unchanged, so this installs over A057. The release file is SINNOGRAM_A058.apk (exactly one APK).
+
 A057 – Fixed: people already in one SINNOVATE group are no longer invited to another (one group per person).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
