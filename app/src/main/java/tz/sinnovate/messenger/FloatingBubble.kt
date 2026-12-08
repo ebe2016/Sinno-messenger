@@ -213,19 +213,35 @@ class FloatingBubble(
         setOnClickListener { toggleQuickGear(id) }
     }
 
-    // A button with its ⚙ beside it; the button keeps all the remaining width
-    private fun gearRow(btn: View, id: String, desc: String): LinearLayout =
-        LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+    // A053: the ⚙ sits INSIDE its button or card, small in the top-right corner (like the tab chips).
+    // The button keeps the full width; side padding keeps its label clear of the gear.
+    private fun withGear(btn: View, id: String, desc: String, onDark: Boolean = false): FrameLayout {
+        val cell = FrameLayout(ctx)
+        val side = dp(24)
+        btn.setPadding(maxOf(btn.paddingLeft, side), btn.paddingTop, maxOf(btn.paddingRight, side), btn.paddingBottom)
+        cell.addView(btn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val g = gearButton(id, desc, touch = 36, onChip = onDark).apply { setPadding(dp(14), dp(4), dp(6), dp(16)) }
+        cell.addView(g, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+        return cell
+    }
+
+    // A button with its ⚙ inside it (top right); in the Quick actions list
+    private fun gearRow(btn: View, id: String, desc: String, onDark: Boolean = false): FrameLayout =
+        withGear(btn, id, desc, onDark).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(6), 0, 0) }
-            btn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { setMargins(0, 0, dp(2), 0) }
-            addView(btn)
-            addView(gearButton(id, desc))
         }
+
+    // A053: a card with its ⚙ inside it, top right. The card's first line is padded so it never runs under the gear.
+    private fun cardWithGear(card: LinearLayout, id: String, desc: String): FrameLayout {
+        card.getChildAt(0)?.let { it.setPadding(it.paddingLeft, it.paddingTop, maxOf(it.paddingRight, dp(30)), it.paddingBottom) }
+        val cell = FrameLayout(ctx)
+        cell.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val g = gearButton(id, desc, touch = 36).apply { setPadding(dp(14), dp(4), dp(6), dp(16)) }
+        cell.addView(g, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+        return cell
+    }
 
     private fun addGearPanel(b: LinearLayout, id: String) {
         if (quickGear == id) b.addView(gearPanels.build(id))
@@ -1497,10 +1513,14 @@ class FloatingBubble(
             head.addView(sl)
         }
         addPostCheckViews(head)
-        b.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // A053: the status card's ⚙ (top right) opens its settings: quiet hours windows, random delay, sleep, send mode
+        b.addView(cardWithGear(head, "status", "Status, quiet hours and sleep settings"),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
+        addGearPanel(b, "status")
         b.addView(checkInviteQuickCard(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
+        addGearPanel(b, "groupcard")
 
         if (prefs.quickAction("reply")) {
             val chatOpen = open != null
@@ -1517,6 +1537,7 @@ class FloatingBubble(
             styleQuickAction(reply, busy = quickBusy)
             reply.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(0, 0, dp(4), 0) }
+            // (A053: the ⚙ for both reply buttons is inside Reply now, top right)
             InfoMode.mark(reply, "reply")
             replyRow.addView(reply)
             val replyNow = pill(if (quickBusy) "Writing…" else "Reply now", true) {
@@ -1524,10 +1545,9 @@ class FloatingBubble(
             }
             val waitingOpen = open != null && store.waitingUnanswered().any { it.name.equals(open.name, true) }
             styleQuickAction(replyNow, busy = quickBusy)
-            replyNow.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             InfoMode.mark(replyNow, "reply_now")
-            replyRow.addView(replyNow)
-            replyRow.addView(gearButton("reply", "SINNO reply and Reply now settings"))
+            replyRow.addView(withGear(replyNow, "reply", "SINNO reply and Reply now settings", onDark = true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             b.addView(replyRow)
             addGearPanel(b, "reply")
             if (waitingOpen) {
@@ -1635,10 +1655,10 @@ class FloatingBubble(
             InfoMode.mark(sw, "auto_reply")
             val swRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             swRow.addView(sw, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            swRow.addView(gearButton("auto", "Auto-reply settings"))
+            swRow.setPadding(0, 0, dp(30), 0)
             box.addView(swRow)
             if (quickGear == "auto") box.addView(gearPanels.build("auto"))
-            b.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            b.addView(cardWithGear(box, "auto", "Auto-reply settings"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(0, dp(8), 0, 0) })
         }
     }
@@ -1716,30 +1736,30 @@ class FloatingBubble(
         return wrap
     }
 
-    private fun checkInviteQuickCard(): LinearLayout {
+    // A053: the Group check card only SHOWS the state: on or off, and "Invitation only · 2 groups".
+    // The on/off switch, the two tick boxes and the group list are inside its ⚙ (top right).
+    private fun checkInviteQuickCard(): FrameLayout {
         val card = card()
-        val sw = UiKit.switch(ctx, GroupInvitePolicy.SWITCH_LABEL, prefs.checkInviteAfterReply) { on ->
-            prefs.checkInviteAfterReply = on
-            if (on) GroupAddAfterReply.resume(ctx)
-            renderBody()
+        val on = prefs.checkInviteAfterReply
+        val title = text("👥  Group check: " + if (on) "On" else "Off", size(), if (on) GREEN_DARK else MUTED, true)
+        title.contentDescription = GroupInvitePolicy.SWITCH_LABEL + ": " + if (on) "on" else "off"
+        InfoMode.mark(title, "check_invite_after_reply")
+        card.addView(title)
+        val summary = GroupList.summary(on, prefs.inviteIfNotJoined == GroupInvitePolicy.LINK,
+            prefs.inviteIfNotJoined == GroupInvitePolicy.ADD, prefs.inviteGroups)
+        val sumLine = text(summary, size() - 1f, MUTED, false).apply { setPadding(0, dp(4), 0, 0) }
+        InfoMode.mark(sumLine, "group_card_summary")
+        card.addView(sumLine)
+        if (on && GroupInvitePolicy.needsInviteLink(true, prefs.inviteIfNotJoined) &&
+            GroupList.withLink(GroupList.selected(prefs.inviteGroups)).isEmpty()
+        ) {
+            card.addView(text("Add the group invite link — required to send an invite.",
+                size() - 2f, RED, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+            val add = pill("Add invite link", true) { toggleQuickGear("groupcard") }
+            InfoMode.mark(add, "invite_link_warning")
+            card.addView(add)
         }
-        InfoMode.mark(sw, "check_invite_after_reply")
-        card.addView(sw)
-        if (prefs.checkInviteAfterReply) {
-            card.addView(text(GroupInvitePolicy.MODE_LABEL, size() - 2f, MUTED, false)
-                .apply { setPadding(0, dp(6), 0, 0) })
-            InviteModeUi.add(ctx, card, prefs) { renderBody() }
-            if (GroupInvitePolicy.needsInviteLink(true, prefs.inviteIfNotJoined) &&
-                prefs.groupInviteLink.isBlank()
-            ) {
-                card.addView(text("Add the group invite link — required to send an invite.",
-                    size() - 2f, RED, true).apply { setPadding(0, dp(6), 0, dp(4)) })
-                val add = pill("Add invite link", true) { openGear("group") }
-                InfoMode.mark(add, "invite_link_warning")
-                card.addView(add)
-            }
-        }
-        return card
+        return cardWithGear(card, "groupcard", "Group check settings")
     }
 
     private fun addPostCheckViews(head: LinearLayout) {
@@ -1924,18 +1944,19 @@ class FloatingBubble(
         val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
         val chat = a11y.readOpenChat() ?: return toast("Open the customer's chat in WhatsApp first")
         if (a11y.isLikelyGroupChat()) return toast("This is a group chat – open the customer's 1-to-1 chat")
-        if (prefs.groupInviteLink.isBlank()) {
+        val ticked = GroupList.selected(prefs.inviteGroups)
+        if (GroupList.withLink(ticked).isEmpty()) {
             toast("Add the group invite link first")
-            openGear("group")
+            quickGear = "groupcard"; setPanelFocusable(true); renderBody()
             return
         }
         val name = chat.name
         val fromStore = store.waiting().firstOrNull { it.name.equals(name, true) }
             ?: store.allPeople().firstOrNull { it.name.equals(name, true) }
         val number = fromStore?.number ?: WaOpen.numberFromName(name)
-        val group = prefs.groupCheckName
+        val group = GroupList.names(ticked)
         val force = inviteResendFor.equals(name, true)
-        if (!force && store.isInvited(group, number, name)) {
+        if (!force && GroupAddAfterReply.pendingGroups(prefs, store, number, name).isEmpty()) {
             inviteResendFor = name
             quickStatus = "$name was already invited to $group. Tap Send group invite now again to send it once more."
             renderBody()
@@ -1991,7 +2012,7 @@ class FloatingBubble(
             return
         }
         postCheckPhase = "checking"
-        postCheckNote = if (add) "Adding to ${prefs.groupCheckName}…" else "Checking WhatsApp group…"
+        postCheckNote = if (add) "Adding to ${GroupList.names(prefs.inviteGroups)}…" else "Checking WhatsApp group…"
         renderBody()
         val run = GroupCheck(host, prefs, store, onProgress = { }, onDone = { })
         groupCheck = run
@@ -2009,11 +2030,11 @@ class FloatingBubble(
                 }
                 "added" -> {
                     postCheckPhase = "joined"
-                    postCheckNote = "Added to ${prefs.groupCheckName}"
+                    postCheckNote = "Added to ${GroupList.names(prefs.inviteGroups)}"
                 }
                 "invite sent" -> {
                     postCheckPhase = "joined"
-                    postCheckNote = "Invite sent for ${prefs.groupCheckName}" +
+                    postCheckNote = "Invite sent for ${GroupList.names(prefs.inviteGroups)}" +
                         if (row.detail.isNotBlank()) " (${row.detail})" else ""
                 }
                 else -> {
@@ -3150,15 +3171,20 @@ class FloatingBubble(
 
     // A044: quiet hours are shown on the main screen: when replies are held, with a toggle link.
     // The stored start/end hours are never changed here.
-    private fun quietWindow(): String =
-        listOf(prefs.quietStart, prefs.quietEnd).joinToString("–") { SleepSchedule.display(it * 60, prefs).replace(":00 ", " ") }
+    private fun quietWindow(): String {
+        val ws = prefs.quietWindows
+        return if (ws.size == 1)
+            listOf(ws[0].start, ws[0].end).joinToString("–") { SleepSchedule.display(it % 1440, prefs).replace(":00 ", " ") }
+        else "${ws.size} windows"
+    }
 
     private fun addQuietBanner(head: LinearLayout) {
         val on = prefs.quietOn
         val holding = SleepSchedule.inQuietHours(prefs)
         val label = when {
-            holding -> "🌙  Quiet hours ${quietWindow()} – replies held"
-            on -> "🌙  Quiet hours ${quietWindow()} are on – replies are held then"
+            holding -> "🌙  Quiet hours ${SleepSchedule.quietLabel(prefs).removePrefix("quiet hours ")} – replies held"
+            on -> "🌙  " + QuietWindows.summary(true, prefs.quietWindows) +
+                (if (prefs.quietWindows.size == 1) " (${quietWindow()})" else "") + " – replies are held then"
             else -> "Quiet hours are off – replies are sent any time"
         }
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
@@ -3189,9 +3215,9 @@ class FloatingBubble(
             return
         }
         if (WaAccessibilityService.instance == null) { toast("Turn on SINNO accessibility first"); return }
-        if (prefs.groupInviteOnFail && !prefs.groupCheckOnly && prefs.groupInviteLink.isBlank()) {
+        if (prefs.groupInviteOnFail && !prefs.groupCheckOnly && GroupList.withLink(GroupList.selected(prefs.inviteGroups)).isEmpty()) {
             toast("Set the invite link (or turn off send-invite-on-fail)")
-            openGear("group")
+            quickGear = "groupcard"; setPanelFocusable(true); renderBody()
             return
         }
         groupReport = null
@@ -3815,9 +3841,9 @@ class FloatingBubble(
             line("Sleep schedule: off – SINNO can answer all day")
         }
         if (prefs.quietOn) {
-            line("Quiet hours (older setting): ${SleepSchedule.display(prefs.quietStart * 60, prefs)} → ${SleepSchedule.display(prefs.quietEnd * 60, prefs)}")
+            line("Quiet hours: " + prefs.quietWindows.joinToString("; ") { QuietWindows.label(it) }.ifBlank { "no windows" })
         }
-        line("Reply delay: ${prefs.replyDelayMin}–${prefs.replyDelayMax} s, random for each reply")
+        line("Reply delay: ${prefs.replyDelayMin}–${prefs.replyDelayMax} s" + if (prefs.replyDelayRandom) ", random for each reply" else ", always the shortest wait")
         line("Pause AI for a chat: " + PauseLen.label(prefs.pauseChatMinutes))
         line("Most replies per chat per hour: ${prefs.maxPerHour}")
         line("Send mode: " + if (prefs.autoSendScreen) "Automatic" else "Manual")

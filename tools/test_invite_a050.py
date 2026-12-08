@@ -44,12 +44,12 @@ ok("wpkg == WaListenerService.WA || wpkg == WaListenerService.WAB" in A and "Inv
 ok("inviteViaWhatsAppButton" in P and 'bool("invite_via_wa_button", false)' in P, "setting defaults to OFF (our message)")
 body = G.split("private fun inviteAfterAddFailed")[1].split("fun startInviteAfterDialog")[0]
 ok("prefs.inviteViaWhatsAppButton || !hasLink" in body, "WhatsApp's button only when asked or no link")
-ok(body.rfind("sendInviteMessage(p, number, group, a11y, why)") > body.find("inviteViaWhatsAppDialog"), "our message is the final fallback (no more stopping at failed)")
+ok(body.rfind("sendInviteMessage(p, number, groups, a11y, why)") > body.find("inviteViaWhatsAppDialog"), "our message is the final fallback (no more stopping at failed)")
 ok('listOf("cancel", "ghairi")' in body, "dialog dismissed before sending")
 send = G.split("private fun sendInviteMessage")[1].split("// WhatsApp's own")[0]
-ok("groupInviteLink" in send and "markInvited" in send and "fillAndSend" in send and "groupInviteTemplate" in send,
+ok("GroupList.inviteText" in send and "withLinks" in send and "markInvited" in send and "fillAndSend" in send and "groupInviteTemplate" in send,
    "same send path: template + link, recorded")
-ok("store.isInvited(group, number, name)" in G.split("fun startInviteAfterDialog")[1].split("fun sendInviteNow")[0], "never twice")
+ok("store.isInvited(it, number, name)" in G.split("fun startInviteAfterDialog")[1].split("fun sendInviteNow")[0], "never twice (per group)")
 ok("InviteDialog.matches(w)" in G, "Group check run also recognises the dialog")
 # switch respected + visible
 ok("!prefs.checkInviteAfterReply" in I and "GroupAddAfterReply.status" in I and "AutoReplyLog.record" in I, "switch respected, result on the status line + log")

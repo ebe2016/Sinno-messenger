@@ -43,12 +43,14 @@ class QuickGearPanels(
             "sleep" to ("Sleep and quiet hours" to "sleep"),
             "officer" to ("Officer list settings" to "lists"),
             "group" to ("Group check settings" to "group"),
+            "groupcard" to ("Group check settings" to "group"),
+            "status" to ("Status, quiet hours and sleep settings" to "sleep"),
             "auto" to ("Auto-reply settings" to "send"),
             "scan" to ("Scan unanswered chats settings" to "lists")
         )
 
         // Panels that contain typed fields (the bubble must be focusable while one is open)
-        val NEEDS_KEYBOARD = setOf("reply", "course", "pause", "group", "auto")
+        val NEEDS_KEYBOARD = setOf("reply", "course", "pause", "group", "groupcard", "status", "auto")
 
         // Pure (mirrored in tools/test_quick_gears.py)
         fun nextOpen(current: String?, tapped: String): String? = if (current == tapped) null else tapped
@@ -109,7 +111,8 @@ class QuickGearPanels(
         "officer", "tab_officer" -> lists(id, waiting = false)
         "tab_waiting" -> lists(id, waiting = true)
         "tab_quick" -> quickTab()
-        "group" -> group()
+        "group", "groupcard" -> group(id)
+        "status" -> status()
         "auto" -> auto()
         "scan" -> scan()
         else -> frame(id).also { footer(it, id) }
@@ -265,51 +268,286 @@ class QuickGearPanels(
         return box
     }
 
-    // ---- Check WhatsApp group: default group, invite link, if-not-in-group mode ----
-    private fun group(): LinearLayout {
-        val box = frame("group")
+    // ---- Group check (A053): on/off, the two exclusive tick boxes, the list of groups with a tick each ----
+    private var groupFormName = ""
+    private var groupFormLink = ""
+    private var groupFormOpen = false
+    private var groupEditId: String? = null
+
+    private fun watchText(e: EditText, set: (String) -> Unit) {
+        e.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { set(s?.toString() ?: "") }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+    }
+
+    private fun confirmDeleteGroup(g: GroupList.Group) {
+        try {
+            val d = AlertDialog.Builder(ctx)
+                .setTitle("Delete ${g.name}?")
+                .setMessage("SINNO stops checking and inviting to this group. Invitations already sent are not affected.")
+                .setPositiveButton("Delete") { _, _ ->
+                    prefs.inviteGroups = GroupList.remove(prefs.inviteGroups, g.id)
+                    if (groupEditId == g.id) { groupEditId = null; groupFormOpen = false }
+                    rerender()
+                }
+                .setNegativeButton("Keep", null)
+                .create()
+            if (overlay) d.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            d.show()
+        } catch (_: Exception) {
+            prefs.inviteGroups = GroupList.remove(prefs.inviteGroups, g.id); rerender()
+        }
+    }
+
+    // Returns an error text for a name/link that cannot be saved, or null
+    private fun groupProblem(name: String, link: String, exceptId: String?): String? {
+        if (name.isBlank()) return "Type the group name"
+        if (GroupFlow.isStatusRow(name)) return "Pick a valid group (not My status)"
+        if (prefs.inviteGroups.any { it.id != exceptId && GroupFlow.norm(it.name) == GroupFlow.norm(name) })
+            return "That group is already in the list"
+        if (link.isNotBlank() && !link.trim().startsWith("http")) return "The invite link should start with https://chat.whatsapp.com/"
+        return null
+    }
+
+    private fun group(id: String): LinearLayout {
+        val box = frame(id)
         val save = SectionSave(ctx)
-        box.addView(UiKit.switch(ctx, GroupInvitePolicy.SWITCH_LABEL, prefs.checkInviteAfterReply) { on ->
+        val onSw = UiKit.switch(ctx, "Group check on", prefs.checkInviteAfterReply) { on ->
             prefs.checkInviteAfterReply = on
             if (on) GroupAddAfterReply.resume(ctx)
             rerender()
-        })
+        }
+        InfoMode.mark(onSw, "check_invite_after_reply")
+        box.addView(onSw)
         box.addView(UiKit.sectionHeading(ctx, GroupInvitePolicy.MODE_LABEL))
         InviteModeUi.add(ctx, box, prefs) { rerender() }
         val viaWa = UiKit.switch(ctx, "Use WhatsApp's own Invite button when it can't add (instead of my message with the link)",
             prefs.inviteViaWhatsAppButton) { on -> prefs.inviteViaWhatsAppButton = on }
         InfoMode.mark(viaWa, "invite_via_whatsapp")
         box.addView(viaWa)
-        box.addView(UiKit.sectionHeading(ctx, "Default group"))
-        val cur = prefs.groupCheckName
-        val opts = mutableListOf(GroupFlow.GROUP_2 to (GroupFlow.GROUP_2 + "  (default)"), GroupFlow.GROUP_1 to GroupFlow.GROUP_1)
-        val sel = opts.firstOrNull { GroupFlow.norm(it.first) == GroupFlow.norm(cur) }?.first
-            ?: cur.also { opts.add(cur to "Custom: $cur") }
-        var chosen = sel
-        save.track("group", chosen)
-        box.addView(UiKit.dropdown(ctx, opts, sel) { v -> chosen = v; save.set("group", v) })
-        val link = UiKit.input(ctx, "Group invite link", prefs.groupInviteLink)
-        val tpl = UiKit.input(ctx, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
-        save.watch("link", link, "qg_group_link").watch("tpl", tpl, "qg_group_tpl")
-        box.addView(UiKit.sectionHeading(ctx, "Group invite link"))
+
+        // I. the groups: name + invite link, add / edit / delete. II. a tick box per group
+        val gh = UiKit.sectionHeading(ctx, "Groups (tick the ones to check and invite to)")
+        InfoMode.mark(gh, "group_list")
+        box.addView(gh)
+        val groups = prefs.inviteGroups
+        if (groups.isEmpty()) box.addView(lbl("No groups yet. Add one below."))
+        groups.forEach { g ->
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, UiKit.dp(ctx, 4), 0, UiKit.dp(ctx, 4)) }
+            val cb = android.widget.CheckBox(ctx).apply {
+                text = g.name
+                isChecked = g.selected
+                setTextColor(UiKit.INK)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(ctx))
+                setOnCheckedChangeListener { _, on ->
+                    prefs.inviteGroups = GroupList.tick(prefs.inviteGroups, g.id, on)
+                    rerender()
+                }
+            }
+            InfoMode.mark(cb, "group_tick")
+            row.addView(cb)
+            row.addView(lbl(if (g.link.isBlank()) "No invite link yet" else g.link))
+            val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            val edit = UiKit.button(ctx, "Edit", primary = false) {
+                groupEditId = g.id; groupFormOpen = true; groupFormName = g.name; groupFormLink = g.link; rerender()
+            }
+            val del = UiKit.button(ctx, "Delete", primary = false) { confirmDeleteGroup(g) }
+            InfoMode.mark(edit, "group_edit"); InfoMode.mark(del, "group_delete")
+            btns.addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            btns.addView(del, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btns)
+            box.addView(row)
+        }
+        if (groupFormOpen) {
+            val editing = groups.firstOrNull { it.id == groupEditId }
+            box.addView(lbl(if (editing != null) "Edit group" else "Add a group", false))
+            val nm = UiKit.input(ctx, "Group name (exactly as in WhatsApp)", groupFormName)
+            val lk = UiKit.input(ctx, "Group invite link", groupFormLink)
+            watchText(nm) { groupFormName = it }
+            watchText(lk) { groupFormLink = it }
+            box.addView(nm); box.addView(lk)
+            val saveG = UiKit.button(ctx, if (editing != null) "Save group" else "Add group", primary = true) {
+                val bad = groupProblem(groupFormName, groupFormLink, editing?.id)
+                if (bad != null) { Toast.makeText(ctx, bad, Toast.LENGTH_SHORT).show(); return@button }
+                prefs.inviteGroups = if (editing != null) GroupList.edit(prefs.inviteGroups, editing.id, groupFormName, groupFormLink)
+                else GroupList.add(prefs.inviteGroups, groupFormName, groupFormLink)
+                groupFormOpen = false; groupEditId = null; groupFormName = ""; groupFormLink = ""
+                rerender()
+            }
+            InfoMode.mark(saveG, "group_add")
+            box.addView(saveG)
+            box.addView(UiKit.button(ctx, "Cancel", primary = false) {
+                groupFormOpen = false; groupEditId = null; groupFormName = ""; groupFormLink = ""; rerender()
+            })
+        } else {
+            val add = UiKit.button(ctx, "＋ Add a group", primary = false) {
+                groupFormOpen = true; groupEditId = null; groupFormName = ""; groupFormLink = ""; rerender()
+            }
+            InfoMode.mark(add, "group_add")
+            box.addView(add)
+        }
         if (GroupInvitePolicy.needsInviteLink(prefs.checkInviteAfterReply, prefs.inviteIfNotJoined) &&
-            prefs.groupInviteLink.isBlank()) {
+            GroupList.withLink(GroupList.selected(groups)).isEmpty()) {
             box.addView(UiKit.label(ctx, "Add the group invite link — required to send an invite.", 0.9f, true, UiKit.RED))
         }
-        box.addView(link)
-        box.addView(UiKit.sectionHeading(ctx, "Invite message"))
+        val tpl = UiKit.input(ctx, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
+        save.watch("tpl", tpl, "qg_group_tpl")
+        box.addView(UiKit.sectionHeading(ctx, "Invite message (the links of all ticked groups go in {link})"))
         box.addView(tpl)
         val btn = save.button {
-            if (chosen.isBlank() || GroupFlow.isStatusRow(chosen)) {
-                Toast.makeText(ctx, "Pick a valid group (not My status)", Toast.LENGTH_SHORT).show()
-                return@button false
-            }
-            prefs.groupCheckName = chosen
-            prefs.groupInviteLink = link.text.toString().trim()
             prefs.groupInviteTemplate = tpl.text.toString()
             true
         }
-        footer(box, "group", btn, save)
+        footer(box, id, btn, save)
+        return box
+    }
+
+    // ---- Status card (A053): quiet hours windows, random reply delay, sleep schedule, send mode, limits ----
+    private fun dayChips(days: Int, onToggle: (Int) -> Unit): LinearLayout {
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        QuietWindows.DAY_NAMES.forEachIndexed { d, n ->
+            val on = (days and QuietWindows.dayBit(d)) != 0
+            val chip = android.widget.TextView(ctx).apply {
+                text = n
+                gravity = android.view.Gravity.CENTER
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(ctx) * 0.8f)
+                setTextColor(if (on) android.graphics.Color.WHITE else UiKit.GREEN_DARK)
+                minHeight = UiKit.dp(ctx, 40)
+                contentDescription = n + if (on) " selected" else " not selected"
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (on) UiKit.GREEN else android.graphics.Color.WHITE)
+                    setStroke(UiKit.dp(ctx, 1), UiKit.GREEN)
+                    cornerRadius = UiKit.dp(ctx, 8).toFloat()
+                }
+                setOnClickListener { onToggle(d) }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(1, 4, 1, 4) })
+        }
+        return row
+    }
+
+    private fun status(): LinearLayout {
+        val box = frame("status")
+        val save = SectionSave(ctx)
+
+        // Send mode
+        box.addView(UiKit.sectionHeading(ctx, "Send mode", first = true))
+        var auto = prefs.autoSendScreen
+        save.track("send", auto.toString())
+        lateinit var dd: Spinner
+        val opts = listOf("false" to "Manual — SINNO drafts, you tap Send", "true" to "Automatic — SINNO sends directly")
+        dd = UiKit.dropdown(ctx, opts, auto.toString()) { pick ->
+            val want = pick == "true"
+            if (want && !auto) {
+                confirmAutomatic(
+                    onYes = { auto = true; save.set("send", "true") },
+                    onNo = { UiKit.setDropdown(dd, opts, auto.toString()) })
+            } else { auto = want; save.set("send", want.toString()) }
+        }
+        InfoMode.mark(dd, "send_mode")
+        box.addView(dd)
+
+        // Quiet hours: one or more windows
+        val qh = UiKit.sectionHeading(ctx, "Quiet hours")
+        InfoMode.mark(qh, "quiet_windows")
+        box.addView(qh)
+        val qOn = UiKit.switch(ctx, "No replies during quiet hours", prefs.quietOn) { on -> prefs.quietOn = on; rerender() }
+        InfoMode.mark(qOn, "quiet_windows")
+        box.addView(qOn)
+        box.addView(lbl(QuietWindows.summary(prefs.quietOn, prefs.quietWindows), false))
+        prefs.quietWindows.forEachIndexed { i, w ->
+            val wb = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, UiKit.dp(ctx, 6), 0, UiKit.dp(ctx, 4)) }
+            wb.addView(lbl("Window ${i + 1}: " + QuietWindows.label(w) + if (w.end < w.start) "  (runs past midnight)" else "", false))
+            wb.addView(lbl("Start"))
+            wb.addView(UiKit.dropdown(ctx, halfHourOptions(prefs, w.start), w.start.toString()) { v ->
+                val ws = prefs.quietWindows
+                if (i < ws.size) { prefs.quietWindows = QuietWindows.replace(ws, i, ws[i].copy(start = v.toInt())); rerender() }
+            })
+            wb.addView(lbl("End"))
+            wb.addView(UiKit.dropdown(ctx, halfHourOptions(prefs, w.end % 1440), (w.end % 1440).toString()) { v ->
+                val ws = prefs.quietWindows
+                if (i < ws.size) { prefs.quietWindows = QuietWindows.replace(ws, i, ws[i].copy(end = v.toInt())); rerender() }
+            })
+            wb.addView(lbl("Days"))
+            wb.addView(dayChips(w.days) { d ->
+                val ws = prefs.quietWindows
+                if (i < ws.size) { prefs.quietWindows = QuietWindows.replace(ws, i, ws[i].copy(days = QuietWindows.toggleDay(ws[i].days, d))); rerender() }
+            })
+            val rm = UiKit.button(ctx, "Remove window ${i + 1}", primary = false) {
+                prefs.quietWindows = QuietWindows.remove(prefs.quietWindows, i); rerender()
+            }
+            InfoMode.mark(rm, "quiet_window_remove")
+            wb.addView(rm)
+            box.addView(wb)
+        }
+        val addW = UiKit.button(ctx, "＋ Add a quiet-hours window", primary = false) {
+            val ws = prefs.quietWindows
+            prefs.quietWindows = QuietWindows.add(ws, if (ws.isEmpty()) QuietWindows.Window(22 * 60, 7 * 60) else QuietWindows.Window(12 * 60, 14 * 60))
+            rerender()
+        }
+        InfoMode.mark(addW, "quiet_window_add")
+        box.addView(addW)
+        box.addView(lbl("A window whose end is before its start runs past midnight. The days are the days it starts on."))
+
+        // Working days only
+        val wd = UiKit.switch(ctx, "Reply on working days only", prefs.workDaysOnly) { on -> prefs.workDaysOnly = on; rerender() }
+        InfoMode.mark(wd, "work_days_only")
+        box.addView(wd)
+        if (prefs.workDaysOnly) box.addView(dayChips(prefs.workDays) { d -> prefs.workDays = QuietWindows.toggleDay(prefs.workDays, d); rerender() })
+
+        // Random reply delay + daily cap (typed, saved with Save)
+        val rh = UiKit.sectionHeading(ctx, "Reply delay")
+        InfoMode.mark(rh, "reply_delay_random")
+        box.addView(rh)
+        val rnd = UiKit.switch(ctx, "Random reply delay (between the shortest and longest wait)", prefs.replyDelayRandom) { on ->
+            prefs.replyDelayRandom = on
+        }
+        InfoMode.mark(rnd, "reply_delay_random")
+        box.addView(rnd)
+        val dmin = UiKit.input(ctx, "seconds", prefs.replyDelayMin.toString(), number = true)
+        val dmax = UiKit.input(ctx, "seconds", prefs.replyDelayMax.toString(), number = true)
+        save.watch("dmin", dmin, "qg_status_dmin").watch("dmax", dmax, "qg_status_dmax")
+        box.addView(lbl("Shortest wait (seconds)")); box.addView(dmin)
+        box.addView(lbl("Longest wait (seconds)")); box.addView(dmax)
+        val ch = UiKit.sectionHeading(ctx, "Most replies per day (0 = no limit)")
+        InfoMode.mark(ch, "max_per_day")
+        box.addView(ch)
+        val perDay = UiKit.input(ctx, "replies", prefs.maxPerDay.toString(), number = true)
+        save.watch("perday", perDay, "qg_status_perday")
+        box.addView(perDay)
+
+        // Sleep schedule
+        val sh = UiKit.sectionHeading(ctx, "Sleep schedule")
+        InfoMode.mark(sh, "sleep_card_gear")
+        box.addView(sh)
+        box.addView(lbl(SleepSchedule.statusLine(prefs) ?: "Not sleeping now.", false))
+        box.addView(UiKit.switch(ctx, "Sleep schedule on", prefs.sleepEnabled) { on -> prefs.sleepEnabled = on })
+        var start = SleepSchedule.minutes(prefs.sleepStart)
+        var end = SleepSchedule.minutes(prefs.sleepEnd)
+        save.track("start", start.toString()).track("end", end.toString())
+        box.addView(lbl("Start"))
+        box.addView(UiKit.dropdown(ctx, halfHourOptions(prefs, start), start.toString()) { v ->
+            start = v.toInt(); save.set("start", v)
+        })
+        box.addView(lbl("End"))
+        box.addView(UiKit.dropdown(ctx, halfHourOptions(prefs, end), end.toString()) { v ->
+            end = v.toInt(); save.set("end", v)
+        })
+        val btn = save.button {
+            prefs.autoSendScreen = auto
+            prefs.setReplyDelay(num(dmin, 10), num(dmax, 60))
+            prefs.maxPerDay = num(perDay, 0)
+            SleepSchedule.confirmLongWindow(ctx, prefs, start, end, overlay) {
+                prefs.sleepStart = SleepSchedule.format(start)
+                prefs.sleepEnd = SleepSchedule.format(end)
+                prefs.sleepUserSet = true
+                save.markSaved()
+            }
+            false
+        }
+        footer(box, "status", btn, save)
         return box
     }
 

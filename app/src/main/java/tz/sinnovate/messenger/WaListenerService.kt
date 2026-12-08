@@ -352,9 +352,10 @@ class WaListenerService : NotificationListenerService() {
 
     // A018: a random wait in milliseconds, uniform between the reply-delay limits
     private fun replyDelayMs(): Long {
+        // A053: "Random reply delay" off = always the minimum
         val lo = minOf(prefs.replyDelayMin, prefs.replyDelayMax) * 1000L
         val hi = maxOf(prefs.replyDelayMin, prefs.replyDelayMax) * 1000L
-        return if (hi <= lo) lo else Random.nextLong(lo, hi + 1)
+        return if (hi <= lo || !prefs.replyDelayRandom) lo else Random.nextLong(lo, hi + 1)
     }
 
     // [P010] All the reasons not to reply right now (null = go ahead)
@@ -377,6 +378,8 @@ class WaListenerService : NotificationListenerService() {
         if (inQuietHours()) return "quiet hours"
         val hour = recentSends(chatKey)
         if (hour >= prefs.maxPerHour) return "hourly reply limit reached"
+        // A053: optional cap on automatic replies per day (0 = no limit)
+        if (prefs.maxPerDay > 0 && Stats.day(this, 0).replies >= prefs.maxPerDay) return "daily reply limit reached"
         return null
     }
 

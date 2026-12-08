@@ -85,6 +85,11 @@ object GroupAddAfterReply {
             d.contains("info mode")
     }
 
+    // A053: the ticked groups this customer has not been invited to and is not in yet (the "invited once"
+    // record is per group, so ticking a new group later invites the customer to that group only)
+    fun pendingGroups(prefs: Prefs, store: ChatStore, number: String?, name: String): List<GroupList.Group> =
+        GroupList.pending(prefs.inviteGroups, { store.isInvited(it, number, name) }, { store.isJoined(it, number, name) })
+
     fun senderId(number: String?, name: String): String =
         (number?.filter { it.isDigit() }?.ifEmpty { null } ?: name.trim()).lowercase()
 
@@ -100,14 +105,15 @@ object GroupAddAfterReply {
         if (isGroup) { status(ctx, name, "skipped – group chat"); return }
         // A048: no link set = the invite step can't work; say so (never invent a link)
         if (GroupInvitePolicy.needsInviteLink(prefs.checkInviteAfterReply, prefs.inviteIfNotJoined) &&
-            prefs.groupInviteLink.isBlank()) {
+            GroupList.withLink(GroupList.selected(prefs.inviteGroups)).isEmpty()) {
             store.log(name, "INFO", "Group check skipped: no group invite link set (open Group check and paste it)")
             status(ctx, name, "skipped – no invite link set (open Group check and paste the link)")
             return
         }
         val rec = recordOf(ctx, senderId(number, name))
         val now = System.currentTimeMillis()
-        if (!shouldAttempt(rec, now)) {
+        val newGroup = rec?.result == INVITED && pendingGroups(prefs, store, number, name).isNotEmpty()
+        if (!shouldAttempt(rec, now) && !newGroup) {
             val why = when (rec?.result) {
                 ADDED -> "added earlier"
                 ALREADY_MEMBER -> "joined"
@@ -118,7 +124,7 @@ object GroupAddAfterReply {
             status(ctx, name, "skipped – $why")
             return
         }
-        if (store.isInvited(prefs.groupCheckName, number, name)) {
+        if (pendingGroups(prefs, store, number, name).isEmpty() && GroupList.selected(prefs.inviteGroups).any { store.isInvited(it.name, number, name) }) {
             saveRecord(ctx, senderId(number, name),
                 Record(INVITED, now, (rec?.attempts ?: 0), "invite already sent"))
             store.log(name, "INFO", "Group check skipped: invite already sent")
@@ -164,15 +170,17 @@ object GroupAddAfterReply {
         }
         val id = senderId(job.number, job.name)
         val rec = recordOf(ctx, id)
-        if (!shouldAttempt(rec, now)) {
+        val store0 = ChatStore(ctx)
+        val newGroup = rec?.result == INVITED && pendingGroups(prefs, store0, job.number, job.name).isNotEmpty()
+        if (!shouldAttempt(rec, now) && !newGroup) {
             removePending(ctx, job.chatKey)
             pump(ctx)
             return
         }
         val store = ChatStore(ctx)
-        if (store.isJoinedAny(job.number, job.name) ||
-            store.isJoined(prefs.groupCheckName, job.number, job.name)
-        ) {
+        val ticked = GroupList.selected(prefs.inviteGroups)
+        val allJoined = ticked.isNotEmpty() && ticked.all { store.isJoined(it.name, job.number, job.name) }
+        if ((ticked.size <= 1 && store.isJoinedAny(job.number, job.name)) || allJoined) {
             saveRecord(ctx, id, Record(ALREADY_MEMBER, now, (rec?.attempts ?: 0) + 1, "already on the joined list"))
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Already a member of a SINNOVATE group")
@@ -181,7 +189,7 @@ object GroupAddAfterReply {
             pump(ctx)
             return
         }
-        if (store.isInvited(prefs.groupCheckName, job.number, job.name)) {
+        if (pendingGroups(prefs, store, job.number, job.name).isEmpty() && ticked.any { store.isInvited(it.name, job.number, job.name) }) {
             saveRecord(ctx, id, Record(INVITED, now, (rec?.attempts ?: 0) + 1, "invite already sent"))
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Invite already sent")
@@ -199,7 +207,7 @@ object GroupAddAfterReply {
         }
         pumping = true
         val run = GroupCheck(ctx, prefs, store, onProgress = { }, onDone = { })
-        status(ctx, job.name, "checking ${prefs.groupCheckName}…")
+        status(ctx, job.name, "checking ${GroupList.names(ticked)}…")
         run.startOne(job.name, job.number, job.pkg, checkOnly = prefs.groupCheckOnly, alreadyOpen = false,
             afterReply = fresh) { row ->
             pumping = false
@@ -228,23 +236,26 @@ object GroupAddAfterReply {
         removePending(ctx, job.chatKey)
         val line = if (noLink) "No invite sent – no invite link set (open Group check and paste the group invite link)"
         else when (result) {
-            ADDED -> "Added to the default SINNOVATE group"
-            ALREADY_MEMBER -> "Already a member of a SINNOVATE group"
+            ADDED -> "Added to ${groupNames(ctx)}"
+            ALREADY_MEMBER -> "Already a member of ${groupNames(ctx)}"
             INVITED -> if (detail.contains("membership not confirmed"))
                 "Invite sent (couldn't confirm membership in WhatsApp, treated as not joined)"
-            else "Invite sent (not in the group)"
+            else "Invite sent for ${groupNames(ctx)} (not in the group)"
             else -> "Failed or not added: $detail"
         }
         AutoReplyLog.record(ctx, job.name, "GROUP", line)
         store.log(job.name, "INFO", "Group check: $line")
         status(ctx, job.name, if (noLink) "no invite sent – no invite link set (open Group check and paste it)"
         else when (result) {
-            ADDED -> "added"
-            ALREADY_MEMBER -> "joined"
-            INVITED -> if (detail.contains("membership not confirmed")) "invited (membership not confirmed)" else "invited"
+            ADDED -> "added" + " to ${groupNames(ctx)}"
+            ALREADY_MEMBER -> "joined" + " ${groupNames(ctx)}"
+            INVITED -> if (detail.contains("membership not confirmed")) "invited (membership not confirmed)" else "invited" + " to ${groupNames(ctx)}"
             else -> if (row.outcome == "not in group") "not joined (only marked)" else "failed – $detail"
         })
     }
+
+    private fun groupNames(ctx: Context): String =
+        GroupList.names(Prefs(ctx).inviteGroups).ifBlank { "the group" }
 
     // A040: wait the Group check delay (at least 2 s so WhatsApp can settle after the reply)
     fun delayMs(prefs: Prefs): Long {

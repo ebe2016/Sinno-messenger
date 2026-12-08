@@ -14,7 +14,7 @@ object GroupInvitePolicy {
     const val ADD = "add"     // try to add, then send the link if that fails
     const val MARK = "mark"   // only mark Not joined
 
-    const val SWITCH_LABEL = "Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined"
+    const val SWITCH_LABEL = "Check the ticked groups after each reply – invite if not joined"
     const val MODE_LABEL = "If the customer is not in the group"
 
     val MODE_OPTIONS = listOf(

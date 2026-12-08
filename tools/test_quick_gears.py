@@ -27,12 +27,12 @@ for need in ["prefs.autoSendScreen", "prefs.setReplyDelay", "prefs.quoteNotLates
              "prefs.sleepStart", "prefs.sleepEnd", "prefs.quietOn", "prefs.quietStart", "prefs.quietEnd",
              "prefs.confirmClear", "prefs.keepAnsweredHours", "prefs.hideGroupsFromWaiting", "prefs.groups",
              "prefs.setQuickAction", "prefs.checkInviteAfterReply", "prefs.inviteIfNotJoined",
-             "prefs.groupCheckName", "prefs.groupInviteLink", "prefs.groupInviteTemplate", "prefs.maxPerHour"]:
+             "prefs.inviteGroups", "prefs.groupInviteTemplate", "prefs.maxPerHour"]:
     ok(need in Q, "panel reuses pref: " + need)
 ok(not re.search(r"\bput\(", Q) and "getSharedPreferences" not in Q, "no duplicate pref storage in panels")
 ok("UiKit.dropdown" in Q and "RadioButton" not in Q and "radioCard" not in Q, "dropdowns, not radios")
 ok("SectionSave(ctx)" in Q and "✔ Done" in Q and "saveBtn.performClick()" in Q, "Save + Done behaviour")
-ok("InviteModeUi.add(" in Q and "Default group" in Q, "group panel has the two if-not-in-group toggles (A051)")
+ok("InviteModeUi.add(" in Q and "Groups (tick" in Q, "group panel has the two if-not-in-group tick boxes (A051, A053)")
 ok("confirmAutomatic" in Q, "Automatic send mode is confirmed")
 
 # bubble wiring

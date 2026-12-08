@@ -86,22 +86,8 @@ object ReplyStatus {
         return soonest
     }
 
-    fun nextQuietChange(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? {
-        if (!prefs.quietOn) return null
-        val s = prefs.quietStart
-        val e = prefs.quietEnd
-        if (s == e) return null
-        val cal = Calendar.getInstance().also { it.timeInMillis = now }
-        val h = cal.get(Calendar.HOUR_OF_DAY)
-        val inQ = if (s < e) h in s until e else (h >= s || h < e)
-        val target = if (inQ) e else s
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        cal.set(Calendar.HOUR_OF_DAY, target)
-        if (cal.timeInMillis <= now) cal.add(Calendar.DATE, 1)
-        return cal.timeInMillis
-    }
+    fun nextQuietChange(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? =
+        SleepSchedule.quietChangeAt(prefs, now)
 
     fun notifyChanged() {
         main.post {

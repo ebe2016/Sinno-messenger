@@ -181,16 +181,32 @@ object SleepSchedule {
 
     // A041: "quiet hours 10:00 PM–7:00 AM" so the status says which window is pausing replies
     // (Quiet hours are separate from the Sleep schedule and on by default, 22:00–07:00)
-    fun quietLabel(prefs: Prefs): String =
-        "quiet hours ${display(prefs.quietStart * 60, prefs)}–${display(prefs.quietEnd * 60, prefs)}"
+    fun quietLabel(prefs: Prefs, cal: Calendar = Calendar.getInstance()): String {
+        val ws = prefs.effectiveQuiet()
+        val day = QuietWindows.dayIndex(cal.get(Calendar.DAY_OF_WEEK))
+        val min = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val w = QuietWindows.activeWindow(ws, day, min) ?: ws.firstOrNull() ?: return "quiet hours"
+        if (w.start == 0 && w.end == QuietWindows.DAY_END) return "day off (working days only)"
+        val e = if (w.end == QuietWindows.DAY_END) "24:00" else display(w.end, prefs)
+        return "quiet hours ${display(w.start, prefs)}–$e"
+    }
 
-    // Older "Quiet hours" setting (hour of day only). Same rule WaListenerService uses to skip replies.
+    // A053: quiet hours are one or more windows (plus "working days only"); replies are held while any is active
     fun inQuietHours(prefs: Prefs, cal: Calendar = Calendar.getInstance()): Boolean {
-        if (!prefs.quietOn) return false
-        val h = cal.get(Calendar.HOUR_OF_DAY)
-        val s = prefs.quietStart
-        val e = prefs.quietEnd
-        return if (s == e) false else if (s < e) h in s until e else (h >= s || h < e)
+        val ws = prefs.effectiveQuiet()
+        if (ws.isEmpty()) return false
+        return QuietWindows.isQuiet(ws, QuietWindows.dayIndex(cal.get(Calendar.DAY_OF_WEEK)),
+            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))
+    }
+
+    // Minutes (rounded down to the minute) from `now` until quiet hours turn on or off; null if never
+    fun quietChangeAt(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? {
+        val ws = prefs.effectiveQuiet()
+        val cal = Calendar.getInstance().also { it.timeInMillis = now }
+        val k = QuietWindows.minutesUntilChange(ws, QuietWindows.dayIndex(cal.get(Calendar.DAY_OF_WEEK)),
+            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)) ?: return null
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis + k * 60_000L
     }
 
     private fun atClock(day: Calendar, mins: Int): Long {
@@ -263,14 +279,9 @@ object SleepSchedule {
 
     // When quiet hours end (start of the end hour), or null if not in quiet hours
     fun quietEndAt(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? {
-        if (!inQuietHours(prefs)) return null
-        val c = Calendar.getInstance().also { it.timeInMillis = now }
-        c.set(Calendar.HOUR_OF_DAY, prefs.quietEnd)
-        c.set(Calendar.MINUTE, 0)
-        c.set(Calendar.SECOND, 0)
-        c.set(Calendar.MILLISECOND, 0)
-        if (c.timeInMillis <= now) c.add(Calendar.DATE, 1)
-        return c.timeInMillis
+        val cal = Calendar.getInstance().also { it.timeInMillis = now }
+        if (!inQuietHours(prefs, cal)) return null
+        return quietChangeAt(prefs, now)
     }
 
     // Soonest time auto-reply should run again after sleep, quiet hours or a pause-all

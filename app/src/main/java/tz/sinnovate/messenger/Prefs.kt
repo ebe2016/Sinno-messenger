@@ -301,12 +301,50 @@ class Prefs(ctx: Context) {
     var quietOn: Boolean
         get() = bool("quiet_on", true)
         set(v) { put("quiet_on", v); ReplyStatus.notifyChanged() }
+    // A053: quiet hours are a list of windows (start, end, weekdays). Until the user edits them, the
+    // older single start/end hours are the one window, so nothing changes on upgrade.
+    var quietWindows: List<QuietWindows.Window>
+        get() {
+            val raw = str("quiet_windows", "")
+            return if (raw.isNotBlank()) QuietWindows.parse(raw)
+            else QuietWindows.migrate(int("quiet_start", 22), int("quiet_end", 7))
+        }
+        set(v) { put("quiet_windows", QuietWindows.toJson(v)); ReplyStatus.notifyChanged() }
+    // The first window, in whole hours – what the older one-window editors show and change
     var quietStart: Int
-        get() = int("quiet_start", 22)
-        set(v) { put("quiet_start", v.coerceIn(0, 23)); ReplyStatus.notifyChanged() }
+        get() = quietWindows.firstOrNull()?.let { (it.start / 60).coerceIn(0, 23) } ?: int("quiet_start", 22)
+        set(v) {
+            put("quiet_start", v.coerceIn(0, 23))
+            val ws = quietWindows
+            quietWindows = if (ws.isEmpty()) QuietWindows.migrate(v.coerceIn(0, 23), int("quiet_end", 7))
+            else QuietWindows.replace(ws, 0, ws[0].copy(start = v.coerceIn(0, 23) * 60))
+        }
     var quietEnd: Int
-        get() = int("quiet_end", 7)
-        set(v) { put("quiet_end", v.coerceIn(0, 23)); ReplyStatus.notifyChanged() }
+        get() = quietWindows.firstOrNull()?.let { (it.end / 60).coerceIn(0, 23) } ?: int("quiet_end", 7)
+        set(v) {
+            put("quiet_end", v.coerceIn(0, 23))
+            val ws = quietWindows
+            quietWindows = if (ws.isEmpty()) QuietWindows.migrate(int("quiet_start", 22), v.coerceIn(0, 23))
+            else QuietWindows.replace(ws, 0, ws[0].copy(end = v.coerceIn(0, 23) * 60))
+        }
+    // A053: only reply on working days (the other days are all-day quiet windows)
+    var workDaysOnly: Boolean
+        get() = bool("work_days_only", false)
+        set(v) { put("work_days_only", v); ReplyStatus.notifyChanged() }
+    var workDays: Int
+        get() = int("work_days", 31) and 127
+        set(v) { put("work_days", v and 127); ReplyStatus.notifyChanged() }
+    // A053: most automatic replies per day (0 = no limit)
+    var maxPerDay: Int
+        get() = int("max_per_day", 0)
+        set(v) = put("max_per_day", v.coerceIn(0, 1000))
+    // A053: a random reply delay between the min and max seconds (off = always the min)
+    var replyDelayRandom: Boolean
+        get() = bool("reply_delay_random", true)
+        set(v) = put("reply_delay_random", v)
+    // What is actually quiet now: the windows (when quiet hours are on) plus the days off
+    fun effectiveQuiet(): List<QuietWindows.Window> =
+        QuietWindows.effective(quietOn, quietWindows, workDaysOnly, workDays)
 
     // Minutes to pause a chat when "Pause auto-reply after I reply myself" is on (default off)
     var pauseMinutes: Int
@@ -327,8 +365,25 @@ class Prefs(ctx: Context) {
     // ver012: "Default group". Earlier free text is kept: a preset name (any case/emoji) becomes
     // that preset, anything else stays as a custom name, blank means the default group 2.
     var groupCheckName: String
-        get() = GroupFlow.canonicalGroup(str("group_check_name", ""))
-        set(v) = put("group_check_name", GroupFlow.canonicalGroup(v))
+        get() = GroupList.primary(inviteGroups)?.name?.takeIf { it.isNotBlank() }
+            ?: GroupFlow.canonicalGroup(str("group_check_name", ""))
+        set(v) {
+            val name = GroupFlow.canonicalGroup(v)
+            put("group_check_name", name)
+            val gs = inviteGroups
+            val p = GroupList.primary(gs)
+            inviteGroups = if (p == null) GroupList.migrate(name, str("group_invite_link", ""))
+            else GroupList.edit(gs, p.id, name, p.link)
+        }
+    // A053: the groups SINNO checks and invites to (name, invite link, tick). Until the list is edited
+    // it is the one earlier group name + link.
+    var inviteGroups: List<GroupList.Group>
+        get() {
+            val raw = str("invite_groups", "")
+            return if (raw.isNotBlank()) GroupList.parse(raw)
+            else GroupList.migrate(GroupFlow.canonicalGroup(str("group_check_name", "")), str("group_invite_link", ""))
+        }
+        set(v) = put("invite_groups", GroupList.toJson(v))
     var groupDelayMin: Int
         get() = int("group_delay_min", 8)
         set(v) = put("group_delay_min", v.coerceIn(2, 120))
@@ -339,8 +394,14 @@ class Prefs(ctx: Context) {
         get() = bool("group_check_only", false)
         set(v) = put("group_check_only", v)
     var groupInviteLink: String
-        get() = str("group_invite_link", "")
-        set(v) = put("group_invite_link", v.trim())
+        get() = GroupList.primary(inviteGroups)?.link ?: str("group_invite_link", "")
+        set(v) {
+            put("group_invite_link", v.trim())
+            val gs = inviteGroups
+            val p = GroupList.primary(gs)
+            inviteGroups = if (p == null) GroupList.migrate(GroupFlow.canonicalGroup(str("group_check_name", "")), v)
+            else GroupList.edit(gs, p.id, p.name, v)
+        }
     var groupInviteTemplate: String
         get() = str("group_invite_tpl", DEFAULT_INVITE).let { if (it == OLD_DEFAULT_INVITE) DEFAULT_INVITE else it }
         set(v) = put("group_invite_tpl", v.ifBlank { DEFAULT_INVITE })

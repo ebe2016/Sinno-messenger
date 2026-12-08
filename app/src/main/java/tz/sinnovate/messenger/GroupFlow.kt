@@ -59,7 +59,9 @@ object GroupFlow {
         val sawGroupsHeading: Boolean,
         val sawAdd: Boolean,
         val sawEnd: Boolean,
-        val joinedGroup: String? = null
+        val joinedGroup: String? = null,
+        // A053: every line of the "Groups in common" section (to tell WHICH of several groups they are in)
+        val commonGroups: List<String> = emptyList()
     ) {
         val groupsKnown get() = noGroups || sawGroupsHeading
         val done get() = joined || sawAdd || sawEnd
@@ -68,6 +70,12 @@ object GroupFlow {
     // A041: "not joined" is certain when the groups section was seen, or the scan reached the
     // Add to group row or the end of contact info (Block / Report) without a SINNOVATE group
     fun notJoinedKnown(scan: Scan): Boolean = !scan.joined && (scan.groupsKnown || scan.sawAdd || scan.sawEnd)
+
+    // A053: is the customer in THIS group (several groups are ticked)? Exact name in "Groups in common"
+    fun inCommon(scan: Scan, group: String): Boolean {
+        val g = norm(group)
+        return g.isNotEmpty() && scan.commonGroups.any { norm(it) == g }
+    }
 
     private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
     private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }
@@ -81,6 +89,7 @@ object GroupFlow {
         var add = false
         var end = false
         var joinedGroup: String? = null
+        val common = mutableListOf<String>()
         for (raw in lines) {
             val n = norm(raw)
             if (n.isEmpty()) continue
@@ -95,12 +104,13 @@ object GroupFlow {
                 inSection = false
                 continue
             }
+            if (inSection) common.add(raw.trim())
             if (inSection && n.contains(KEYWORD)) {
                 joined = true
                 if (joinedGroup == null) joinedGroup = raw.trim()
             }
         }
-        return Scan(joined, noGroups, heading, add, end, joinedGroup)
+        return Scan(joined, noGroups, heading, add, end, joinedGroup, common)
     }
 
     private val selectedCount = Regex("(\\d+) (of|kati ya) (\\d+)")

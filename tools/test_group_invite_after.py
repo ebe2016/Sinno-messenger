@@ -28,7 +28,7 @@ def ok(cond, msg):
 ok(int(re.search(r"versionCode = (\d+)", GRADLE).group(1)) >= 40, "version at least A040")
 
 # ---- policy object ----
-ok("Check SINNOVATE INSTITUTE GROUP 2 after each reply – invite if not joined" in POLICY, "switch label")
+ok("Check the ticked groups after each reply – invite if not joined" in POLICY, "switch label")
 ok("If the customer is not in the group" in POLICY, "dropdown label")
 ok("Send group invitation only" in POLICY, "mode link (A051 name)")
 ok("Try to add, then send link if it fails" in POLICY, "mode add")
@@ -146,8 +146,8 @@ ok("recommended" in SCAN.lower() and "invite link" in SCAN.lower(), "labelled re
 ok('SettingsActivity.open(act, "group")' in SCAN_UI and "ADD_INVITE_LINK" in SCAN_UI, "Add invite link opens Group check")
 
 # Dropdowns, not radio, for the new mode in the bubble too
-ok("InviteModeUi.add(" in BUB, "quick row uses two toggles (A051)")
+ok("InviteModeUi.add(" in read("QuickGearPanels.kt"), "group gear uses the two tick boxes (A051, A053)")
 quick = BUB.split("private fun checkInviteQuickCard")[1].split("private fun addPostCheckViews")[0]
-ok("InviteModeUi.add(" in quick and "radioCard" not in quick, "no radios in the quick invite card")
+ok("radioCard" not in quick and "Switch(" not in quick, "no radios in the quick invite card (A053: status only)")
 
 print("group invite after each reply (A040) tests passed")

@@ -170,7 +170,7 @@ object AppInfoCards {
             "• Groups: " + (if (prefs.groups) "ON" else "off (one-to-one only)") + "\n" +
             "• Reply delay: ${prefs.replyDelayMin}–${prefs.replyDelayMax} s (random for each reply)\n" +
             "• Sleep: " + (SleepSchedule.statusLine(prefs) ?: "off") + "\n" +
-            "• Quiet hours: " + (if (prefs.quietOn) "%02d:00–%02d:00".format(prefs.quietStart, prefs.quietEnd) else "off") + "\n" +
+            "• Quiet hours: " + (if (prefs.quietOn) prefs.quietWindows.joinToString("; ") { QuietWindows.label(it) }.ifBlank { "no windows" } else "off") + "\n" +
             "• Pause after you reply: ${prefs.pauseMinutes} min\n" +
             "• Max ${prefs.maxPerHour} replies per chat per hour\n" +
             "Change these in the sections below (or search from the top of Settings).", 0.9f))

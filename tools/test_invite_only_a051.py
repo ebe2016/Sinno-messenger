@@ -158,7 +158,8 @@ ok("addSw.isChecked = newMode == GroupInvitePolicy.ADD" in UI and "onlySw.isChec
    "turning one on turns the other off")
 ok("else addSw.isChecked = prefs.inviteIfNotJoined" in UI and "else onlySw.isChecked = prefs.inviteIfNotJoined" in UI,
    "turning the active one off is refused")
-for f in ["FloatingBubble.kt", "QuickGearPanels.kt", "SettingsActivity.kt"]:
+# A053: the Quick actions card only shows the state; the tick boxes are inside its gear panel
+for f in ["QuickGearPanels.kt", "SettingsActivity.kt"]:
     ok("InviteModeUi.add(" in R(f), f + " uses the two toggles")
     ok("UiKit.dropdown(ctx, GroupInvitePolicy.MODE_OPTIONS" not in R(f) and "UiKit.dropdown(this, GroupInvitePolicy.MODE_OPTIONS" not in R(f),
        f + " no longer shows the dropdown")

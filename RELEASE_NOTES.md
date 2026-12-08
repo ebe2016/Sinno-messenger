@@ -1,3 +1,31 @@
+A053 – Every ⚙ gear now sits inside its button or card (top right). The status card has a gear for quiet-hours windows, a random reply delay and more. The Group check card only shows its state; its settings, two tick boxes and a list of groups are inside its gear.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What changed:
+- Gears inside. The small ⚙ is now in the top-right corner of its button or card, styled like the tab chips: SINNO, reply to this chat / Reply now (the gear is inside Reply now and covers both), Send course link, Pause AI, Sleep now / Wake now, Send to Officer list, Scan unanswered chats, Check WhatsApp group, and the Auto-reply card. Each button keeps its full width and its label stays clear of the gear. The gear still opens its panel under the button; tap it again or ✔ Done to fold it. Info mode still explains every gear.
+- Status card gear ("Open a chat in WhatsApp" card). Tap the ⚙ at its top right to open "Status, quiet hours and sleep settings":
+  - Send mode: Manual or Automatic.
+  - Quiet hours: one or more windows. Each window has a start time, an end time and the days it starts on (Mon–Sun). "＋ Add a quiet-hours window" adds one, "Remove window N" removes one, and start, end and days change at once. A window whose end is before its start runs past midnight (22:00–07:00). Replies are held while ANY window is active. Your earlier single quiet-hours setting becomes window 1 automatically. The card now says "Quiet hours: 2 windows, on".
+  - Reply on working days only: tick the days you work; the other days are held all day like a quiet-hours window.
+  - Reply delay: "Random reply delay" picks a different number of seconds between the shortest and longest wait for each reply; switch it off to always wait the shortest wait. Defaults stay 10–60 s, random on.
+  - Most replies per day (0 = no limit): automatic replies stop for the day when it is reached.
+  - Sleep schedule: on/off, start and end.
+  Save keeps the typed numbers and the send mode; the windows, days and switches apply at once.
+- Group check card. It now only shows whether the check is on or off and a summary such as "Invitation only · 2 groups" (or "Check and invite · 1 group"; "2 of 3 groups" when some groups are unticked). The on/off switch moved inside its ⚙ (top right). The gear panel has:
+  - "Group check on" switch.
+  - Two tick boxes that exclude each other: "A. Check and invite automatically" (try to add first, send the link if it fails) and "B. Send invitation only" (don't try to add). B is the default; the A051 fallback behaviour (couldn't-add dialog, grayed-out group, permission denial, timeout) is unchanged.
+  - I. Groups: a list of groups, each with a name and an invite link. "＋ Add a group", Edit, Delete (asks first). Your existing single group name and link are the first group automatically.
+  - II. A tick box per group chooses which groups SINNO checks and invites to. The invite message includes the links of all ticked groups ({link} becomes one line "• Name: link" per group; with one group it is just the link as before). In A, SINNO tries each ticked group and sends ONE invitation with the links of the groups it could not add. The "invited once" record is per group, so ticking a new group later invites customers to that group only. Status lines name the group ("invited to SINNOVATE INSTITUTE GROUP 2", "added to …").
+  - The invite message text and WhatsApp's own Invite button option are in the same panel.
+
+Things to know:
+- The older one-window quiet-hours fields in Settings and the Sleep panel still work: they change window 1.
+- A group that was added by hand is matched by its exact name in "Groups in common"; with one group ticked SINNO still recognises any SINNOVATE group as before.
+- When WhatsApp's "Couldn't add" dialog appears outside a check (you tapped Add to groups yourself), SINNO invites to every ticked group the customer was not invited to or in yet.
+
+Package id and signing key are unchanged, so this installs over A052. The release file is SINNOGRAM_A053.apk (exactly one APK).
+
 A052 – "General settings" in the profile menu now opens the App settings screen directly, instead of the Profile steps list.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
