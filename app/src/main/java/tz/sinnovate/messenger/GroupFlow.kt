@@ -79,16 +79,22 @@ object GroupFlow {
 
     // A053: is the customer in THIS group (several groups are ticked)? Exact name in "Groups in common"
     // A055: also accepts a name WhatsApp shortened with "…" ("SINNOVATE INSTITUTE GR…")
-    fun matchesGroup(line: String, group: String): Boolean {
+    // A056: emoji, symbols, case and extra whitespace are ignored ("SINNOVATE INSTITUTE 🎓" = "SINNOVATE INSTITUTE");
+    // the group name may also sit inside a longer row text (the subtitle "Hussein, +255 …" merged into the row), as whole
+    // words. `others` = the other ticked groups: a row that belongs to a longer-named one ("… GROUP 2") is not a match.
+    fun matchesGroup(line: String, group: String, others: List<String> = emptyList()): Boolean {
         val g = norm(group)
         val n = norm(line)
         if (g.isEmpty() || n.isEmpty()) return false
         if (n == g) return true
+        val longer = others.map { norm(it) }.filter { it.length > g.length && (it == n || n.startsWith("$it ")) }
+        if (longer.isEmpty() && " $n ".contains(" $g ")) return true
         val cut = line.trim().endsWith("…") || line.trim().endsWith("...")
         return cut && n.length >= 8 && g.startsWith(n)
     }
 
-    fun inCommon(scan: Scan, group: String): Boolean = scan.commonGroups.any { matchesGroup(it, group) }
+    fun inCommon(scan: Scan, group: String, others: List<String> = emptyList()): Boolean =
+        scan.commonGroups.any { matchesGroup(it, group, others) }
 
     private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
     private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }

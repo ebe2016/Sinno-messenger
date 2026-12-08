@@ -1,3 +1,17 @@
+A056 – Fixed: invites sent to people already in the group when the group name has an emoji (e.g. SINNOVATE INSTITUTE 🎓).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+Please install this version on the phone. The invite that reached +255 742 169 763 at 3:48 PM said "Hello +255": that is the old greeting bug fixed in A055, so it came from an OLDER build (A054 or earlier). Those builds never checked membership before inviting. From A055 on, SINNOGRAM reads "Groups in common" before every invitation and skips anyone who is already in the group.
+
+What changed in A056 (the membership check is stricter):
+- The group name is matched ignoring emoji, symbols, upper/lower case and extra spaces, so "SINNOVATE INSTITUTE 🎓" (with the graduation cap and extra whitespace, as WhatsApp Business shows it) is the same group as "SINNOVATE INSTITUTE". The name is also found when WhatsApp merges the row with its subtitle ("Hussein, +255 626 551 349, …") or shortens it with "…". A longer-named group ("… GROUP 2") is never taken for a shorter one when both are ticked.
+- "Not in the group" is now only concluded after the whole Groups in common section was read: "No groups in common", or the rows after it (Create group with, Add to groups, Clear chat, Block, Report) were reached. If the "1 Group in common" heading is seen but its rows are still below the fold, SINNO keeps scrolling; if it cannot reach them the invite is skipped ("skipped – couldn't confirm membership") instead of being sent.
+- Right before the invite text is typed, the saved "joined" record is checked once more; a group the customer is recorded in is never sent, and nothing is sent when they are in all of them. Everyone confirmed as joined is remembered so they are never checked again.
+- Every way of sending an invitation (after-reply queue, automatic, manual ✉ Send invite now, the "Couldn't add" fallback, WhatsApp's own Invite button) goes through this check, and a failed check never falls back to sending.
+
+Package id and signing key are unchanged, so this installs over A055. The release file is SINNOGRAM_A056.apk (exactly one APK).
+
 A055 – SINNOGRAM no longer invites people who are already in the group or saved in your contacts, there is a ⏹ Stop inviting button, the invite message is previewed, and the greeting shows the full phone number.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

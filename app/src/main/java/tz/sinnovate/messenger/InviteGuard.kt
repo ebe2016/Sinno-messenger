@@ -18,11 +18,14 @@ object InviteGuard {
     const val SKIP_WHY = "couldn't confirm membership"
 
     // legacyAny: with ONE ticked group any SINNOVATE group in common counts as joined (as before A053)
-    fun membership(scan: GroupFlow.Scan, group: String, legacyAny: Boolean): M {
+    // A056: NOT_JOINED only when the whole section was read: "No groups in common", or the rows after it
+    // (Create group with / Add to groups / Clear chat / Block / Report) were reached. A "Groups in common" heading
+    // alone is not enough: the rows can still be below the fold, so that is UNKNOWN (never an invite).
+    fun membership(scan: GroupFlow.Scan, group: String, legacyAny: Boolean, others: List<String> = emptyList()): M {
         if (legacyAny && scan.joined) return M.JOINED
-        if (GroupFlow.inCommon(scan, group)) return M.JOINED
+        if (GroupFlow.inCommon(scan, group, others)) return M.JOINED
         if (scan.sawSeeAll && !scan.expanded) return M.UNKNOWN          // the list is longer than what is shown
-        return if (scan.groupsKnown || scan.sawAdd || scan.sawEnd) M.NOT_JOINED else M.UNKNOWN
+        return if (scan.noGroups || scan.sawAdd || scan.sawEnd) M.NOT_JOINED else M.UNKNOWN
     }
 
     data class Plan(

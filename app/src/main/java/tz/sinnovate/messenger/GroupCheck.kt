@@ -324,7 +324,8 @@ class GroupCheck(
         if (!onInfo) { backToChat(a11y); return unknown }
         sleep(500)
         val scan = expandSeeAll(a11y, scanContactInfo(a11y))
-        val res = groups.associate { it.name to InviteGuard.membership(scan, it.name, legacyAny = groups.size == 1) }
+        val names = GroupList.selected(prefs.inviteGroups).map { it.name }.ifEmpty { groups.map { it.name } }
+        val res = groups.associate { it.name to InviteGuard.membership(scan, it.name, legacyAny = groups.size == 1, others = names) }
         groups.forEach { if (res[it.name] == InviteGuard.M.JOINED) store.markJoined(it.name, number, p.name, "already") }
         backToChat(a11y)
         return res
@@ -428,7 +429,8 @@ class GroupCheck(
 
         // Step 2: scroll down the contact info until the groups section / Add to groups / end
         val scan = expandSeeAll(a11y, scanContactInfo(a11y))
-        val mem = InviteGuard.membership(scan, group, legacyAny = !multi)
+        val mem = InviteGuard.membership(scan, group, legacyAny = !multi,
+            others = GroupList.selected(prefs.inviteGroups).map { it.name })
         memberOk = mem == InviteGuard.M.NOT_JOINED
         if (mem == InviteGuard.M.JOINED) {
             val found = if (multi) group else scan.joinedGroup?.let { GroupFlow.canonicalGroup(it) } ?: group
@@ -615,7 +617,15 @@ class GroupCheck(
         if (!confirmed) { backToChat(a11y); return Row(p.name, "skipped", "${InviteGuard.SKIP_WHY} – no invite sent") }
         if (stop) return Row(p.name, "stopped", STOPPED)
         if (!forceContact) contactBlock(p, number)?.let { backToChat(a11y); return it }
-        val withLinks = GroupList.withLink(groups)
+        // A056: last look at the joined record right before typing: never invite a group they are recorded as being in
+        if (!forceContact) {
+            val member = groups.filter { store.isJoined(it.name, number, p.name) }
+            if (member.isNotEmpty() && member.size == groups.size) {
+                backToChat(a11y); return Row(p.name, "already in group", InviteGuard.joinedLine(member))
+            }
+        }
+        val withLinks = GroupList.withLink(
+            if (forceContact) groups else groups.filter { !store.isJoined(it.name, number, p.name) })
         if (withLinks.isEmpty()) {
             backToChat(a11y)
             return Row(p.name, "no invite link", "$why – no invite link set: open Group check and paste it")

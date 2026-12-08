@@ -37,7 +37,7 @@ for w in ["queued after the reply", "waiting – quiet hours", "waiting – scre
 GC = R("GroupCheck.kt")
 ok("afterFreshReply" in GC and "fun quietStop" in GC, "GroupCheck bypass for fresh replies")
 ok("!afterFreshReply && SleepSchedule.skipNote(prefs) != null" in GC, "startOne sleep gate respects fresh")
-ok("InviteGuard.membership(scan, group, legacyAny = !multi)" in GC, "not-joined detection without Groups in common heading")
+ok("InviteGuard.membership(scan, group, legacyAny = !multi," in GC, "not-joined detection without Groups in common heading")
 
 # ---- notJoinedKnown mirror ----
 def not_joined(joined, groups_known, saw_add, saw_end):
