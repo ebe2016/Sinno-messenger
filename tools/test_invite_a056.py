@@ -89,11 +89,11 @@ ok(analyze(["1 Group in common"])["heading"] and analyze(["Group in common"])["h
 # the gate in the source
 GC, GF, IG = R("GroupCheck.kt"), R("GroupFlow.kt"), R("InviteGuard.kt")
 ok('" $n ".contains(" $g ")' in GF and "others: List<String>" in GF, "Kotlin matcher: whole-word contains + other-groups guard")
-ok("scan.noGroups || scan.sawAdd || scan.sawEnd" in IG and "scan.groupsKnown" not in IG.split("fun membership")[1].split("data class Plan")[0], "Kotlin: NOT_JOINED only after the whole section was read")
+ok("scan.noGroups || scan.sawEnd" in IG and "scan.noGroups || scan.sawAdd || scan.sawEnd" not in IG and "scan.groupsKnown" not in IG.split("fun membership")[1].split("data class Plan")[0], "Kotlin: NOT_JOINED only after the whole section was read")
 ok(GC.count("fillAndSend(") == 1, "exactly one place types and sends an invite")
 send = GC.split("private fun sendInviteMessage")[1].split("// WhatsApp's own")[0]
 ok(send.index("if (!confirmed)") < send.index("InvitePreview.build") < send.index("fillAndSend("), "sendInviteMessage: gate first, then build, then send")
-ok("store.isJoined(it.name, number, p.name)" in send and '"already in group"' in send, "last look at the joined record right before typing")
+ok("personBlock(number, p.name)" in send and "forceContact" in send, "A057: last look at the joined/invited record (any group) right before typing")
 callers = re.findall(r"sendInviteMessage\(", GC)
 ok(len(callers) == 6 and GC.count("confirmed = memberOk") == 2 and GC.count("confirmed = true") == 3, "every sendInviteMessage caller passes an explicit gate value")
 ok(GC.count("confirmed = true") == 3 and "plan.invite" in GC and "forceContact = true" in GC, "confirmed=true only after a plan / deferred groups / the manual second tap")

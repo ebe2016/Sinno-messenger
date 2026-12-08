@@ -21,11 +21,13 @@ object InviteGuard {
     // A056: NOT_JOINED only when the whole section was read: "No groups in common", or the rows after it
     // (Create group with / Add to groups / Clear chat / Block / Report) were reached. A "Groups in common" heading
     // alone is not enough: the rows can still be below the fold, so that is UNKNOWN (never an invite).
+    // A057: one group per person: ANY SINNOVATE group in common (or any configured group) makes them JOINED for every group
     fun membership(scan: GroupFlow.Scan, group: String, legacyAny: Boolean, others: List<String> = emptyList()): M {
-        if (legacyAny && scan.joined) return M.JOINED
+        if (GroupFlow.anySinnovateGroup(scan, others) != null) return M.JOINED
         if (GroupFlow.inCommon(scan, group, others)) return M.JOINED
         if (scan.sawSeeAll && !scan.expanded) return M.UNKNOWN          // the list is longer than what is shown
-        return if (scan.noGroups || scan.sawAdd || scan.sawEnd) M.NOT_JOINED else M.UNKNOWN
+        // A057: "Add to groups" is not the end either: in WhatsApp Business the groups section can be below it
+        return if (scan.noGroups || scan.sawEnd) M.NOT_JOINED else M.UNKNOWN
     }
 
     data class Plan(
@@ -41,9 +43,14 @@ object InviteGuard {
         return Plan(invite, joined, unknown)
     }
 
-    // "already in A, B – no invite"
+    const val ONE_GROUP = " (one group per person)"
+
+    // "already in A, B – no invite (one group per person)"
     fun joinedLine(joined: List<GroupList.Group>): String =
-        "already in " + joined.joinToString(", ") { it.name } + " – no invite"
+        "already in " + joined.joinToString(", ") { it.name } + " – no invite" + ONE_GROUP
+
+    fun onePersonLine(group: String): String = "already in $group – no invite" + ONE_GROUP
+    fun invitedLine(group: String): String = "invite already sent to $group – no invite" + ONE_GROUP
 
     // The Row for a plan with nothing to send
     fun nothingToSend(p: Plan): Pair<String, String> =

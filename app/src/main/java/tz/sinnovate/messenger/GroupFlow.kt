@@ -70,7 +70,9 @@ object GroupFlow {
         val expanded: Boolean = false
     ) {
         val groupsKnown get() = noGroups || sawGroupsHeading
-        val done get() = joined || sawAdd || sawEnd
+        // A057: do NOT stop at "Add to groups": in WhatsApp Business the "Groups in common" section can be BELOW
+        // "Create group with" and "Add to groups", so the scan keeps scrolling until the real end (Clear chat / Block / Report)
+        val done get() = joined || sawEnd
     }
 
     // A041: "not joined" is certain when the groups section was seen, or the scan reached the
@@ -95,6 +97,20 @@ object GroupFlow {
 
     fun inCommon(scan: Scan, group: String, others: List<String> = emptyList()): Boolean =
         scan.commonGroups.any { matchesGroup(it, group, others) }
+
+    // A057: one group per person. The customer is in SOME SINNOVATE group when a "Groups in common" row contains
+    // "sinnovate" (any group, emoji and case ignored) or matches any configured group (any group on the list, ticked or not).
+    fun anySinnovateGroup(scan: Scan, configured: List<String> = emptyList()): String? {
+        for (line in scan.commonGroups) {
+            val n = norm(line)
+            if (n.contains(KEYWORD) || configured.any { matchesGroup(line, it) }) {
+                val g = configured.firstOrNull { matchesGroup(line, it) }
+                return g ?: line.trim()
+            }
+        }
+        if (scan.joined) return scan.joinedGroup?.trim() ?: "a SINNOVATE group"
+        return null
+    }
 
     private fun isAddRow(n: String) = addToGroupsLabels.any { n == it || n.startsWith("$it ") }
     private fun isTerminator(n: String) = terminators.any { n == it || n.startsWith("$it ") }

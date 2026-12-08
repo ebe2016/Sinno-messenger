@@ -501,6 +501,18 @@ class ChatStore(ctx: Context) {
         return loadMap(invitedFile).optJSONObject(group)?.has(id) == true
     }
 
+    // A057: one group per person: any earlier invitation, for ANY group, counts
+    @Synchronized
+    fun invitedGroupName(number: String?, name: String): String? {
+        val id = contactId(number ?: WaOpen.numberFromName(name), name)
+        val all = loadMap(invitedFile)
+        all.keys().forEach { k ->
+            val key = k as? String ?: k.toString()
+            if (all.optJSONObject(key)?.has(id) == true) return key
+        }
+        return null
+    }
+
     @Synchronized
     fun markInvited(group: String, number: String?, name: String) {
         if (group.isBlank()) return

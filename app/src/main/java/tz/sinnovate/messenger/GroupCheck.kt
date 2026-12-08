@@ -210,7 +210,7 @@ class GroupCheck(
 
         val people = store.allPeople()
         // A053: a customer is done only when they are in EVERY ticked group
-        val inAll = { n: String?, nm: String -> ticked.all { g -> store.isJoined(g.name, n, nm) } }
+        val inAll = { n: String?, nm: String -> store.isJoinedAny(n, nm) || ticked.any { g -> store.isJoined(g.name, n, nm) } }
         val skipped = people.filter { inAll(it.number, it.name) }
         val todo = people.filter { !inAll(it.number, it.name) }
         val rows = mutableListOf<Row>()
@@ -265,6 +265,7 @@ class GroupCheck(
         if (number == null) return fail(p, "open chat", "no phone number")
         // Invitation only (B). A055: it never adds, but it READS "Groups in common" first and invites only to the
         // ticked groups the customer is certainly not in.
+        if (!forceAdd) personBlock(number, p.name)?.let { return it }      // A057: one group per person
         if (prefs.inviteIfNotJoined == GroupInvitePolicy.LINK && !forceAdd) {
             val todo = GroupList.pending(ticked, { store.isInvited(it, number, p.name) }, { store.isJoined(it, number, p.name) })
             if (todo.isEmpty()) {
@@ -282,10 +283,12 @@ class GroupCheck(
         try {
             for ((i, g) in ticked.withIndex()) {
                 if (stop) { rows.add(g.name to Row(p.name, "stopped", "stopped by you")); break }
-                if (store.isJoined(g.name, number, p.name)) { rows.add(g.name to Row(p.name, "already in group", "")); continue }
                 val r = processOne(p, g.name, a11y, checkOnly, alreadyOpen || i > 0, forceAdd, multi = true)
                 rows.add(g.name to r)
                 if (r.outcome == "stopped") break
+                // A057: one group per person: once they are in (or added to / invited to) one group, no other group
+                if (deferred.isNotEmpty() || r.outcome in listOf("already in group", "added", "invite sent", "invite pending") ||
+                    store.isJoinedAny(number, p.name) || store.invitedGroupName(number, p.name) != null) break
                 if (i < ticked.size - 1) sleep(1500)
             }
         } finally { deferInvite = null }
@@ -324,9 +327,11 @@ class GroupCheck(
         if (!onInfo) { backToChat(a11y); return unknown }
         sleep(500)
         val scan = expandSeeAll(a11y, scanContactInfo(a11y))
-        val names = GroupList.selected(prefs.inviteGroups).map { it.name }.ifEmpty { groups.map { it.name } }
+        val names = prefs.inviteGroups.map { it.name }.ifEmpty { groups.map { it.name } }
         val res = groups.associate { it.name to InviteGuard.membership(scan, it.name, legacyAny = groups.size == 1, others = names) }
-        groups.forEach { if (res[it.name] == InviteGuard.M.JOINED) store.markJoined(it.name, number, p.name, "already") }
+        val anyFound = GroupFlow.anySinnovateGroup(scan, names)
+        if (anyFound != null) store.markJoined(anyFound, number, p.name, "already")
+        groups.forEach { if (res[it.name] == InviteGuard.M.JOINED && anyFound == null) store.markJoined(it.name, number, p.name, "already") }
         backToChat(a11y)
         return res
     }
@@ -360,9 +365,12 @@ class GroupCheck(
         a11y: WaAccessibilityService, why: String, alreadyOpen: Boolean
     ): Row {
         contactBlock(p, number)?.let { return it }          // saved contacts are never invited (setting, on by default)
+        personBlock(number, p.name)?.let { return it }       // A057: one group per person
         val status = checkMembership(p, number, todo, a11y, alreadyOpen)
         if (stop) return Row(p.name, "stopped", STOPPED)
         val plan = InviteGuard.plan(todo, { status[it] ?: InviteGuard.M.UNKNOWN }, { store.isInvited(it, number, p.name) })
+        // A057: one group per person: someone in ANY SINNOVATE group (read just now) is never invited to another
+        if (plan.joined.isNotEmpty()) return Row(p.name, "already in group", InviteGuard.joinedLine(plan.joined))
         if (plan.invite.isEmpty()) {
             val (outcome, detail) = InviteGuard.nothingToSend(plan)
             return Row(p.name, outcome, detail)
@@ -373,6 +381,14 @@ class GroupCheck(
         return if (row.outcome == "invite sent" && plan.joined.isNotEmpty())
             row.copy(detail = row.detail + "; " + InviteGuard.joinedLine(plan.joined))
         else row
+    }
+
+    // A057: one group per person. Row when this customer is already in ANY SINNOVATE group, or was invited to ANY group.
+    // The manual forced second tap is the only bypass (callers skip this when force = true).
+    private fun personBlock(number: String?, name: String): Row? {
+        store.joinedGroupName(number, name)?.let { return Row(name, "already in group", InviteGuard.onePersonLine(it)) }
+        store.invitedGroupName(number, name)?.let { return Row(name, "already invited", InviteGuard.invitedLine(it)) }
+        return null
     }
 
     // A055: "Invite only numbers not saved as contacts" (on by default). Row when this customer must NOT be invited.
@@ -429,15 +445,16 @@ class GroupCheck(
 
         // Step 2: scroll down the contact info until the groups section / Add to groups / end
         val scan = expandSeeAll(a11y, scanContactInfo(a11y))
-        val mem = InviteGuard.membership(scan, group, legacyAny = !multi,
-            others = GroupList.selected(prefs.inviteGroups).map { it.name })
+        val configured = prefs.inviteGroups.map { it.name }
+        val mem = InviteGuard.membership(scan, group, legacyAny = !multi, others = configured)
         memberOk = mem == InviteGuard.M.NOT_JOINED
+        // A057: one group per person: in ANY SINNOVATE group = joined for all, never added or invited elsewhere
+        val anyGroup = GroupFlow.anySinnovateGroup(scan, configured)
         if (mem == InviteGuard.M.JOINED) {
-            val found = if (multi) group else scan.joinedGroup?.let { GroupFlow.canonicalGroup(it) } ?: group
-            store.markJoined(group, number, p.name, "already")
-            if (found != group) store.markJoined(found, number, p.name, "already")
+            val found = anyGroup ?: scan.joinedGroup?.let { GroupFlow.canonicalGroup(it) } ?: group
+            store.markJoined(found, number, p.name, "already")
             backToChat(a11y)
-            return Row(p.name, "already in group", found)
+            return Row(p.name, "already in group", InviteGuard.onePersonLine(found))
         }
         if (checkOnly) {
             // A041: chats with no shared group (often new numbers from an ad) may show neither a
@@ -588,10 +605,7 @@ class GroupCheck(
     ): Row {
         if (!memberOk) { backToChat(a11y); return Row(p.name, "skipped", "${InviteGuard.SKIP_WHY} – no invite sent") }
         contactBlock(p, number)?.let { backToChat(a11y); return it }
-        if (store.isInvited(group, number, p.name)) {
-            backToChat(a11y)
-            return Row(p.name, "invite sent", "invite already sent in an earlier run")
-        }
+        personBlock(number, p.name)?.let { backToChat(a11y); return it }        // A057: one group per person
         deferInvite?.let { it.add(group); backToChat(a11y); return Row(p.name, "invite pending", why) }
         return sendInviteMessage(p, number, groupsNamed(group), a11y, why, confirmed = memberOk)
     }
@@ -617,15 +631,11 @@ class GroupCheck(
         if (!confirmed) { backToChat(a11y); return Row(p.name, "skipped", "${InviteGuard.SKIP_WHY} – no invite sent") }
         if (stop) return Row(p.name, "stopped", STOPPED)
         if (!forceContact) contactBlock(p, number)?.let { backToChat(a11y); return it }
-        // A056: last look at the joined record right before typing: never invite a group they are recorded as being in
-        if (!forceContact) {
-            val member = groups.filter { store.isJoined(it.name, number, p.name) }
-            if (member.isNotEmpty() && member.size == groups.size) {
-                backToChat(a11y); return Row(p.name, "already in group", InviteGuard.joinedLine(member))
-            }
-        }
-        val withLinks = GroupList.withLink(
-            if (forceContact) groups else groups.filter { !store.isJoined(it.name, number, p.name) })
+        // A056/A057: last look right before typing: never invite someone recorded as being in, or invited to, ANY SINNOVATE group
+        if (!forceContact) personBlock(number, p.name)?.let { backToChat(a11y); return it }
+        // A057: one group per person: an automatic invitation carries the link of ONE group only (the first ticked one
+        // with a link). The manual forced second tap keeps all the links.
+        val withLinks = GroupList.withLink(groups).let { if (forceContact) it else it.take(1) }
         if (withLinks.isEmpty()) {
             backToChat(a11y)
             return Row(p.name, "no invite link", "$why – no invite link set: open Group check and paste it")
@@ -727,6 +737,7 @@ class GroupCheck(
         // A055: no invite of any kind (our message or WhatsApp's own button) unless the customer is certainly not in the group
         if (!memberOk) { backToChat(a11y); return Row(p.name, "skipped", "${InviteGuard.SKIP_WHY} – no invite sent") }
         contactBlock(p, number)?.let { backToChat(a11y); return it }
+        personBlock(number, p.name)?.let { backToChat(a11y); return it }        // A057: one group per person
         val hasLink = GroupList.withLink(groups).isNotEmpty()
         val dialog = dialogOnScreen(a11y)
         if (dialog && (prefs.inviteViaWhatsAppButton || !hasLink)) {
@@ -766,17 +777,15 @@ class GroupCheck(
         Thread({
             val row = try {
                 val ticked = GroupList.selected(prefs.inviteGroups)
-                val todo = GroupList.pending(ticked, { store.isInvited(it, number, name) }, { store.isJoined(it, number, name) })
+                val todo = personBlock(number, name)?.let { emptyList() }
+                    ?: GroupList.pending(ticked, { store.isInvited(it, number, name) }, { store.isJoined(it, number, name) })
                 val a11y = a11y()
                 when {
                     ticked.isEmpty() -> Row(name, "failed", "failed: tick at least one group in the Group check gear first")
                     a11y == null -> Row(name, "failed", "failed: turn on SINNO accessibility first")
                     !screenOn() -> Row(name, "failed", "failed: the screen is off")
                     number == null -> Row(name, "failed", "failed: no phone number to open the chat")
-                    todo.isEmpty() -> {
-                        if (ticked.all { store.isJoined(it.name, number, name) }) Row(name, "already in group", InviteGuard.joinedLine(ticked))
-                        else Row(name, "invite sent", "invite already sent earlier")
-                    }
+                    todo.isEmpty() -> personBlock(number, name) ?: Row(name, "invite sent", "invite already sent earlier")
                     else -> {
                         val p = ChatStore.Chat(store.keyForName(name, pkg ?: ""), name, pkg ?: "", number,
                             false, 0L, 0L, true, "", false, emptyList())
@@ -815,10 +824,10 @@ class GroupCheck(
                     }
                     number == null -> Row(name, "failed", "failed: no phone number to read the groups")
                     else -> {
-                        val todo = GroupList.pending(ticked, { store.isInvited(it, number, name) }, { store.isJoined(it, number, name) })
+                        val todo = personBlock(number, name)?.let { emptyList() }
+                            ?: GroupList.pending(ticked, { store.isInvited(it, number, name) }, { store.isJoined(it, number, name) })
                         if (todo.isEmpty()) {
-                            if (ticked.all { store.isJoined(it.name, number, name) }) Row(name, "already in group", InviteGuard.joinedLine(ticked))
-                            else Row(name, "already invited", "")
+                            personBlock(number, name) ?: Row(name, "already invited", "")
                         } else inviteGuarded(p, number, todo, a11y, "you tapped Send invite now",
                             alreadyOpen = a11y.readOpenChat()?.name.equals(name, true))
                     }

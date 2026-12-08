@@ -1,3 +1,21 @@
+A057 – Fixed: people already in one SINNOVATE group are no longer invited to another (one group per person).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What happened: a number that was already in SINNOVATE INSTITUTE 🎓 (group 1) was invited to SINNOVATE group 2. Two causes were found:
+- On WhatsApp Business the "Groups in common" section can be BELOW "Create group with" and "Add to groups". The scan stopped as soon as it saw "Add to groups", so it never read the group row underneath and treated the person as not joined.
+- Since A053 the joined and invited records were kept per group. With groups 1 and 2 both ticked, being in group 1 (or having been invited to group 1) did not stop an invitation to group 2.
+
+What changed (one group per person):
+- If a contact is already in ANY SINNOVATE group (a "Groups in common" row whose name contains "sinnovate", ignoring emoji and case, or any group on the configured list), they count as joined for ALL groups and are never invited to or added to another group. The log and status line say "already in <group> – no invite (one group per person)".
+- An invitation already sent for one group also blocks invitations for every other group ("invite already sent to <group> – no invite (one group per person)"). The manual forced second tap of ✉ Send invite now is the only bypass.
+- The contact-info scan no longer stops at "Add to groups": it keeps scrolling to the end (Clear chat / Block / Report). If the end is not reached and no SINNOVATE group was seen, the invite is skipped ("couldn't confirm membership") instead of being sent.
+- Joined and invited are now checked per person, not per group, everywhere: the after-reply queue, automatic checks, manual ✉ Send invite now, the "Couldn't add" fallback and WhatsApp's own Invite button, the Add to groups path, and once more right before the invite text is typed.
+- An automatic invitation carries the link of ONE group only (the first ticked group with a link). The forced second tap keeps all links.
+- In mode A (check and invite) with several ticked groups, the loop stops after the first group the person is joined to, added to or invited to.
+
+Package id and signing key are unchanged, so this installs over A056. The release file is SINNOGRAM_A057.apk (exactly one APK).
+
 A056 – Fixed: invites sent to people already in the group when the group name has an emoji (e.g. SINNOVATE INSTITUTE 🎓).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

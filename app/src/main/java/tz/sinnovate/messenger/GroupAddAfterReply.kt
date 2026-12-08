@@ -137,7 +137,7 @@ object GroupAddAfterReply {
         }
         val rec = recordOf(ctx, senderId(number, name))
         val now = System.currentTimeMillis()
-        val newGroup = rec?.result == INVITED && pendingGroups(prefs, store, number, name).isNotEmpty()
+        val newGroup = false      // A057: one group per person: an earlier invite blocks every other group
         if (!shouldAttempt(rec, now) && !newGroup) {
             val why = when (rec?.result) {
                 ADDED -> "added earlier"
@@ -198,7 +198,7 @@ object GroupAddAfterReply {
         val id = senderId(job.number, job.name)
         val rec = recordOf(ctx, id)
         val store0 = ChatStore(ctx)
-        val newGroup = rec?.result == INVITED && pendingGroups(prefs, store0, job.number, job.name).isNotEmpty()
+        val newGroup = false      // A057: one group per person: an earlier invite blocks every other group
         if (!shouldAttempt(rec, now) && !newGroup) {
             removePending(ctx, job.chatKey)
             pump(ctx)
@@ -206,22 +206,22 @@ object GroupAddAfterReply {
         }
         val store = ChatStore(ctx)
         val ticked = GroupList.selected(prefs.inviteGroups)
-        val allJoined = ticked.isNotEmpty() && ticked.all { store.isJoined(it.name, job.number, job.name) }
-        if ((ticked.size <= 1 && store.isJoinedAny(job.number, job.name)) || allJoined) {
+        // A057: one group per person: joined in ANY group (or invited to ANY group) blocks every group
+        if (store.isJoinedAny(job.number, job.name)) {
             saveRecord(ctx, id, Record(ALREADY_MEMBER, now, (rec?.attempts ?: 0) + 1, "already on the joined list"))
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Already a member of a SINNOVATE group")
             store.log(job.name, "INFO", "Group check: already a member")
-            status(ctx, job.name, "joined")
+            status(ctx, job.name, InviteGuard.onePersonLine(store.joinedGroupName(job.number, job.name) ?: "a SINNOVATE group"))
             pump(ctx)
             return
         }
-        if (pendingGroups(prefs, store, job.number, job.name).isEmpty() && ticked.any { store.isInvited(it.name, job.number, job.name) }) {
+        if (store.invitedGroupName(job.number, job.name) != null) {
             saveRecord(ctx, id, Record(INVITED, now, (rec?.attempts ?: 0) + 1, "invite already sent"))
             removePending(ctx, job.chatKey)
             AutoReplyLog.record(ctx, job.name, "GROUP", "Invite already sent")
             store.log(job.name, "INFO", "Group check: invite already sent")
-            status(ctx, job.name, "invited earlier")
+            status(ctx, job.name, InviteGuard.invitedLine(store.invitedGroupName(job.number, job.name) ?: "a SINNOVATE group"))
             pump(ctx)
             return
         }
@@ -266,6 +266,7 @@ object GroupAddAfterReply {
         val noLink = row.outcome == "no invite link" || (result != INVITED && detail.contains("no invite link"))
         val unsure = row.outcome == "skipped"
         val savedContact = row.outcome == SavedContact.OUTCOME
+        val invitedEarlier = row.outcome == "already invited"
         val whyShort = detail.substringBefore(" – no invite").trim()
         // A051: "no invite link" is a settings problem, not a failure of this customer: don't record it,
         // so the next reply tries again once the link is saved.
@@ -273,10 +274,11 @@ object GroupAddAfterReply {
         removePending(ctx, job.chatKey)
         val line = if (noLink) "No invite sent – no invite link set (open Group check and paste the group invite link)"
         else if (savedContact) "Saved contact – no invite"
+        else if (invitedEarlier) detail.ifBlank { "Invite already sent – no invite (one group per person)" }
         else if (unsure) "Skipped – $whyShort, so no invite was sent"
         else when (result) {
             ADDED -> "Added to ${groupNames(ctx)}"
-            ALREADY_MEMBER -> "Already in ${groupNames(ctx)} – no invite"
+            ALREADY_MEMBER -> if (detail.contains("one group per person")) detail.replaceFirstChar { it.uppercase() } else "Already in ${groupNames(ctx)} – no invite"
             INVITED -> if (detail.contains("membership not confirmed"))
                 "Invite sent (couldn't confirm membership in WhatsApp, treated as not joined)"
             else "Invite sent for ${groupNames(ctx)} (not in the group)"
@@ -286,10 +288,11 @@ object GroupAddAfterReply {
         store.log(job.name, "INFO", "Group check: $line")
         status(ctx, job.name, if (noLink) "no invite sent – no invite link set (open Group check and paste it)"
         else if (savedContact) SavedContact.LINE
+        else if (invitedEarlier) detail.ifBlank { "invite already sent – no invite (one group per person)" }
         else if (unsure) "skipped – $whyShort"
         else when (result) {
             ADDED -> "added" + " to ${groupNames(ctx)}"
-            ALREADY_MEMBER -> "already in ${groupNames(ctx)} – no invite"
+            ALREADY_MEMBER -> if (detail.contains("one group per person")) detail else "already in ${groupNames(ctx)} – no invite"
             INVITED -> if (detail.contains("membership not confirmed")) "invited (membership not confirmed)" else "invited" + " to ${groupNames(ctx)}"
             else -> if (row.outcome == "not in group") "not joined (only marked)" else "failed – $detail"
         })

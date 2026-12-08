@@ -1940,7 +1940,7 @@ class FloatingBubble(
                         ?: prefs.groupCheckName
                     postCheckPhase = "joined"
                     postCheckNote = "Already in $g"
-                    GroupAddAfterReply.status(ctx, name, "joined")
+                    GroupAddAfterReply.status(ctx, name, InviteGuard.onePersonLine(g))
                 }
                 "group", "info" -> {
                     postCheckPhase = null
@@ -1949,10 +1949,10 @@ class FloatingBubble(
                         if (skip == "group") "skipped – group chat" else "skipped – Info mode is on")
                 }
                 else -> {
-                    if (store.isInvited(prefs.groupCheckName, postCheckNumber, name)) {
+                    if (store.invitedGroupName(postCheckNumber, name) != null) {      // A057: invited to ANY group
                         postCheckPhase = "invited"
                         postCheckNote = "Invite already sent"
-                        GroupAddAfterReply.status(ctx, name, "skipped – invited earlier")
+                        GroupAddAfterReply.status(ctx, name, InviteGuard.invitedLine(store.invitedGroupName(postCheckNumber, name) ?: "a SINNOVATE group"))
                         return
                     }
                     val key = store.keyForName(name, pkg)
@@ -2059,7 +2059,7 @@ class FloatingBubble(
         val why = when (row.outcome) {
             "already in group" -> "$name is already in ${row.detail.ifBlank { "the group" }} – no invite."
             SavedContact.OUTCOME -> "$name is a saved contact – no invite."
-            "already invited" -> "$name was already invited to the group."
+            "already invited" -> "$name: ${row.detail.ifBlank { "invite already sent – no invite (one group per person)" }}."
             else -> return false
         }
         inviteResendFor = name
