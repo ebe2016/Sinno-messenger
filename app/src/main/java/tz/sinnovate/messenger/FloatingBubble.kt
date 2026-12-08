@@ -1613,6 +1613,10 @@ class FloatingBubble(
         InfoMode.mark(groupBtn, "group_check")
         b.addView(gearRow(groupBtn, "group", "Check WhatsApp group settings"))
         addGearPanel(b, "group")
+        // A050: send the group invite (our text with the link) to the open chat, on demand
+        val inviteNowBtn = pill("✉  Send group invite now", false) { sendGroupInviteNow() }
+        InfoMode.mark(inviteNowBtn, "group_invite_now")
+        b.addView(inviteNowBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, 0) })
         groupProgress?.let { b.addView(text(it, size() - 1f, INK, false).apply { setPadding(0, dp(6), 0, 0) }) }
         if (groupCheck?.running == true) b.addView(pill("■  Stop", false) { groupCheck?.requestStop(); groupProgress = "Stopping…" ; renderBody() })
         groupReport?.let { rep ->
@@ -1914,6 +1918,50 @@ class FloatingBubble(
         if (a == b) return true
         if (a.endsWith(b) || b.endsWith(a)) return true
         return a.length > 20 && b.contains(a)
+    }
+
+    // A050: manual "Send group invite now" for the open 1-to-1 chat. Asks before inviting twice.
+    private var inviteResendFor: String? = null
+
+    private fun sendGroupInviteNow() {
+        if (InfoMode.on) return
+        if (groupCheck?.running == true || GroupCheck.busy) { toast("A group check is already running"); return }
+        val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
+        val chat = a11y.readOpenChat() ?: return toast("Open the customer's chat in WhatsApp first")
+        if (a11y.isLikelyGroupChat()) return toast("This is a group chat – open the customer's 1-to-1 chat")
+        if (prefs.groupInviteLink.isBlank()) {
+            toast("Add the group invite link first")
+            openGear("group")
+            return
+        }
+        val name = chat.name
+        val fromStore = store.waiting().firstOrNull { it.name.equals(name, true) }
+            ?: store.allPeople().firstOrNull { it.name.equals(name, true) }
+        val number = fromStore?.number ?: WaOpen.numberFromName(name)
+        val group = prefs.groupCheckName
+        val force = inviteResendFor.equals(name, true)
+        if (!force && store.isInvited(group, number, name)) {
+            inviteResendFor = name
+            quickStatus = "$name was already invited to $group. Tap Send group invite now again to send it once more."
+            renderBody()
+            return
+        }
+        inviteResendFor = null
+        quickStatus = "Sending the group invite to $name…"
+        renderBody()
+        val run = GroupCheck(host, prefs, store, onProgress = { }, onDone = { })
+        groupCheck = run
+        run.sendInviteNow(name, number, chat.pkg, force) { row ->
+            groupCheck = null
+            val line = if (row.outcome == "invite sent") "Group invite sent to $name"
+                else "Group invite NOT sent to $name: ${row.detail.ifBlank { row.outcome }}"
+            quickStatus = line
+            store.log(name, "INFO", line)
+            GroupAddAfterReply.status(ctx, name, if (row.outcome == "invite sent") "invite sent (you tapped Send group invite now)"
+                else "invite NOT sent – ${row.detail.ifBlank { row.outcome }}")
+            toast(line)
+            renderBody()
+        }
     }
 
     private fun runPostReplyCheck(add: Boolean) {

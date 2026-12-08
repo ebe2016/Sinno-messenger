@@ -344,6 +344,11 @@ class Prefs(ctx: Context) {
     var groupInviteTemplate: String
         get() = str("group_invite_tpl", DEFAULT_INVITE).let { if (it == OLD_DEFAULT_INVITE) DEFAULT_INVITE else it }
         set(v) = put("group_invite_tpl", v.ifBlank { DEFAULT_INVITE })
+    // A050: when WhatsApp says "Couldn't add … invite them privately", send OUR invite text with the link
+    // (default) or tap WhatsApp's own Invite button
+    var inviteViaWhatsAppButton: Boolean
+        get() = bool("invite_via_wa_button", false)
+        set(v) = put("invite_via_wa_button", v)
     var groupInviteOnFail: Boolean
         get() = bool("group_invite_on_fail", true)
         set(v) = put("group_invite_on_fail", v)

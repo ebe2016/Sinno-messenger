@@ -1,3 +1,18 @@
+A050 – When WhatsApp can't add someone to the group ("You can invite them privately"), SINNOGRAM now sends the invite link itself; new "Send group invite now" button.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What went wrong: the invite step lived only inside a Group check run. If you tapped "Add to groups" in the contact info yourself, SINNOGRAM never saw WhatsApp's "Couldn't add +255… to 1 group. You can invite them privately to join." dialog, so nothing was sent. Inside a Group check run it tapped WhatsApp's own Invite button and, if WhatsApp's Send screen wasn't found, stopped with "failed" instead of sending your invite message with the link.
+
+What changed:
+- SINNOGRAM now watches WhatsApp and WhatsApp Business for that dialog (English and Swahili, matched loosely on "invite them privately" and "Couldn't add … invite"). When it appears and the Group check switch is on, it dismisses the dialog (Cancel), opens that contact's chat by the phone number shown in the dialog and sends your invite text with your group link, then records it so the same person is never invited twice. The result shows on the Quick actions status line ("Group check: +255… – invite sent" or "invite NOT sent – reason") and in the Activity log. If the Group check switch is off it only logs that it did not send.
+- Default = your own message with the link (set in Group check). A new option in Group check, "Use WhatsApp's own Invite button when it can't add", switches back to WhatsApp's Invite button; that button is also used when no link is saved. If WhatsApp's Invite route doesn't complete, your message with the link is still sent.
+- The Group check run uses the same code, so it no longer stops at "failed" after the dialog.
+- New button on the Quick actions tab: "✉ Send group invite now". It sends your invite message with the link to the open 1-to-1 chat. If that person was already invited it tells you and sends again only if you tap it a second time. It needs the invite link; it works even when the Group check switch is off.
+- Set the link and message in the gear next to "Check WhatsApp group" (Group check).
+
+Package id and signing key are unchanged, so this installs over A049. The release file is SINNOGRAM_A050.apk (exactly one APK).
+
 A049 – Customer photos are read more reliably (with a screenshot fallback and clear reasons); new default instructions for photo adverts and bare greetings.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

@@ -78,6 +78,13 @@ class WaAccessibilityService : AccessibilityService() {
         }
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             try { trackLastChat() } catch (_: Exception) { }
+            // A050: WhatsApp's "Couldn't add … invite them privately" dialog -> make sure the invite goes out
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                val wpkg = e.packageName?.toString()
+                if (wpkg == WaListenerService.WA || wpkg == WaListenerService.WAB) {
+                    try { InviteDialog.onWindow(applicationContext, this, wpkg) } catch (_: Exception) { }
+                }
+            }
             try { onWindowChange?.invoke() } catch (_: Exception) { }
             try { WaListenerService.instance?.onOpenChatMaybeChanged() } catch (_: Exception) { }
         }

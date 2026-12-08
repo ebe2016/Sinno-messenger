@@ -279,6 +279,10 @@ class QuickGearPanels(
             prefs.inviteIfNotJoined = v
             rerender()
         })
+        val viaWa = UiKit.switch(ctx, "Use WhatsApp's own Invite button when it can't add (instead of my message with the link)",
+            prefs.inviteViaWhatsAppButton) { on -> prefs.inviteViaWhatsAppButton = on }
+        InfoMode.mark(viaWa, "invite_via_whatsapp")
+        box.addView(viaWa)
         box.addView(UiKit.sectionHeading(ctx, "Default group"))
         val cur = prefs.groupCheckName
         val opts = mutableListOf(GroupFlow.GROUP_2 to (GroupFlow.GROUP_2 + "  (default)"), GroupFlow.GROUP_1 to GroupFlow.GROUP_1)

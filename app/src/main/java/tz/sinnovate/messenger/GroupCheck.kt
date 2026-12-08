@@ -334,7 +334,8 @@ class GroupCheck(
         var blocked = false
         fun blockedNow(): Boolean {
             val w = a11y.screenWords().replace('\u2019', '\'')
-            return cantAdd.any { w.contains(it.replace('\u2019', '\'')) } || inviteBtn.any { w.contains(it) }
+            return cantAdd.any { w.contains(it.replace('\u2019', '\'')) } || inviteBtn.any { w.contains(it) } ||
+                InviteDialog.matches(w)
         }
         val closed = waitFor(9_000) {
             if (blockedNow()) { blocked = true; true }
@@ -443,62 +444,32 @@ class GroupCheck(
         return Row(p.name, "failed", "$why – invite not sent ($err)")
     }
 
-    private fun maybeInvite(
+    // A050: WhatsApp's "Couldn't add … You can invite them privately to join" dialog is on screen
+    private fun dialogOnScreen(a11y: WaAccessibilityService): Boolean =
+        InviteDialog.matches(a11y.screenWords())
 
-        p: ChatStore.Chat, number: String, group: String,
-        a11y: WaAccessibilityService, why: String
+    // A050: send OUR configured invite text (with the group link) into the customer's chat, once.
+    // alreadyThere = the customer's chat is already open (manual button); otherwise the chat is reopened
+    // by phone number. Records the invite so it never repeats.
+    private fun sendInviteMessage(
+        p: ChatStore.Chat, number: String?, group: String,
+        a11y: WaAccessibilityService, why: String, alreadyThere: Boolean = false
     ): Row {
-        if (!prefs.groupInviteOnFail) {
-            backToChat(a11y)
-            return Row(p.name, "failed", why)
-        }
-        if (store.isInvited(group, number, p.name)) {
-            backToChat(a11y)
-            return Row(p.name, "invite sent", "invite already sent in an earlier run")
-        }
-        // A036: WhatsApp's own "Couldn't add … / Cancel · Invite" dialog: tap Invite (no link needed),
-        // then Send on the invite screen that opens
-        if (a11y.clickExactText(listOf("invite", "alika"))) {
-            sleep(1500)
-            val sentInvite = a11y.clickExactText(listOf("send invite", "tuma mwaliko", "send", "tuma")) ||
-                a11y.clickPhrase(listOf("send invite", "tuma mwaliko", "send", "tuma"))
-            sleep(1200)
-            if (sentInvite) {
-                store.markInvited(group, number, p.name)
-                backToChat(a11y)
-                return Row(p.name, "invite sent", "via WhatsApp Invite (private invite) ($why)")
-            }
-            backToChat(a11y)
-            return Row(p.name, "failed", "$why – tapped Invite but WhatsApp's Send button was not found")
-        }
-
-        // Prefer WhatsApp's own invite button if it is on screen
-        val usedBtn = a11y.clickPhrase(inviteBtn)
-        if (usedBtn) {
-            sleep(1500)
-            // Some versions still need a Send tap
-            a11y.clickPhrase(listOf("send", "tuma", "invite", "alika"))
-            sleep(800)
-            store.markInvited(group, number, p.name)
-            backToChat(a11y)
-            return Row(p.name, "invite sent", "via WhatsApp invite button ($why)")
-        }
-
-        // Fallback (typed message) needs the group's invite link
         val link = prefs.groupInviteLink
         if (link.isBlank()) {
             backToChat(a11y)
-            return Row(p.name, "failed", "$why – no WhatsApp Invite button and no invite link set")
+            return Row(p.name, "failed", "$why – no invite link set")
         }
-
-        // Fall back: open the chat and send the template once
-        backToChat(a11y)
-        sleep(600)
-        main.post { WaOpen.open(ctx, number, p.pkg, null) }
-        if (!waitFor(10_000) { a11y.readOpenChat() != null }) {
-            return Row(p.name, "failed", "$why – could not reopen the chat to send the invite")
+        if (!alreadyThere) {
+            if (number == null) { backToChat(a11y); return Row(p.name, "failed", "$why – no phone number to open the chat") }
+            backToChat(a11y)
+            sleep(600)
+            main.post { WaOpen.open(ctx, number, p.pkg, null) }
+            if (!waitFor(10_000) { a11y.readOpenChat() != null }) {
+                return Row(p.name, "failed", "$why – could not reopen the chat to send the invite")
+            }
+            sleep(500)
         }
-        sleep(500)
         val msg = prefs.groupInviteTemplate
             .replace("{name}", p.name.substringBefore(" ").ifBlank { p.name })
             .replace("{link}", link)
@@ -518,6 +489,123 @@ class GroupCheck(
             return Row(p.name, "invite sent", "via chat message ($why)")
         }
         return Row(p.name, "failed", "$why – invite not sent ($err)")
+    }
+
+    // WhatsApp's own "Invite" button on the dialog, then its Send. True when the invite went out.
+    private fun inviteViaWhatsAppDialog(a11y: WaAccessibilityService): Boolean {
+        if (!a11y.clickExactText(listOf("invite", "alika", "mwalike"))) return false
+        sleep(1500)
+        val sentInvite = a11y.clickExactText(listOf("send invite", "tuma mwaliko", "send", "tuma")) ||
+            a11y.clickPhrase(listOf("send invite", "tuma mwaliko", "send", "tuma"))
+        sleep(1200)
+        return sentInvite
+    }
+
+    private fun maybeInvite(
+        p: ChatStore.Chat, number: String, group: String,
+        a11y: WaAccessibilityService, why: String
+    ): Row {
+        if (!prefs.groupInviteOnFail) {
+            backToChat(a11y)
+            return Row(p.name, "failed", why)
+        }
+        if (store.isInvited(group, number, p.name)) {
+            backToChat(a11y)
+            return Row(p.name, "invite sent", "invite already sent in an earlier run")
+        }
+        return inviteAfterAddFailed(p, number, group, a11y, why)
+    }
+
+    // A050: the add failed. Default = our own message with the group link (the user's text, recorded once).
+    // WhatsApp's own Invite button is used only when the setting asks for it, or when no link is set.
+    // If WhatsApp's route does not complete, our message is still tried (it used to stop with "failed").
+    private fun inviteAfterAddFailed(
+        p: ChatStore.Chat, number: String?, group: String,
+        a11y: WaAccessibilityService, why: String
+    ): Row {
+        val hasLink = prefs.groupInviteLink.isNotBlank()
+        val dialog = dialogOnScreen(a11y)
+        if (dialog && (prefs.inviteViaWhatsAppButton || !hasLink)) {
+            if (inviteViaWhatsAppDialog(a11y)) {
+                store.markInvited(group, number, p.name)
+                backToChat(a11y)
+                return Row(p.name, "invite sent", "via WhatsApp Invite (private invite) ($why)")
+            }
+            if (!hasLink) {
+                backToChat(a11y)
+                return Row(p.name, "failed", "$why – tapped Invite but WhatsApp's Send button was not found, and no invite link is set")
+            }
+        }
+        if (dialog) {
+            // dismiss the dialog (Cancel / Ghairi) so the screen can be left; the invite goes by chat message
+            a11y.clickExactText(listOf("cancel", "ghairi"))
+            sleep(500)
+        }
+        if (!dialog && (prefs.inviteViaWhatsAppButton || !hasLink) && a11y.clickPhrase(inviteBtn)) {
+            sleep(1500)
+            a11y.clickPhrase(listOf("send", "tuma", "invite", "alika"))
+            sleep(800)
+            store.markInvited(group, number, p.name)
+            backToChat(a11y)
+            return Row(p.name, "invite sent", "via WhatsApp invite button ($why)")
+        }
+        return sendInviteMessage(p, number, group, a11y, why)
+    }
+
+    // A050: the dialog appeared outside a Group check run (for example you tapped Add to groups yourself).
+    fun startInviteAfterDialog(name: String, number: String?, pkg: String?, onResult: (Row) -> Unit) {
+        if (running || !tryBegin()) { onResult(Row(name, "failed", "failed: a group check is already running")); return }
+        running = true; stop = false; afterFreshReply = true
+        Thread({
+            val row = try {
+                val group = prefs.groupCheckName.trim()
+                val a11y = a11y()
+                when {
+                    group.isEmpty() -> Row(name, "failed", "failed: set the default group in the gear first")
+                    a11y == null -> Row(name, "failed", "failed: turn on SINNO accessibility first")
+                    !screenOn() -> Row(name, "failed", "failed: the screen is off")
+                    store.isInvited(group, number, name) -> {
+                        Row(name, "invite sent", "invite already sent earlier")
+                    }
+                    else -> {
+                        val p = ChatStore.Chat(store.keyForName(name, pkg ?: ""), name, pkg ?: "", number,
+                            false, 0L, 0L, true, "", false, emptyList())
+                        inviteAfterAddFailed(p, number, group, a11y, "WhatsApp could not add them")
+                    }
+                }
+            } catch (e: Exception) {
+                Row(name, "failed", "failed: ${e.message ?: "error"}")
+            } finally { running = false; end() }
+            main.post { onResult(row) }
+        }, "invite-after-dialog").start()
+    }
+
+    // A050: "Send group invite now" for the chat that is open. force = send again even if already invited.
+    fun sendInviteNow(name: String, number: String?, pkg: String?, force: Boolean, onResult: (Row) -> Unit) {
+        if (running || !tryBegin()) { onResult(Row(name, "failed", "failed: a group check is already running")); return }
+        running = true; stop = false; afterFreshReply = true
+        Thread({
+            val row = try {
+                val group = prefs.groupCheckName.trim()
+                val a11y = a11y()
+                when {
+                    prefs.groupInviteLink.isBlank() -> Row(name, "failed", "no invite link set (open Group check and paste it)")
+                    a11y == null -> Row(name, "failed", "failed: turn on SINNO accessibility first")
+                    !screenOn() -> Row(name, "failed", "failed: the screen is off")
+                    !force && store.isInvited(group, number, name) -> Row(name, "already invited", "")
+                    else -> {
+                        val p = ChatStore.Chat(store.keyForName(name, pkg ?: ""), name, pkg ?: "", number,
+                            false, 0L, 0L, true, "", false, emptyList())
+                        val open = a11y.readOpenChat()
+                        sendInviteMessage(p, number, group, a11y, "you tapped Send group invite now",
+                            alreadyThere = open != null && open.name.equals(name, true))
+                    }
+                }
+            } catch (e: Exception) {
+                Row(name, "failed", "failed: ${e.message ?: "error"}")
+            } finally { running = false; end() }
+            main.post { onResult(row) }
+        }, "invite-now").start()
     }
 
     private fun backToChat(a11y: WaAccessibilityService) {
