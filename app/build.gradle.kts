@@ -22,8 +22,8 @@ android {
         applicationId = "tz.sinnovate.messenger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 59
-        versionName = "A059"
+        versionCode = 60
+        versionName = "A060"
         // A031: Supabase project for sign-up. The anon/publishable key is public by design
         // (Row Level Security protects the data); it is kept in gradle.properties.
         buildConfigField("String", "SUPABASE_URL", "\"" + (project.findProperty("sinno.supabaseUrl") ?: "") + "\"")
@@ -66,4 +66,6 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.security:security-crypto:1.0.0")
+    // A060: hourly reply review and the daily report (runs late when offline = catches up)
+    implementation("androidx.work:work-runtime:2.9.1")
 }

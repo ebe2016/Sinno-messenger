@@ -102,13 +102,14 @@ object AiClient {
         askDirect(provider, prefs.apiKey(provider), prefs.model(provider), system, msgs)
 
     // [P003] Ask one provider with a given key and model (also used by the Test buttons)
-    fun askDirect(provider: String, key: String, model: String, system: String, msgs: List<Msg>): String {
+    fun askDirect(provider: String, key: String, model: String, system: String, msgs: List<Msg>,
+                  maxTokens: Int = 400): String {
         // A034: every outcome feeds the 🔔 bell (AiAlerts keeps only provider, kind, HTTP code and time)
         try {
             if (key.isBlank()) throw IOException("No API key for ${label(provider)}")
             val raw = when (provider) {
                 "openai" -> openai(key, model, system, msgs)
-                "claude" -> claude(key, model, system, msgs)
+                "claude" -> claude(key, model, system, msgs, maxTokens)
                 else -> gemini(key, model, system, msgs)
             }
             AiAlerts.ok(provider)
@@ -168,7 +169,7 @@ object AiClient {
     }
 
     // [P006] Anthropic Messages API (photos as base64 image blocks)
-    private fun claude(key: String, model: String, system: String, msgs: List<Msg>): String {
+    private fun claude(key: String, model: String, system: String, msgs: List<Msg>, maxTokens: Int = 400): String {
         val arr = JSONArray()
         merged(msgs).forEach { m ->
             if (m.images.isEmpty()) {
@@ -183,7 +184,7 @@ object AiClient {
                 arr.put(JSONObject().put("role", m.role).put("content", parts))
             }
         }
-        val body = JSONObject().put("model", model).put("max_tokens", 400)
+        val body = JSONObject().put("model", model).put("max_tokens", maxTokens)
             .put("system", system).put("messages", arr)
         val r = post(
             "https://api.anthropic.com/v1/messages",

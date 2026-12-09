@@ -596,6 +596,7 @@ class WaListenerService : NotificationListenerService() {
             RemoteInput.addResultsToIntent(inputs, intent, results)
             sentByUsAt[p.chatKey] = System.currentTimeMillis()
             val question = store.chat(p.chatKey)?.pending?.joinToString("\n") { it.text } ?: ""
+            val reviewHist = ReplyReview.historyFor(store, p.chatKey)   // A060: before the reply is stored
             action.actionIntent.send(this, 0, intent)
             if (p.officer) {
                 store.noteOfficer(p.chatKey, p.chatName, p.pkg, question, text)
@@ -609,6 +610,7 @@ class WaListenerService : NotificationListenerService() {
             AutoReplyLog.record(this, p.chatName, "SENT", "Sent with ${AiClient.label(provider)}")
             p.onDone?.invoke("Sent: $text")
             val ch = store.chat(p.chatKey)
+            ReplyReview.record(this, p.chatName, ch?.number, p.pkg, reviewHist, text, provider, "auto-reply")
             GroupAddAfterReply.enqueue(
                 this, prefs, store, p.chatKey, p.chatName,
                 ch?.number, p.pkg, p.isGroup || ch?.group == true
@@ -1215,6 +1217,7 @@ class WaListenerService : NotificationListenerService() {
         // A041: quote the message being answered when it is no longer the newest bubble
         val answering = store.chat(p.chatKey)?.pending?.lastOrNull()?.text
             ?: a11y.readOpenChat()?.messages?.lastOrNull { !it.first }?.second
+        val reviewHist = ReplyReview.historyFor(store, p.chatKey)   // A060: before the reply is stored
         a11y.fillAndSend(text, pressSend, quote = answering) { msg ->
             main.post {
                 if (screenDraft[p.chatName] == text) screenDraft.remove(p.chatName)
@@ -1227,6 +1230,7 @@ class WaListenerService : NotificationListenerService() {
                     store.markReplied(p.chatKey)
                     ReplyQueue.remove(this, p.chatKey)
                     AutoReplyLog.record(this, p.chatName, "SENT", "Sent on screen with ${AiClient.label(provider)}")
+                    ReplyReview.record(this, p.chatName, store.chat(p.chatKey)?.number, p.pkg, reviewHist, text, provider, "auto-reply on screen")
                     p.onDone?.invoke("Sent: $text")
                     bubble?.noteScreenReply("Sent: $text")
                     val ch = store.chat(p.chatKey)

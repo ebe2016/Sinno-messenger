@@ -899,7 +899,7 @@ class SettingsActivity : Activity() {
         "ai" -> "ai setup provider chatgpt openai claude anthropic gemini google api key model fallback connect " +
             "how the ai should reply prompt persona instructions rules role tone"
         "ai_provider" -> "connect api key openai chatgpt anthropic claude google gemini ai studio disconnect connected paste clipboard model test"
-        "ai_jobs" -> "ai jobs auto-reply follow-up officer hand over group check course answers photos role persona instructions fallback work"
+        "ai_jobs" -> "ai jobs auto-reply follow-up officer hand over group check course answers photos role persona instructions fallback work reply review claude daily report mistakes"
         "persona" -> "prompt persona instructions knowledge"
         "chats" -> "chats groups ignore reply-only whatsapp business auto-reply require my approval for group replies allow auto-reply for this group"
         "lists" -> "waiting officer lists clear confirm answered tabs quick actions"
@@ -1331,6 +1331,9 @@ class SettingsActivity : Activity() {
             if (include("ai")) "ai" else "persona")
         jobRow(card, "Try another AI if the main one fails", prefs.fallback,
             "Main AI: " + AiClient.label(prefs.provider) + ". Fallback uses any other AI that is connected.", "ai")
+        // A060: Reply review (Claude) – on/off, report time, model, status
+        card.addView(UiKit.divider(this))
+        ReplyReviewUi.addJobBlock(this, card) { if (!isFinishing && !isDestroyed) build() }
         c.addView(card)
     }
 

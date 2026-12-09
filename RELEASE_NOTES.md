@@ -1,3 +1,20 @@
+A060 – New: Reply review (Claude). Claude checks every AI reply SINNOGRAM sent, each hour, puts material mistakes on the 🔔 bell, and writes a daily report with instruction lines that teach ChatGPT not to repeat them.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What it does:
+- Every AI reply that is actually sent is kept for review: auto-replies (notification and on screen), Reply on the floating panel, and AI drafts you send from WhatsApp. It keeps the time, chat, the customer's latest message(s) with a short context, the reply, which AI and model wrote it, and the customer's language.
+- Every hour (Tanzania time; when the phone was offline it catches up as soon as it has internet) all unreviewed replies of each finished hour go to Claude in ONE call. Claude gets exactly what the replying AI had: your instructions, the fixed rules, the website text, the live course records and the live block NEXT UPCOMING SESSION PER COURSE. It answers per reply: ok / minor / material, the category, why, a corrected reply and a suggested instruction line.
+- Material = a wrong or invented date, fee, link, name or agenda; replying in another language than the customer's latest message; tax advice or figures; a missed hand-over to the Officer; an invite / group mistake (one group per person); contradicting the knowledge base; rude or unsafe content.
+- A material mistake appears on the 🔔 bell at once, with a notification. Tapping it shows the customer's message, the reply, why it is wrong, a better reply (Copy), and Open WhatsApp chat (opens the chat only; nothing is typed or sent).
+- Daily report at 21:00 Tanzania time (changeable): replies reviewed / OK / minor / material, the material mistakes, recurring patterns and 1–5 suggested instruction lines. Each line has "Add to instructions" (adds it to Instructions for the AI only when you tap it) and Dismiss. Reports are on the bell and in AI jobs → Reply review → Past reports for 40 days, and can be shared as text.
+- Settings → AI jobs → "Reply review (Claude)": on/off, report time, Claude model (Claude Haiku 5.5 by default, the cheapest; Claude Sonnet 5.5 optional), status, Run review now and Past reports.
+- It needs a Claude key (AI setup → Claude). Without one the row says "Connect Claude in AI setup". It is on by default only when a Claude key is saved; no setting is changed for you. Claude errors (key rejected, quota, no internet, an answer that is not valid JSON) appear on the existing AI problems bell.
+- The reviewer never sends anything to customers.
+- New test tools/test_reviewer_a060.py.
+
+Package id and signing key are unchanged, so this installs over A059. The release file is SINNOGRAM_A060.apk (exactly one APK).
+
 A059 – Fixed: the AI gave a wrong "next session" date (22 Feb 2027 instead of 11 Jan 2027 for the TRA Tax Returns Filing and IDRAS Portal Management Masterclass). Session dates now come ONLY from the live timetable.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

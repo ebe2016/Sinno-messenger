@@ -235,11 +235,11 @@ class UnansweredActivity : Activity() {
                     hist = hist.dropLast(1) + AiClient.Msg(last.role, last.text, imgs)
                 }
                 CourseData.refreshIfStale(prefs)
-                val (_, raw) = AiClient.askWithFallback(prefs,
+                val (prov, raw) = AiClient.askWithFallback(prefs,
                     AiClient.systemFor(prefs, ch.name, ch.group, hist) +
                         FollowUp.directive(FollowUp.trailing(hist)), hist)
                 val text = AiClient.splitOfficer(raw).first
-                runOnUiThread { wait.dismiss(); showDraft(ch, text) }
+                runOnUiThread { wait.dismiss(); showDraft(ch, text, prov, hist) }
             } catch (e: Exception) {
                 runOnUiThread {
                     wait.dismiss()
@@ -250,7 +250,7 @@ class UnansweredActivity : Activity() {
     }
 
     // [P005] Editable draft → opens the chat in WhatsApp with the text typed, marks it handled
-    private fun showDraft(ch: ChatStore.Chat, text: String) {
+    private fun showDraft(ch: ChatStore.Chat, text: String, provider: String = "", hist: List<AiClient.Msg> = emptyList()) {
         val box = UiKit.input(this, "Reply", text, lines = 5)
         val pad = UiKit.dp(this, 20)
         val wrap = LinearLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(box) }
@@ -262,6 +262,7 @@ class UnansweredActivity : Activity() {
                 store.add(ch.key, "assistant", t, prefs.historySize)
                 store.markReplied(ch.key, "replied by you")
                 store.log(ch.name, "OUT", "[draft, sent from WhatsApp] $t")
+                if (provider.isNotEmpty()) ReplyReview.record(this, ch.name, ch.number, ch.pkg, hist, t, provider, "AI draft sent by you from WhatsApp")
                 WaOpen.open(this, ch.number, ch.pkg, t)
                 ManualReplyWatch.start(this, ch.key, ch.name)
             }

@@ -258,6 +258,13 @@ object SetupScan {
                 if (hasLink) emptyList() else listOf(Action("Add invite link", Kind.ADD_INVITE_LINK))))
         }
 
+        // 12. A060: Claude for Reply review – optional, listed only when the user turned review on without a Claude key
+        if (ReplyReviewLogic.setupNeedsClaude(prefs.reviewSwitch, prefs.apiKey("claude").isNotBlank())) {
+            out.add(Check("review_claude", "Claude for Reply review (optional)", false, false,
+                "Reply review is on, but no Claude key is saved, so sent replies are not reviewed and no daily report is made.\n\n1. Tap “Connect Claude in AI setup” and connect Claude (Anthropic).\n2. Or turn Reply review off in AI jobs.",
+                listOf(Action("Connect Claude in AI setup", Kind.ADD_AI_KEY))))
+        }
+
         return out
     }
 

@@ -55,9 +55,10 @@ object AiAlertsUi {
         }
         InfoMode.mark(tv, "ai_bell")
         AiAlerts.watch(tv) {
-            val n = AiAlerts.count(ctx)
+            // A060: plus material reply mistakes found by Claude and new daily reply-review reports
+            val n = AiAlerts.count(ctx) + ReplyReview.bellCount(ctx)
             tv.text = "🔔 $n"
-            tv.contentDescription = "AI problems: $n"
+            tv.contentDescription = "AI problems and reply review: $n"
             tv.visibility = if (n > 0) View.VISIBLE else View.GONE
         }
         return tv
@@ -109,6 +110,7 @@ object AiAlertsUi {
             b.addView(UiKit.label(act, "No AI problems ✔", 1f, true, UiKit.GREEN_DARK))
             b.addView(UiKit.label(act, "The bell comes back when an AI key is rejected or the AI service cannot be reached.",
                 0.85f, false, UiKit.MUTED))
+            ReplyReviewUi.bellSection(act, b) { render(act) }     // A060
             return
         }
         val prefs = Prefs(act)
@@ -129,6 +131,7 @@ object AiAlertsUi {
                 AiAlerts.dismiss(act, a.provider); render(act)
             })
         }
+        ReplyReviewUi.bellSection(act, b) { render(act) }     // A060
     }
 
     private fun fixKey(act: Activity) {

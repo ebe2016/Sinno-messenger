@@ -474,6 +474,26 @@ class Prefs(ctx: Context) {
     var knowAt: Long
         get() = sp.getLong("know_at", 0L)
         set(v) = sp.edit().putLong("know_at", v).apply()
+    // A060: Reply review (Claude). The switch is NOT written until the user taps it: unset (-1) means
+    // "on when a Claude key exists, else off", so no stored setting is changed automatically.
+    var reviewSwitch: Int
+        get() = int("review_switch", -1)
+        set(v) = put("review_switch", v)
+    val reviewOn: Boolean
+        get() = ReplyReviewLogic.enabled(reviewSwitch, apiKey("claude").isNotBlank())
+    var reviewReportMinutes: Int
+        get() = int("review_report_min", ReplyReviewLogic.DEFAULT_REPORT_MIN)
+        set(v) = put("review_report_min", v.coerceIn(0, 24 * 60 - 1))
+    var reviewModel: String
+        get() = str("review_model", ReplyReviewLogic.DEFAULT_MODEL)
+        set(v) = put("review_model", v.trim().ifEmpty { ReplyReviewLogic.DEFAULT_MODEL })
+    var reviewLastRunAt: Long
+        get() = long("review_last_run", 0L)
+        set(v) = put("review_last_run", v)
+    var reviewLastLine: String
+        get() = str("review_last_line", "")
+        set(v) = put("review_last_line", v)
+
     // A059: raw live sessions / courses (JSON) so the "next session per course" is worked out fresh at every
     // prompt (past dates drop out on their own); knowLiveAt = when the LAST SUCCESSFUL live download finished
     var knowSessionsJson: String

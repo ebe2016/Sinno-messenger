@@ -2217,7 +2217,7 @@ class FloatingBubble(
                     FollowUp.directive(FollowUp.trailing(hist)) + if (courseOnly)
                     "\nTASK NOW: reply with one or two short sentences and the single most relevant course link " +
                     "from the knowledge base (the course the customer asks about or the advert they came from)." else ""
-                val (_, raw) = AiClient.askWithFallback(prefs, system, hist)
+                val (prov, raw) = AiClient.askWithFallback(prefs, system, hist)
                 val (text0, officer) = AiClient.splitOfficer(raw)
                 val text = Profile.withSignature(prefs, text0)
                 main.post {
@@ -2235,6 +2235,7 @@ class FloatingBubble(
                             store.answeredByName(chat.name)
                             store.log(chat.name, "OUT", "[open chat] $text")
                             onReplyActuallySent(chat.name, chat.pkg, text)
+                            ReplyReview.record(ctx, chat.name, null, chat.pkg, hist, text, prov, "quick reply on screen")
                         } else if (!prefs.autoSendScreen && msg.startsWith("Reply written")) {
                             beginWatchManualSend(chat.name, chat.pkg, text, key)
                         }
