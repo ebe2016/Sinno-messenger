@@ -272,6 +272,9 @@ class FloatingBubble(
     private var infoListener: (() -> Unit)? = null
     // A018
     private var page: String? = null              // sleep, stats, hours, about (null = the tabs)
+    // A063: bottom bar (Home · Inbox · ＋ Actions) on the app screen and the full-height panel
+    private var barShown = false
+    private var navBar: LinearLayout? = null
     private var shellView: FrameLayout? = null
     private var headView: View? = null
     private var updateHost: LinearLayout? = null
@@ -1174,14 +1177,14 @@ class FloatingBubble(
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { rightMargin = dp(4) })
         val iBtn = InfoMode.infoButton(ctx, true, onDark = true, refresh = { applyInfoChrome() },
-            onEnter = { InfoMode.enter(body, TabSettings.introKey(prefs.panelTab)) })
+            onEnter = { InfoMode.enter(body, TabSettings.introKey(shownTab())) })
         (iBtn.layoutParams as? ViewGroup.MarginLayoutParams)?.rightMargin = dp(2)
         InfoMode.mark(iBtn, "info")
         infoBtnView = iBtn
         head.addView(iBtn)
         val gearBtn = imgBtn(R.drawable.ic_gear, "Settings for this tab", false) {
             closeSheet()
-            val tab = prefs.panelTab.ifBlank { "quick" }
+            val tab = TabSettings.filterForTab(shownTab())
             openApp { SettingsActivity.openFilter(host, tab) }
         }
         InfoMode.mark(gearBtn, "header_gear")
@@ -1248,6 +1251,27 @@ class FloatingBubble(
         scroll.addView(b)
         scroll.setOnScrollChangeListener { _, _, y, _, old -> if (y != old) SwipeRevealRow.closeOpen() }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // A063: Home · Inbox · ＋ Actions pinned at the bottom (app screen and full-height panel only)
+        barShown = NavShell.showBar(embedded, m)
+        navBar = null
+        if (barShown) {
+            val bar = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.WHITE)
+                elevation = dp(8).toFloat()
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                // stay above Android's own navigation buttons / gesture bar
+                setOnApplyWindowInsetsListener { v, ins ->
+                    @Suppress("DEPRECATION")
+                    v.setPadding(dp(6), dp(4), dp(6), dp(4) + ins.systemWindowInsetBottom)
+                    ins
+                }
+            }
+            InfoMode.mark(bar, "nav_bar")
+            navBar = bar
+            root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         body = b
         renderBody()
 
@@ -1276,7 +1300,7 @@ class FloatingBubble(
         infoLayer.attach(shell, root, overlay = !embedded,
             infoBtn = { infoBtnView },
             scope = { body },
-            intro = { TabSettings.introKey(prefs.panelTab) })
+            intro = { TabSettings.introKey(shownTab()) })
         shellView = shell
         applyInfoChrome()
         infoListener?.let { InfoMode.removeOnChange(it) }
@@ -1417,9 +1441,12 @@ class FloatingBubble(
     private fun renderBody() {
         val b = body ?: return
         b.removeAllViews()
+        paintNav()
         if (prefs.locked) { renderLocked(b); return }
         if (gearOpen) { renderGear(b); return }
         page?.let { renderPage(b, it); return }
+        val tabNow = shownTab()
+        if (tabNow == NavShell.TAB_HOME) { renderHome(b); applyInfoChrome(); return }
 
         val off = store.officerList()
         val wait = store.waiting()
@@ -1434,9 +1461,9 @@ class FloatingBubble(
             "quick" to ("⚡ Quick actions" to "tab_quick"),
             "officer" to ("Officer (${off.size})" to "tab_officer"),
             "waiting" to ("Waiting (${waitRed.size})" to "tab_waiting")
-        ).forEach { (id, pair) ->
+        ).filter { (id, _) -> !barShown || NavShell.itemFor(id) == NavShell.itemFor(tabNow) }.forEach { (id, pair) ->
             val (label, help) = pair
-            val c = chip(label, prefs.panelTab == id) { prefs.panelTab = id; listGearOpen = false; quickGear = null; setPanelFocusable(sleepNowOpen); SwipeRevealRow.closeOpen(); renderBody() }
+            val c = chip(label, tabNow == id) { setTab(id); listGearOpen = false; quickGear = null; setPanelFocusable(sleepNowOpen); SwipeRevealRow.closeOpen(); renderBody() }
             InfoMode.mark(c, help)
             // A045: the tab's ⚙ sits small in the chip's top-right corner (no separate gear row)
             c.setPadding(dp(6), dp(9), dp(22), dp(9))
@@ -1445,10 +1472,10 @@ class FloatingBubble(
             val name = when (tabId) { "quick" -> "Quick actions"; "officer" -> "Officer"; else -> "Waiting" }
             val cell = FrameLayout(ctx)
             cell.addView(c, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            val g = gearButton(gid, "$name settings", touch = 36, onChip = prefs.panelTab == tabId).apply {
+            val g = gearButton(gid, "$name settings", touch = 36, onChip = tabNow == tabId).apply {
                 setPadding(dp(14), dp(4), dp(6), dp(16))
                 setOnClickListener {
-                    if (prefs.panelTab != tabId) { prefs.panelTab = tabId; listGearOpen = false; quickGear = gid; setPanelFocusable(sleepNowOpen); renderBody() }
+                    if (tabNow != tabId) { setTab(tabId); listGearOpen = false; quickGear = gid; setPanelFocusable(sleepNowOpen); renderBody() }
                     else toggleQuickGear(gid)
                 }
             }
@@ -1458,7 +1485,7 @@ class FloatingBubble(
         tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         b.addView(tabRow)
         addGearPanel(b, "tab_${prefs.panelTab}")
-        when (prefs.panelTab) {
+        when (tabNow) {
             "officer" -> {
                 if (off.isEmpty()) b.addView(text("Nothing for the Officer.", size(), MUTED, false))
                 off.forEach { o ->
@@ -2293,7 +2320,7 @@ class FloatingBubble(
         page = null
         if (focusSearch || section == "search") openApp { SettingsActivity.openSearch(host) }
         else {
-            val filter = section?.let { TabSettings.filterOwning(it) } ?: prefs.panelTab.ifBlank { TabSettings.FILTER_QUICK }
+            val filter = section?.let { TabSettings.filterOwning(it) } ?: TabSettings.filterForTab(shownTab())
             openApp { SettingsActivity.open(host, section, filter) }
         }
     }
@@ -2699,7 +2726,7 @@ class FloatingBubble(
             body.addView(text("Info mode: the i in the title bar turns this on. Then tap any control to read what it does. Nothing is changed until you leave Info mode.",
                 size() - 1f, MUTED, false))
             body.addView(pill(if (InfoMode.on) "Leave Info mode" else "Turn on Info mode", false) {
-                if (InfoMode.on) InfoMode.exit() else InfoMode.enter(body, TabSettings.introKey(prefs.panelTab))
+                if (InfoMode.on) InfoMode.exit() else InfoMode.enter(body, TabSettings.introKey(shownTab()))
                 renderBody()
             })
             body.addView(pill("About", false) { openPage("about") })
@@ -3727,10 +3754,138 @@ class FloatingBubble(
         text(s, size() - 2f, GREEN_DARK, true).apply { setPadding(dp(10), dp(8), dp(10), dp(2)) }
 
     // --- navigation ---
+    // A063: the tab shown now. Without the bottom bar (small card / half screen) Home shows Quick actions.
+    private fun shownTab(): String = if (barShown) prefs.panelTab.ifBlank { NavShell.TAB_HOME } else NavShell.tabWithoutBar(prefs.panelTab)
+
+    // A063: one place that changes the tab; Officer / Waiting are remembered so Inbox reopens the same list
+    private fun setTab(id: String) {
+        prefs.panelTab = id
+        if (id == NavShell.TAB_OFFICER || id == NavShell.TAB_WAITING) prefs.inboxTab = id
+    }
+
+    // A063: the bottom bar, repainted with every body render (selected button, Inbox count)
+    private fun paintNav() {
+        val bar = navBar ?: return
+        bar.removeAllViews()
+        val sel = NavShell.itemFor(shownTab())
+        val waitN = try { store.waitingUnanswered().size } catch (_: Exception) { 0 }
+        NavShell.BAR.forEach { item ->
+            val on = item == sel
+            val raised = item == NavShell.ACTIONS
+            val badge = if (item == NavShell.INBOX) NavShell.inboxBadge(waitN) else ""
+            val btn = TextView(ctx).apply {
+                text = NavShell.icon(item) + "\n" + NavShell.label(item) + (if (badge.isNotEmpty()) " ($badge)" else "")
+                gravity = Gravity.CENTER
+                maxLines = 2
+                minHeight = dp(52)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, minOf(size() - 1f, 16f))
+                typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (raised) Color.WHITE else if (on) GREEN_DARK else MUTED)
+                contentDescription = NavShell.label(item) + (if (badge.isNotEmpty()) ", $badge waiting" else "") + (if (on) ", selected" else "")
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(if (raised) 26 else 14).toFloat()
+                    setColor(if (raised) (if (on) GREEN else GREEN_DARK) else if (on) 0xFFDDF3EC.toInt() else Color.TRANSPARENT)
+                }
+                if (raised) elevation = dp(6).toFloat()
+                setOnClickListener { navTap(item) }
+            }
+            InfoMode.mark(btn, when (item) { NavShell.HOME -> "nav_home"; NavShell.INBOX -> "nav_inbox"; else -> "nav_actions" })
+            bar.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(4), if (raised) 0 else dp(2), dp(4), dp(2))
+            })
+        }
+    }
+
+    private fun navTap(item: String) {
+        if (InfoMode.on) return
+        closeSheet()
+        quickGear = null
+        val target = NavShell.tabFor(item, prefs.inboxTab)
+        if (target == shownTab() && !gearOpen && page == null) { renderBody(); return }
+        goTab(target)
+    }
+
+    // A063: system Back on the app screen: Inbox / Actions (or an open page) go back to Home first.
+    // Returns false when Back should do what it did before (leave the app).
+    fun navBack(): Boolean {
+        if (!barShown) return false
+        if (gearOpen || page != null) { goTab(shownTab()); return true }
+        val to = NavShell.backTarget(shownTab(), barShown) ?: return false
+        goTab(to)
+        return true
+    }
+
+    // A063: Home – what needs attention, Auto-reply status and recent results. Every line opens the place to act.
+    private fun renderHome(b: LinearLayout) {
+        b.addView(section("Home", GREEN_DARK))
+        fun homeCard(title: String, sub: String, color: Int, help: String, onTap: () -> Unit): LinearLayout {
+            val c = card()
+            c.minimumHeight = dp(56)
+            c.addView(text(title, size() + 0.5f, color, true))
+            if (sub.isNotBlank()) c.addView(text(sub, size() - 2f, MUTED, false).apply { setPadding(0, dp(2), 0, 0) })
+            c.isClickable = true
+            c.contentDescription = "$title. $sub"
+            c.setOnClickListener { if (!InfoMode.on) onTap() }
+            InfoMode.mark(c, help)
+            b.addView(c)
+            return c
+        }
+        // 1. Auto-reply
+        val st = AutoReplyLog.statusLine(ctx, prefs, store)
+        val autoErr = st.contains("Error:") && prefs.lastAutoErrorText.isNotBlank()
+        homeCard(NavShell.autoLine(prefs.enabled, prefs.autoSendScreen), st + "  ·  Pause or change settings",
+            if (!prefs.enabled) MUTED else if (autoErr) RED else GREEN_DARK, "home_auto") {
+            if (autoErr) showAutoErrorSheet() else openGear("send")
+        }
+        // 2. Waiting and Officer (the Inbox)
+        val waitN = store.waitingUnanswered().size
+        homeCard(NavShell.waitingLine(waitN), if (waitN > 0) "Review waiting chats" else "Open Waiting",
+            if (waitN > 0) INK else MUTED, "home_waiting") { goTab(NavShell.TAB_WAITING); prefs.inboxTab = NavShell.TAB_WAITING }
+        val offN = store.officerList().size
+        homeCard(NavShell.officerLine(offN), if (offN > 0) "Open the Officer list" else "Open Officer",
+            if (offN > 0) INK else MUTED, "home_officer") { goTab(NavShell.TAB_OFFICER); prefs.inboxTab = NavShell.TAB_OFFICER }
+        // 3. Needs attention (amber = can be fixed; each with one next action)
+        val amber = 0xFFB26A00.toInt()
+        var issues = 0
+        if (GroupAddAfterReply.workActive(ctx) || groupCheck?.running == true) {
+            issues++
+            homeCard("Invites are running", "${GroupAddAfterReply.queued(ctx)} waiting · tap to stop inviting", RED, "stop_inviting") { stopInviting() }
+        }
+        prefs.photoStatusLine.takeIf { it.startsWith("Photo not read") }?.let { line ->
+            issues++
+            homeCard("Photo could not be read", line + " · " + SleepSchedule.dateTime(prefs.photoStatusAt, prefs) + "  ·  View details and fix",
+                amber, "photo_status") { goTab(NavShell.TAB_QUICK) }
+        }
+        val alerts = AiAlerts.count(ctx)
+        if (alerts > 0) {
+            issues++
+            homeCard(if (alerts == 1) "1 AI problem" else "$alerts AI problems", "Open the 🔔 list", amber, "home_alerts") {
+                openApp { AiAlertsUi.open(host) }
+            }
+        }
+        prefs.lastGroupCheckLine.takeIf { it.isNotBlank() }?.let { line ->
+            val stale = StatusExplain.isStale(prefs.lastGroupCheckAt, prefs.lastGroupCheckVersion, AppVersion.installedLabel(ctx), System.currentTimeMillis())
+            if (!stale && StatusExplain.groupProblem(StatusExplain.splitGroupLine(line).what)) {
+                issues++
+                homeCard("Group check needs a look", line, amber, "group_check_status") { showGroupCheckSheet() }
+            }
+        }
+        if (issues == 0) b.addView(text("Nothing needs attention.", size() - 1f, MUTED, false).apply { setPadding(dp(4), 0, 0, dp(10)) })
+        // 4. Recent results
+        val today = try { Stats.day(ctx, 0).replies } catch (_: Exception) { 0 }
+        val week = try { Stats.repliesLast7Days(ctx) } catch (_: Exception) { 0 }
+        homeCard("Recent results", NavShell.resultsLine(today, week), INK, "home_results") { openGear("log") }
+        // 5. The raised ＋ opens Actions (the quick actions for the open WhatsApp chat)
+        b.addView(pill("＋  Actions: reply, course link, group check…", true) { navTap(NavShell.ACTIONS) }.apply {
+            minHeight = dp(48)
+            InfoMode.mark(this, "nav_actions")
+        })
+    }
+
     private fun goTab(id: String) {
         val was = gearOpen || page != null
         gearOpen = false; page = null
-        prefs.panelTab = id
+        setTab(id)
         listGearOpen = false
         SwipeRevealRow.closeOpen()
         sleepNowOpen = false
@@ -4010,7 +4165,7 @@ class FloatingBubble(
         box.addView(menuItem("🛠  Check setup", "drawer_check_setup",
             sub = "Finds anything SINNOGRAM still needs") { openApp { SetupScanUi.openManual(host) } })
         box.addView(menuItem("ℹ  Help / Info", "drawer_help", sub = "Turns on Info mode: tap any control to read what it does") {
-            InfoMode.enter(body, TabSettings.introKey(prefs.panelTab))
+            InfoMode.enter(body, TabSettings.introKey(shownTab()))
         })
         box.addView(menuItem("About", "drawer_about") { openPage("about") })
     }

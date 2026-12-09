@@ -580,9 +580,14 @@ class Prefs(ctx: Context) {
     var halfW: Int
         get() = int("half_w", 0)
         set(v) = put("half_w", v)
+    // A063: a new install opens on Home; a stored tab ("quick", "officer", "waiting") is kept as it is
     var panelTab: String
-        get() = str("panel_tab", "quick")
+        get() = str("panel_tab", "home")
         set(v) = put("panel_tab", v)
+    // A063: the Inbox list used last (Officer or Waiting)
+    var inboxTab: String
+        get() = str("inbox_tab", "waiting")
+        set(v) = put("inbox_tab", v)
 
     // ver005/ver007: send mode for "SINNO, reply to this chat".
     // true  = Automatic (tap WhatsApp's Send after writing) — default, same as before ver007

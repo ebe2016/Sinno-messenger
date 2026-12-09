@@ -1,3 +1,23 @@
+A063 – New: Home, Inbox and ＋ Actions at the bottom of the app (redesign, phase 1, step 1).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- A bottom bar with three buttons, on the app screen and on the full-height floating panel: Home, Inbox and a raised ＋ Actions button. It sits above Android's own navigation buttons. Each button is at least 48 dp tall and has a spoken name for TalkBack.
+- Home shows what needs you now, each line opens the place to act:
+  - Auto-reply on / off and how it sends (tap to pause or change it; an error opens its details).
+  - "5 conversations need a reply" (opens Waiting) and the Officer list count (opens Officer).
+  - Needs attention: invites running (tap to stop), "Photo could not be read" with its cause and date, AI problems (🔔), and a Group check problem. When nothing is wrong it says so.
+  - Recent results: replies sent today and in the last 7 days.
+- Inbox holds the Waiting and Officer lists you already have (same records, same swipe, open chat and mark handled). The Inbox button shows how many Waiting chats are still unanswered and reopens the list you used last.
+- ＋ Actions opens the Quick actions you already have for the chat open in WhatsApp (SINNO reply, Reply now, Send course link, pause, group check).
+- System Back: from Inbox or Actions it goes to Home first; on Home it leaves the app as before.
+- The small floating card and the half-screen panel are unchanged (they keep their tabs); the compact Actions panel comes in a later version.
+- Nothing you saved changes: the tab you used last is kept; a new install opens on Home. Waiting, Officer, chat history and settings are untouched (checked by the upgrade test).
+- New test tools/test_nav_a063.py.
+
+Package id and signing key are unchanged, so this installs over A062. The release file is SINNOGRAM_A063.apk (exactly one APK).
+
 A062 – Fixed: the group invite message. The Preview now follows what you type (message AND link), the Save button shows saved / edited everywhere the invite is edited, and WhatsApp's "Follow this link to join my WhatsApp group:" sentence no longer goes out in invitations.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

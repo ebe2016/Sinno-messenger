@@ -29,7 +29,10 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!InfoMode.consumeBack()) super.onBackPressed()
+        // A063: Inbox / Actions (or an open page) go back to Home first; on Home Back leaves the app as before
+        if (InfoMode.consumeBack()) return
+        if (home?.navBack() == true) return
+        super.onBackPressed()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
