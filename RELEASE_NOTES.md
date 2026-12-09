@@ -1,3 +1,20 @@
+A061 – Fixed: the Save button under "Instructions for the AI" gave no sign that it saved (it stayed green and no "Saved" message appeared).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What was wrong: the Save button did save the text, but the confirmation was easy to miss. The button text changed to "Saved" for only 1.2 seconds and then went back to "Save", the small "Saved" toast could be hidden by the keyboard, and there was no message under the button. So it looked as if nothing happened.
+
+What changed:
+- After a successful save the button turns grey and says "Saved ✓", and a green "Saved ✓" line appears under the button. Both stay until you edit the text again. A "Saved ✓" toast is also shown, and the keyboard is closed so it is not covered.
+- Tapping Save when nothing changed says "This is already the saved text" (other sections: "No changes to save") under the button and as a toast.
+- The text in the box is read again when Save is tapped, so the decision uses what is really in the box.
+- Theme tint can no longer recolour the button, so grey really looks grey and green really means unsaved changes.
+- The same Save behaviour applies in every view (Steps, List, Cards, search results, gear panels and Profile), because all section Save buttons and ✔ Done use the same Save code.
+- The instructions are stored exactly as typed, including long text and line breaks, and are what the AI receives.
+- New test tools/test_persona_save_a061.py.
+
+Package id and signing key are unchanged, so this installs over A060. The release file is SINNOGRAM_A061.apk (exactly one APK).
+
 A060 – New: Reply review (Claude). Claude checks every AI reply SINNOGRAM sent, each hour, puts material mistakes on the 🔔 bell, and writes a daily report with instruction lines that teach ChatGPT not to repeat them.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

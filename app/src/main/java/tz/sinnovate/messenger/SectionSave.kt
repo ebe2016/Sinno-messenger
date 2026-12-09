@@ -17,28 +17,27 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
+import android.view.inputmethod.InputMethodManager
 
 class SectionSave(private val ctx: Context) {
     private val saved = linkedMapOf<String, String>()
     private val current = linkedMapOf<String, String>()
     private val draftIds = linkedMapOf<String, String>()
     private var btn: Button? = null
+    private var status: TextView? = null
+    private val inputs = linkedMapOf<String, EditText>()
     private var flashSaved = false
-    private val main = Handler(Looper.getMainLooper())
-    private val clearFlash = Runnable {
-        flashSaved = false
-        paint()
-    }
+    // A061: the "Saved ✓" confirmation stays on screen (button text + line under it) until the next edit
 
     companion object {
         const val ALREADY = "No changes to save"
@@ -97,6 +96,7 @@ class SectionSave(private val ctx: Context) {
     // If a draft exists for draftId, that text is put back and Save stays green.
     fun watch(key: String, input: EditText, draftId: String = key): SectionSave {
         draftIds[key] = draftId
+        inputs[key] = input
         val committed = input.text.toString()
         track(key, committed)
         input.addTextChangedListener(object : TextWatcher {
@@ -128,18 +128,76 @@ class SectionSave(private val ctx: Context) {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, UiKit.dp(ctx, 10), 0, 0) }
-            setOnClickListener {
-                if (!isDirty()) {
-                    Toast.makeText(ctx, alreadySaved, Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                if (onSave()) markSaved()
-            }
+            setOnClickListener { saveNow(alreadySaved, onSave) }
         }
         InfoMode.mark(b, "section_save")
         btn = b
+        b.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { placeStatus() }
+            override fun onViewDetachedFromWindow(v: View) {}
+        })
+        status = TextView(ctx).apply {
+            visibility = View.GONE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.textSize(ctx) * 0.95f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, UiKit.dp(ctx, 6), 0, 0)
+        }
         paint()
         return b
+    }
+
+    // Put the status line right under the Save button (all views: list, cards, steps, search, gear panels)
+    private fun placeStatus() {
+        val b = btn ?: return
+        val st = status ?: return
+        val parent = b.parent as? LinearLayout ?: return
+        if (parent.orientation != LinearLayout.VERTICAL) return
+        if (st.parent === parent) return
+        (st.parent as? ViewGroup)?.removeView(st)
+        parent.addView(st, parent.indexOfChild(b) + 1)
+    }
+
+    // [A061] One path for the Save button and for ✔ Done. The watched boxes are read again first, so the
+    // decision uses what is really in the box (not only what the text watcher last reported).
+    private fun saveNow(alreadySaved: String, onSave: () -> Boolean) {
+        syncFromInputs()
+        hideKeyboard()
+        if (!isDirty()) {
+            // Nothing to write. If the box holds exactly the stored text, say so as a confirmation.
+            showStatus(alreadySaved, ok = true)
+            Toast.makeText(ctx, alreadySaved, Toast.LENGTH_SHORT).show()
+            paint()
+            return
+        }
+        if (onSave()) markSaved()
+    }
+
+    private fun syncFromInputs() {
+        for ((k, e) in inputs) {
+            val v = e.text?.toString() ?: ""
+            current[k] = v
+            rememberDraft(k, v)
+        }
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val b = btn ?: return
+            (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(b.windowToken, 0)
+        } catch (_: Exception) { }
+    }
+
+    // The line under the Save button: "Saved ✓" after a save, kept until the text is edited again
+    private fun showStatus(text: String, ok: Boolean) {
+        val st = status ?: return
+        st.text = text
+        st.setTextColor(if (ok) UiKit.GREEN_DARK else UiKit.RED)
+        st.visibility = View.VISIBLE
+    }
+
+    private fun hideStatus() {
+        status?.visibility = View.GONE
     }
 
     fun markSaved(toast: Boolean = true) {
@@ -148,9 +206,8 @@ class SectionSave(private val ctx: Context) {
         draftIds.values.forEach { drafts.remove(it) }
         flashSaved = true
         paint()
-        if (toast) Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
-        main.removeCallbacks(clearFlash)
-        main.postDelayed(clearFlash, 1200)
+        showStatus("Saved ✓", ok = true)
+        if (toast) Toast.makeText(ctx, "Saved ✓", Toast.LENGTH_SHORT).show()
     }
 
     private fun rememberDraft(key: String, value: String) {
@@ -168,11 +225,15 @@ class SectionSave(private val ctx: Context) {
         b.isClickable = true
         b.isFocusable = true
         b.setTag(R.id.section_save_dirty, dirty)
-        b.text = if (flashSaved && !dirty) "Saved" else "Save"
+        if (dirty) { flashSaved = false; hideStatus() }
+        b.text = if (flashSaved && !dirty) "Saved ✓" else "Save"
         val bg = if (dirty) UiKit.GREEN else 0xFFB0B7B8.toInt()
         val fg = if (dirty) Color.WHITE else 0xFF5E6A6B.toInt()
         b.setTextColor(fg)
         b.alpha = 1f
+        // A061: no theme tint / state animator may recolour the button, so grey really looks grey
+        b.backgroundTintList = null
+        b.stateListAnimator = null
         b.background = GradientDrawable().apply {
             setColor(bg)
             cornerRadius = UiKit.dp(ctx, 10).toFloat()
