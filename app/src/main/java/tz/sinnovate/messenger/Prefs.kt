@@ -587,7 +587,7 @@ class Prefs(ctx: Context) {
     var panelTab: String
         get() = str("panel_tab", "home")
         set(v) = put("panel_tab", v)
-    // A063: the Inbox list used last (Officer or Waiting)
+    // A063: the Inbox list used last (Waiting, Officer or Handled)
     var inboxTab: String
         get() = str("inbox_tab", "waiting")
         set(v) = put("inbox_tab", v)

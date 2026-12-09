@@ -41,7 +41,7 @@ ok(badge(0) == "" and badge(7) == "7" and badge(150) == "99+", "Inbox count badg
 ok('fun showBar(embedded: Boolean, mode: String): Boolean = embedded || mode == "full"' in NS, "NavShell.showBar matches")
 ok("TAB_OFFICER, TAB_WAITING, TAB_HANDLED -> INBOX" in NS and "if (lastInbox == TAB_OFFICER || lastInbox == TAB_HANDLED) lastInbox else TAB_WAITING" in NS, "NavShell.itemFor / tabFor match (A064: + Handled)")
 ok("if (barShown && tab != TAB_HOME) TAB_HOME else null" in NS, "NavShell.backTarget matches")
-ok("val BAR = listOf(HOME, INBOX, ACTIONS)" in NS and "Posts" not in NS.split("val BAR")[1].split("\n")[0], "bar has Home, Inbox, Actions only (Posts / Audience are later phases)")
+ok("val BAR = listOf(HOME, ACTIONS, INBOX)" in NS and "Posts" not in NS.split("val BAR")[1].split("\n")[0], "bar has Home and Inbox with Actions centred (Posts / Audience are later phases)")
 
 # ---- wiring ----
 ok("barShown = NavShell.showBar(embedded, m)" in FB and "root.addView(bar," in FB, "bar pinned under the scrolling body")
@@ -60,4 +60,11 @@ for k in ("tab_home", "nav_bar", "nav_home", "nav_inbox", "nav_actions", "home_a
     ok(HT.count('"%s" to' % k) == 2, "help + title for " + k)
 # group rule untouched
 ok("it.take(1)" in R("GroupCheck.kt"), "one-group-per-person rule untouched")
+nav = FB.split("private fun navTap")[1].split("private fun renderHome")[0]
+ok(nav.index("showQuickActionsSheet()") < nav.index("val target = NavShell.tabFor"),
+   "centre Actions opens a sheet without changing the selected tab")
+ok('bottomPx = bar.height' in nav and 'if (sheetKind != null) { closeSheet(); return true }' in nav,
+   "Actions sheet sits above the bar and Back dismisses it first")
+ok('if (id in NavShell.INBOX_TABS) prefs.inboxTab = id' in FB,
+   "Inbox remembers all three lists including Handled")
 sys.exit(1 if FAILED else 0)
