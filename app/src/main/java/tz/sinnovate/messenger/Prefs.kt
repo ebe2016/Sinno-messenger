@@ -474,6 +474,17 @@ class Prefs(ctx: Context) {
     var knowAt: Long
         get() = sp.getLong("know_at", 0L)
         set(v) = sp.edit().putLong("know_at", v).apply()
+    // A059: raw live sessions / courses (JSON) so the "next session per course" is worked out fresh at every
+    // prompt (past dates drop out on their own); knowLiveAt = when the LAST SUCCESSFUL live download finished
+    var knowSessionsJson: String
+        get() = str("know_sessions_json", "")
+        set(v) = put("know_sessions_json", v)
+    var knowCoursesJson: String
+        get() = str("know_courses_json", "")
+        set(v) = put("know_courses_json", v)
+    var knowLiveAt: Long
+        get() = sp.getLong("know_live_at", 0L)
+        set(v) = sp.edit().putLong("know_live_at", v).apply()
 
     var courseNotes: String
         get() = str("course_notes", "")

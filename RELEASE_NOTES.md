@@ -1,3 +1,21 @@
+A059 – Fixed: the AI gave a wrong "next session" date (22 Feb 2027 instead of 11 Jan 2027 for the TRA Tax Returns Filing and IDRAS Portal Management Masterclass). Session dates now come ONLY from the live timetable.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What happened: the same course appears on the timetable under differently worded titles, and the AI also saw the old website snapshot (dates from 5 Dec) and sessions that had already passed. It picked the line whose words matched the customer's message (22 Feb) instead of the soonest upcoming session of that course (11 Jan).
+
+What changed:
+- Session dates come only from the live sessions_public records. Every date is removed from the website text snapshot (the timetable page and the "SITE DATABASE" sections) when it is loaded, in the copy inside the app, and in the published knowledge/svt-site.txt. tools/build_knowledge.py no longer writes them and refuses to write a snapshot that contains a session date. The rest of the snapshot (pages, course descriptions, contact information) is kept.
+- Sessions before today (Tanzania time) are dropped. A session that starts today still counts as upcoming.
+- Courses are matched by course id, then by course NUMBER ("Course 1" / "COURSE 1", any case), then by title keywords against the live courses table (for example IDRAS or tax returns = Course 1). Differently worded titles of the same course are one course.
+- The AI now gets a block "NEXT UPCOMING SESSION PER COURSE": the soonest upcoming date of every course plus all its upcoming dates, worked out fresh at every reply. Rules: use only this block for dates; always give the soonest upcoming session; if there is none, say no upcoming date is published yet; never invent a date.
+- If the live timetable cannot be downloaded, the last good live copy is still used while it is under 24 hours old. Older (or never downloaded): the AI is told not to give any date and to say the dates will be confirmed. Settings > Knowledge shows whether the live timetable is available.
+- New test tools/test_timetable_a059.py.
+
+Please install A059. If an older build is installed, this problem continues.
+
+Package id and signing key are unchanged, so this installs over A058. The release file is SINNOGRAM_A059.apk (exactly one APK).
+
 A058 – Fixed: a contact who is in a SINNOVATE group was still invited when WhatsApp Business shows the "Groups in common" heading ABOVE "Create group with" and "Add to groups", with the group rows below them.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

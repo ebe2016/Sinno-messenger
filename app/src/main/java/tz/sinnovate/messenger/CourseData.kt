@@ -11,6 +11,8 @@
  *               fixed answers, FAQ fields or per-topic fields. Refreshes when older than 30 minutes.
  *               If the internet fails, the saved copy (or the copy bundled in the app) is used.
  *               Your own "Course information" notes from Settings are added after it.
+ *               A059: session dates come ONLY from the live timetable (see Timetable.kt); every date in the
+ *               website text snapshot (timetable page, SITE DATABASE sections) is removed when it is loaded.
  * Created: 2026-12-05 (ver004); rewritten as a full-text knowledge base 2026-12-05 (ver006)
  */
 package tz.sinnovate.messenger
@@ -40,7 +42,10 @@ object CourseData {
 
     // [P001] Refresh if the saved knowledge is missing or older than 30 minutes (call off the main thread)
     fun refreshIfStale(prefs: Prefs) {
-        if (System.currentTimeMillis() - prefs.knowAt < maxAgeMs(prefs) && prefs.knowSite.isNotBlank()) return
+        val age = System.currentTimeMillis() - prefs.knowAt
+        // A059: also re-download soon when there is no saved live timetable yet (first run after an update, or it failed)
+        val noLive = prefs.knowSessionsJson.isBlank() && age > 2 * 60 * 1000L
+        if (age < maxAgeMs(prefs) && prefs.knowSite.isNotBlank() && !noLive) return
         try { refresh(prefs) } catch (_: Exception) { /* keep the last copy */ }
     }
 
@@ -54,7 +59,7 @@ object CourseData {
                               catch (e: NotFound) { "" }      // no extra file yet = nothing extra
             ok++
         } catch (e: Exception) { last = e }
-        try { prefs.knowLive = liveRecords(); ok++ } catch (e: Exception) { last = e }
+        try { liveRecords(prefs); ok++ } catch (e: Exception) { last = e }   // on failure the last good live copy stays
         if (ok == 0) throw last ?: IOException("No knowledge source reachable")
         prefs.knowAt = System.currentTimeMillis()
         return ok
@@ -78,16 +83,18 @@ object CourseData {
         }
     }
 
-    // [P003] Live copy of the public course and timetable records: every field, written as plain text
-    private fun liveRecords(): String {
+    // [P003] Live copy of the public course records as plain text (every field). The sessions are saved as raw JSON
+    // (Timetable.kt works out the upcoming ones at prompt time). Nothing is saved unless BOTH downloads worked.
+    private fun liveRecords(prefs: Prefs) {
         val h = mapOf("apikey" to PUBLIC_KEY, "Authorization" to "Bearer $PUBLIC_KEY")
-        val sb = StringBuilder()
-        sb.append("--- LIVE TIMETABLE (upcoming sessions; session_date is the class start date; fees in cents) ---\n")
-        sb.append(recordsAsText(JSONArray(get(DB_URL + "sessions_public?select=*&order=session_date.asc", h))))
-        sb.append("\n--- LIVE COURSE RECORDS (fees in cents) ---\n")
-        sb.append(recordsAsText(JSONArray(get(
-            DB_URL + "courses?select=*&is_published=eq.true&is_archived=eq.false&order=display_order.asc", h))))
-        return sb.toString()
+        val sessions = get(DB_URL + "sessions_public?select=*&order=session_date.asc", h)
+        val courses = get(DB_URL + "courses?select=*&is_published=eq.true&is_archived=eq.false&order=display_order.asc", h)
+        val coursesArr = JSONArray(courses)
+        JSONArray(sessions)                                   // must be a valid list, else throw and keep the old copy
+        prefs.knowSessionsJson = sessions
+        prefs.knowCoursesJson = courses
+        prefs.knowLive = "--- LIVE COURSE RECORDS (fees in cents) ---\n" + recordsAsText(coursesArr)
+        prefs.knowLiveAt = System.currentTimeMillis()
     }
 
     // Every field of every record as "name: value" lines (no field is chosen or dropped, except technical ids)
@@ -112,9 +119,14 @@ object CourseData {
         prefs.context.assets.open("knowledge/svt-site.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
     } catch (_: Exception) { "" }
 
+    // The website text WITHOUT any session date (timetable page and SITE DATABASE sections removed), whatever copy it came from
+    private fun siteText(prefs: Prefs): String = Timetable.stripSnapshot(prefs.knowSite.ifBlank { bundled(prefs) })
+
     // All knowledge text (bundled site text if a live copy is not on the phone yet)
     fun allText(prefs: Prefs): String =
-        listOf(prefs.knowSite.ifBlank { bundled(prefs) }, prefs.knowLive, prefs.knowExtra, prefs.courseNotes)
+        listOf(siteText(prefs), Timetable.stripLiveText(prefs.knowLive),
+               Timetable.upcomingRecords(prefs.knowSessionsJson, prefs.knowLiveAt, System.currentTimeMillis(), Timetable.today()),
+               prefs.knowExtra, prefs.courseNotes)
             .filter { it.isNotBlank() }.joinToString("\n")
 
     // [P004] Everything the AI knows, as one block of text appended to its instructions
@@ -123,12 +135,13 @@ object CourseData {
         val tz = SimpleDateFormat("EEEE d MMMM yyyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("Africa/Dar_es_Salaam") }
         sb.append("\n\nTODAY (Tanzania time): ").append(tz.format(Date())).append("\n")
         sb.append("\n===== KNOWLEDGE BASE (the full text of the Sinnovate Institute website svt.ac.tz and extra notes) =====\n")
-        val site = prefs.knowSite.ifBlank { bundled(prefs) }
+        val site = siteText(prefs)
         if (site.isNotBlank()) sb.append(site.trim()).append("\n")
-        if (prefs.knowLive.isNotBlank()) {
-            val at = SleepSchedule.dateTime(prefs.knowAt, prefs)
-            sb.append("\n===== LIVE COPY OF THE WEBSITE'S COURSE AND TIMETABLE RECORDS (downloaded $at; if it differs from the page text above, this is newer) =====\n")
-                .append(prefs.knowLive.trim()).append("\n")
+        val live = Timetable.stripLiveText(prefs.knowLive)
+        if (live.isNotBlank()) {
+            val at = SleepSchedule.dateTime(if (prefs.knowLiveAt > 0L) prefs.knowLiveAt else prefs.knowAt, prefs)
+            sb.append("\n===== LIVE COPY OF THE WEBSITE'S COURSE RECORDS (downloaded $at; if it differs from the page text above, this is newer; contains no session dates) =====\n")
+                .append(live.trim()).append("\n")
         }
         if (prefs.knowExtra.isNotBlank()) {
             sb.append("\n===== EXTRA INFORMATION ADDED BY SINNOVATE (official; as reliable as the website) =====\n")
@@ -138,6 +151,9 @@ object CourseData {
             sb.append("\n===== EXTRA INFORMATION FROM THE OFFICER =====\n").append(prefs.courseNotes.trim()).append("\n")
         }
         sb.append("\n===== END OF KNOWLEDGE BASE =====\n")
+        // A059: the one and only place session dates come from (soonest upcoming date per course, from the live timetable)
+        sb.append(Timetable.forAi(prefs.knowSessionsJson, prefs.knowCoursesJson, prefs.knowLiveAt, System.currentTimeMillis(),
+            Timetable.today(), SleepSchedule.dateTime(prefs.knowLiveAt, prefs)))
         return sb.toString()
     }
 
@@ -145,5 +161,8 @@ object CourseData {
     fun status(prefs: Prefs): String =
         if (prefs.knowAt == 0L) "Knowledge not downloaded yet (using the copy inside the app)"
         else "Website text ${prefs.knowSite.length / 1000} KB · extra notes ${prefs.knowExtra.length / 1000} KB · updated " +
-            SleepSchedule.dateTime(prefs.knowAt, prefs)
+            SleepSchedule.dateTime(prefs.knowAt, prefs) + "\n" +
+            (if (Timetable.usable(prefs.knowSessionsJson, prefs.knowLiveAt, System.currentTimeMillis()))
+                "Live timetable: downloaded " + SleepSchedule.dateTime(prefs.knowLiveAt, prefs)
+             else "Live timetable: NOT available (session dates will not be given until it downloads)")
 }
