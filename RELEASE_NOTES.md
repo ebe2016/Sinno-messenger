@@ -1,3 +1,19 @@
+A066 – Phase 1 tidy-up: a one-tap fix for "Photo could not be read" on Home, an issue history, the teal / mint / amber colours on the new screens, and Back / TalkBack / large text / narrow-screen fixes.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Home → Needs attention: "Photo could not be read" now shows the cause and the date, and ONE button for the fix: "Open photo permission settings" or "Open WhatsApp storage settings" (or "Show the full reason" when there is no automatic fix), plus Dismiss. Group check problems have Show details and Dismiss. "Invites are running" has ⏹ Stop inviting.
+- Home → "Show old issues in history": a list of the problems SINNOGRAM reported (photo not read, Group check problems, Auto-reply errors), newest first, each marked Open (still on Home) or Old (dismissed, fixed or replaced). It keeps the last 60 and starts filling from this version; Back returns to Home.
+- Colours on the new screens: dark teal for the main buttons, pale mint for the selected Inbox list and selected bar button, amber with a darker amber text for things you can fix (all text checked for contrast).
+- Back button: from the history page it returns to Home, from Inbox / Actions to Home, and from Home it leaves the app as before.
+- TalkBack: the selected bar button is announced as selected, section titles are headings, Inbox buttons say which chat they belong to ("Draft reply, Maria"), and the Home cards say "Needs attention".
+- Large text and 360 dp wide screens: the Inbox / compact tab chips keep their size and scroll sideways instead of squeezing; the Inbox and Home buttons stack full width when the text is large (or the phone's font size is large); the bar's labels can use three lines.
+- Settings, chats, Waiting and Officer entries are untouched. Two new settings keys (the issue history and when you dismissed an issue) are added; nothing is renamed (checked by the upgrade test).
+- New test tools/test_tidy_a066.py.
+
+Package id and signing key are unchanged, so this installs over A065. The release file is SINNOGRAM_A066.apk (exactly one APK).
+
 A065 – New: the compact Actions panel on the small floating card and the half-screen panel (redesign, phase 1, step 3 – the last step of phase 1).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

@@ -147,6 +147,8 @@
   "invite_only_unsaved",
   "invite_via_wa_button",
   "invites_paused",
+  "issue_history",
+  "issues_dismissed",
   "keep_answered_h",
   "know_courses_json",
   "know_extra",
@@ -258,5 +260,5 @@
   "work_days_only"
  ],
  "signing_block_sha256": "5e2fab3b90cc978746eaca9b35c3c3f29bedc5cdc7dc6df24873c9c8dbbc6cdf",
- "version_code": 65
+ "version_code": 66
 }

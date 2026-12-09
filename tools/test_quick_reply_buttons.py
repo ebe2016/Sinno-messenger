@@ -40,7 +40,7 @@ ok("withOpenChat { screenReply(courseOnly = true) }" in B, "Send course link mus
 # pill contrast: primary is white on GREEN (same as other primary actions)
 pill = B[B.find("private fun pill"):B.find("private fun pill")+700]
 ok("setTextColor(if (primary) Color.WHITE else GREEN_DARK)" in pill, "pill text colours")
-ok("setColor(if (primary) GREEN else Color.WHITE)" in pill, "pill backgrounds")
+ok("setColor(if (primary) (if (dark) GREEN_DARK else GREEN) else Color.WHITE)" in pill, "pill backgrounds (A066: dark teal only when dark = true)")
 # no extra fade inside pill()
 ok("alpha" not in pill, "pill() itself must not fade its text")
 

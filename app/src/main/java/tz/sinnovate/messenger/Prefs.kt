@@ -441,7 +441,10 @@ class Prefs(ctx: Context) {
     // A049: what the last photo read did (shown on the Quick actions card), and the fix button to offer
     var photoStatusLine: String
         get() = str("photo_status_line", "")
-        set(v) { put("photo_status_line", v); put("photo_status_at", System.currentTimeMillis()) }
+        set(v) {
+            put("photo_status_line", v); put("photo_status_at", System.currentTimeMillis())
+            if (v.startsWith("Photo not read")) recordIssue(IssueLog.PHOTO, v, photoStatusFix)       // A066: history
+        }
     var photoStatusFix: String
         get() = str("photo_status_fix", "")
         set(v) = put("photo_status_fix", v)
@@ -723,7 +726,28 @@ class Prefs(ctx: Context) {
     val lastGroupCheckVersion: String
         get() = str("last_group_check_ver", "")
 
+    // A066: problems are also written to a short history (Home → Show old issues in history)
+    var issueHistory: String
+        get() = str("issue_history", "[]")
+        set(v) = put("issue_history", v)
+    var issuesDismissed: String
+        get() = str("issues_dismissed", "{}")
+        set(v) = put("issues_dismissed", v)
+    fun recordIssue(kind: String, text: String, fix: String = "") {
+        try {
+            issueHistory = IssueLog.toJson(IssueLog.add(IssueLog.parse(issueHistory),
+                IssueLog.Entry(System.currentTimeMillis(), kind, IssueLog.title(kind), text.take(400), fix)))
+        } catch (_: Exception) { }
+    }
+    fun dismissIssue(kind: String) {
+        val m = IssueLog.dismissedParse(issuesDismissed).toMutableMap()
+        m[kind] = System.currentTimeMillis()
+        issuesDismissed = IssueLog.dismissedToJson(m)
+    }
+    fun issueDismissedAt(kind: String): Long = IssueLog.dismissedParse(issuesDismissed)[kind] ?: 0L
+
     fun recordGroupCheckLine(line: String, version: String) {
+        if (StatusExplain.groupProblem(StatusExplain.splitGroupLine(line).what)) recordIssue(IssueLog.GROUP, line)
         put("last_group_check_line", line)
         put("last_group_check_at", System.currentTimeMillis())
         put("last_group_check_ver", version)
@@ -747,6 +771,7 @@ class Prefs(ctx: Context) {
         get() = str("auto_err_ver", "")
 
     fun recordAutoError(chat: String, text: String, version: String) {
+        recordIssue(IssueLog.AUTO, (if (chat.isNotBlank()) "$chat – " else "") + text)
         put("auto_err_chat", chat)
         put("auto_err_text", text)
         put("auto_err_at", System.currentTimeMillis())

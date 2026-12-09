@@ -87,5 +87,11 @@ object NavShell {
     fun resultsLine(today: Int, week: Int): String =
         "Today: $today repl" + (if (today == 1) "y" else "ies") + " sent · last 7 days: $week"
 
+    // A066: crowded = three tab chips would not fit well: a narrow screen (≈360 dp) or large text
+    fun crowded(screenWidthDp: Int, textSize: Float): Boolean = screenWidthDp < 400 || textSize >= 18f
+
+    // A066: under large text / big system font the three Inbox buttons stack instead of squeezing side by side
+    fun stackButtons(textSize: Float, fontScale: Float): Boolean = textSize >= 17f || fontScale >= 1.3f
+
     fun inboxBadge(unanswered: Int): String = if (unanswered <= 0) "" else if (unanswered > 99) "99+" else unanswered.toString()
 }

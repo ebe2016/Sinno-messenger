@@ -35,7 +35,7 @@ for h in ("stopInviting()", "withOpenChat { screenReply(courseOnly = false) }", 
     ok(h in comp, "reuses the existing handler: " + h)
 ok("compactView = ActionsSheet.VIEW_INBOX" in comp and "compactView = ActionsSheet.VIEW_MORE" in comp, "Inbox and More actions open inside the panel")
 ok("v.minHeight = dp(48)" in comp and "contentDescription" in comp, "buttons ≥ 48 dp with spoken names")
-ok('chip("‹ Actions", false)' in FB and "back.minHeight = dp(44)" in FB, "‹ Actions chip leads back")
+ok('chip("‹ Actions", false, mint = true)' in FB and "back.minHeight = dp(44)" in FB, "‹ Actions chip leads back")
 ok("compactView = ActionsSheet.VIEW_ACTIONS          // A065" in FB.split("private fun openPanel")[1][:300], "the panel always opens on Actions")
 ok("NavShell.TAB_QUICK -> ActionsSheet.VIEW_MORE" in FB, "drawer Quick actions / Officer / Waiting open the matching compact view")
 ok("ActionsSheet.VIEW_INBOX -> ActionsSheet.inboxTab(" in FB and "else -> NavShell.TAB_QUICK" in FB, "gear / Info follow the compact view")
