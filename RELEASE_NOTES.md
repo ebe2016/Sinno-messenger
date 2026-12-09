@@ -2,7 +2,7 @@ A061 – Fixed: the Save button under "Instructions for the AI" gave no sign tha
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
 
-What was wrong: the Save button did save the text, but the confirmation was easy to miss. The button text changed to "Saved" for only 1.2 seconds and then went back to "Save", the small "Saved" toast could be hidden by the keyboard, and there was no message under the button. So it looked as if nothing happened.
+What was wrong: we found no separate code path for the Steps view; the Save button uses the same code everywhere and does write the text. The confirmation was easy to miss. The button text changed to "Saved" for only 1.2 seconds and then went back to "Save", the small "Saved" toast could be hidden by the keyboard, and there was no message under the button. So it looked as if nothing happened.
 
 What changed:
 - After a successful save the button turns grey and says "Saved ✓", and a green "Saved ✓" line appears under the button. Both stay until you edit the text again. A "Saved ✓" toast is also shown, and the keyboard is closed so it is not covered.
