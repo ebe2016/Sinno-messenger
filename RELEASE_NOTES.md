@@ -1,3 +1,19 @@
+A064 – New: the Inbox – Waiting, Officer and Handled in one place, with Open chat, Draft reply and Mark handled / Resolve on every chat (redesign, phase 1, step 2).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new (app screen and full-height floating panel, under the Inbox button):
+- Three lists at the top of the Inbox: Waiting, Officer and Handled, each with its count. The Inbox button reopens the list you used last.
+- Waiting: every chat that still needs a reply has three buttons – Open chat (opens it in WhatsApp, as before), Draft reply (the AI writes a reply, you edit it, then it opens in WhatsApp ready to send – the same draft as on the Unanswered screen) and Mark handled. Swipe and Clear still work.
+- Officer: each hand-over shows what the customer asked and what the AI said, with Open chat, Draft reply and Resolve.
+- Handled (new): chats replied to, marked handled or whose Officer hand-over was resolved in the last 7 days, newest first (up to 50), with how and when. Tap one to open it. Nothing has to be cleared here; old ones simply drop off. A chat that writes again moves back to Waiting.
+- Mark handled and Resolve ask "Tap again" first when "Confirm before clearing" is on, like Clear.
+- The Inbox uses the same Waiting and Officer records as before; nothing is moved or renamed. Resolving an Officer item now also notes the time on that chat so it can be shown under Handled (a new field; old data is untouched – checked by the upgrade test).
+- The small floating card and the half-screen panel are unchanged.
+- New test tools/test_inbox_a064.py.
+
+Package id and signing key are unchanged, so this installs over A063. The release file is SINNOGRAM_A064.apk (exactly one APK).
+
 A063 – New: Home, Inbox and ＋ Actions at the bottom of the app (redesign, phase 1, step 1).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

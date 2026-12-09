@@ -24,6 +24,17 @@ import java.util.concurrent.Executors
 
 class UnansweredActivity : Activity() {
 
+    companion object {
+        // A064: Inbox → Draft reply: open this screen and start the AI draft for one chat (same draft flow as here)
+        const val EXTRA_DRAFT_KEY = "draft_key"
+        fun openDraft(ctx: android.content.Context, chatKey: String, officer: Boolean = false) {
+            val i = Intent(ctx, UnansweredActivity::class.java).putExtra(EXTRA_DRAFT_KEY, chatKey).putExtra("officer", officer)
+            if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+        }
+    }
+    private var draftKey: String? = null
+
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var store: ChatStore
     private lateinit var prefs: Prefs
@@ -46,11 +57,18 @@ class UnansweredActivity : Activity() {
         store = ChatStore(this)
         prefs = Prefs(this)
         officerTab = intent?.getBooleanExtra("officer", false) ?: false
+        draftKey = intent?.getStringExtra(EXTRA_DRAFT_KEY)
     }
 
     override fun onResume() {
         super.onResume()
         build()
+        // A064: started from Inbox → Draft reply: write the draft once
+        draftKey?.let { k ->
+            draftKey = null
+            val ch = store.chat(k)
+            if (ch != null) draft(ch) else Toast.makeText(this, "This chat has no saved messages to draft from", Toast.LENGTH_LONG).show()
+        }
     }
 
     // [P001] Build the list

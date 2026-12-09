@@ -33,7 +33,8 @@ class ChatStore(ctx: Context) {
         val group: Boolean, val firstSeen: Long, val lastInAt: Long, val answeredEver: Boolean,
         val reason: String, val imported: Boolean, val pending: List<WaitMsg>,
         val answeredAt: Long = 0L,
-        val repliedAt: Long = 0L          // A048: newest time a reply / "handled" was recorded; never cleared
+        val repliedAt: Long = 0L,         // A048: newest time a reply / "handled" was recorded; never cleared
+        val officerDoneAt: Long = 0L      // A064: when the Officer hand-over of this chat was resolved (Inbox → Handled)
     ) {
         val isNew: Boolean get() = !answeredEver
     }
@@ -145,7 +146,7 @@ class ChatStore(ctx: Context) {
         return Chat(o.getString("key"), o.optString("name"), o.optString("pkg"),
             o.optString("number").ifEmpty { null }, o.optBoolean("group"), o.optLong("firstSeen"),
             o.optLong("lastInAt"), o.optBoolean("answeredEver"), o.optString("reason"),
-            o.optBoolean("imported"), list, o.optLong("answeredAt"), o.optLong("repliedAt"))
+            o.optBoolean("imported"), list, o.optLong("answeredAt"), o.optLong("repliedAt"), o.optLong("officerDoneAt"))
     }
 
     private fun record(all: JSONObject, chatKey: String, name: String, pkg: String, group: Boolean): JSONObject {
@@ -399,7 +400,23 @@ class ChatStore(ctx: Context) {
     @Synchronized
     fun officerDone(chatKey: String) {
         val all = loadOfficer()
-        if (all.remove(chatKey) != null) officerFile.writeText(all.toString())
+        if (all.remove(chatKey) != null) {
+            officerFile.writeText(all.toString())
+            // A064: remember when it was resolved, so the Inbox can list it under Handled (additive field)
+            try {
+                val chats = loadAll()
+                chats.optJSONObject(chatKey)?.let { it.put("officerDoneAt", System.currentTimeMillis()); saveAll(chats) }
+            } catch (_: Exception) { }
+        }
+    }
+
+    // A064: Inbox → Handled (replied / marked handled / Officer resolved in the last days)
+    @Synchronized
+    fun handledRecent(now: Long = System.currentTimeMillis()): List<InboxLogic.Handled> {
+        val all = loadAll()
+        val list = mutableListOf<Chat>()
+        all.keys().forEach { k -> runCatching { list.add(toChat(all.getJSONObject(k))) } }
+        return InboxLogic.handled(list, { isUnanswered(it) }, now, Prefs(app).hideGroupFromWaiting(true))
     }
 
     // Newest first

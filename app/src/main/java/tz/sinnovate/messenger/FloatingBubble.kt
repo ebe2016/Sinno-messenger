@@ -1457,11 +1457,19 @@ class FloatingBubble(
             setPadding(0, 0, 0, dp(8))
         }
         val tabs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
+        // A064: on the bar screens the Inbox has three lists in this order: Waiting · Officer · Handled
+        val inboxBar = barShown && NavShell.itemFor(tabNow) == NavShell.INBOX
+        val handled = if (inboxBar) store.handledRecent() else emptyList()
+        val chipDefs = if (inboxBar) listOf(
+            NavShell.TAB_WAITING to (InboxLogic.segmentLabel(NavShell.TAB_WAITING, waitRed.size) to "tab_waiting"),
+            NavShell.TAB_OFFICER to (InboxLogic.segmentLabel(NavShell.TAB_OFFICER, off.size) to "tab_officer"),
+            NavShell.TAB_HANDLED to (InboxLogic.segmentLabel(NavShell.TAB_HANDLED, handled.size) to "tab_handled")
+        ) else listOf(
             "quick" to ("⚡ Quick actions" to "tab_quick"),
             "officer" to ("Officer (${off.size})" to "tab_officer"),
             "waiting" to ("Waiting (${waitRed.size})" to "tab_waiting")
-        ).filter { (id, _) -> !barShown || NavShell.itemFor(id) == NavShell.itemFor(tabNow) }.forEach { (id, pair) ->
+        ).filter { (id, _) -> !barShown || NavShell.itemFor(id) == NavShell.itemFor(tabNow) }
+        chipDefs.forEach { (id, pair) ->
             val (label, help) = pair
             val c = chip(label, tabNow == id) { setTab(id); listGearOpen = false; quickGear = null; setPanelFocusable(sleepNowOpen); SwipeRevealRow.closeOpen(); renderBody() }
             InfoMode.mark(c, help)
@@ -1479,7 +1487,8 @@ class FloatingBubble(
                     else toggleQuickGear(gid)
                 }
             }
-            cell.addView(g, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+            if (tabId != NavShell.TAB_HANDLED) cell.addView(g, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+            else c.setPadding(dp(6), dp(9), dp(6), dp(9))
             tabs.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         tabRow.addView(tabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1498,6 +1507,11 @@ class FloatingBubble(
                         onOpen = { WaOpen.open(host, o.number, o.pkg, null) },
                         onClear = { store.officerDone(o.key); renderBody() }
                     ))
+                    // A064: open the chat, draft a reply (AI, you edit) or resolve the escalation
+                    if (barShown) b.addView(inboxActions(
+                        "Open chat" to { WaOpen.open(host, o.number, o.pkg, null) },
+                        (if (store.chat(o.key) != null) "Draft reply" to { openApp { UnansweredActivity.openDraft(host, o.key, officer = true) } } else null),
+                        clearLabel = "Resolve", help = "inbox_resolve") { store.officerDone(o.key); renderBody() })
                 }
             }
             "waiting" -> {
@@ -1514,6 +1528,11 @@ class FloatingBubble(
                         onOpen = { ManualReplyWatch.open(host, ch) },
                         onClear = { store.noteAnswered(ch.key); renderBody() }
                     ))
+                    // A064: open the chat, review an AI draft, or mark it handled
+                    if (barShown && unanswered) b.addView(inboxActions(
+                        "Open chat" to { ManualReplyWatch.open(host, ch) },
+                        "Draft reply" to { openApp { UnansweredActivity.openDraft(host, ch.key) } },
+                        clearLabel = "Mark handled", help = "inbox_done") { store.noteAnswered(ch.key); renderBody() })
                     if (ch.reason.isNotBlank()) {
                         val why = text(ch.reason, size() - 2f, UiKit.reasonColor(unanswered), true).apply {
                             typeface = UiKit.reasonTypeface()
@@ -1529,9 +1548,62 @@ class FloatingBubble(
                     if (ch.group) b.addView(groupReplyActions(ch, unanswered))
                 }
             }
+            NavShell.TAB_HANDLED -> renderHandled(b, handled)
             else -> renderQuick(b)
         }
         applyInfoChrome()
+    }
+
+    // A064: one row of Inbox buttons under a chat (each ≥48 dp); the last one clears and asks to confirm
+    // when "confirm before clearing" is on (same as Clear / swipe)
+    private fun inboxActions(first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>?,
+                             clearLabel: String, help: String, onClear: () -> Unit): LinearLayout {
+        val rowV = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(28), 0, 0, dp(8))
+        }
+        fun btn(label: String): TextView = TextView(ctx).apply {
+            text = label
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 2f)
+            setTextColor(GREEN_DARK)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply { setColor(0xFFDDF3EC.toInt()); cornerRadius = dp(12).toFloat() }
+        }
+        val lp = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(6), 0) } }
+        val a = btn(first.first).apply { setOnClickListener { if (!InfoMode.on) first.second() } }
+        InfoMode.mark(a, "inbox_open")
+        rowV.addView(a, lp())
+        second?.let { (label, act) ->
+            val d = btn(label).apply { setOnClickListener { if (!InfoMode.on) act() } }
+            InfoMode.mark(d, "inbox_draft")
+            rowV.addView(d, lp())
+        }
+        val c = btn(clearLabel)
+        ConfirmClear.bind(c, prefs, clearLabel, overlayHint = !embedded) { onClear() }
+        InfoMode.mark(c, help)
+        rowV.addView(c, lp())
+        return rowV
+    }
+
+    // A064: Inbox → Handled: what was replied, marked handled or resolved in the last 7 days. Tap opens the chat.
+    private fun renderHandled(b: LinearLayout, list: List<InboxLogic.Handled>) {
+        if (list.isEmpty()) {
+            b.addView(text("Nothing handled in the last ${InboxLogic.HANDLED_DAYS} days.", size(), MUTED, false))
+            return
+        }
+        b.addView(text("Replied, marked handled or resolved in the last ${InboxLogic.HANDLED_DAYS} days. Tap to open the chat.",
+            size() - 2f, MUTED, false).apply { setPadding(0, 0, 0, dp(6)) })
+        val now = System.currentTimeMillis()
+        list.forEach { h ->
+            val r = row(h.name, "✓ " + h.how + " · " + InboxLogic.ago(now, h.at), { WaOpen.open(host, h.number, h.pkg, null) }, false)
+            r.minimumHeight = dp(48)
+            r.contentDescription = h.name + ", " + h.how + ", " + InboxLogic.ago(now, h.at)
+            InfoMode.mark(r, "tab_handled")
+            b.addView(r)
+        }
     }
 
     // [P011] Quick actions on the chat that is open in WhatsApp

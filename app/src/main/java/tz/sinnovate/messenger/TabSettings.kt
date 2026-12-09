@@ -70,10 +70,11 @@ object TabSettings {
 
     // A063: Home has no settings of its own; its gear opens the Quick actions settings as before
     fun filterForTab(tab: String?): String =
-        if (tab.isNullOrBlank() || tab == "home") FILTER_QUICK else tab
+        if (tab.isNullOrBlank() || tab == "home") FILTER_QUICK else if (tab == "handled") FILTER_WAITING else tab
 
     fun introKey(filterOrTab: String?): String = when (filterOrTab) {
         "home" -> "tab_home"
+        "handled" -> "tab_handled"
         FILTER_QUICK, "quick" -> "tab_quick"
         FILTER_OFFICER, "officer" -> "tab_officer"
         FILTER_WAITING, "waiting" -> "tab_waiting"

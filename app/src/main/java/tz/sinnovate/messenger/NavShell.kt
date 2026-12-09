@@ -21,6 +21,10 @@ object NavShell {
     const val TAB_QUICK = "quick"
     const val TAB_OFFICER = "officer"
     const val TAB_WAITING = "waiting"
+    const val TAB_HANDLED = "handled"          // A064: Inbox → Handled (bar screens only)
+
+    // A064: the Inbox lists, in the order shown
+    val INBOX_TABS = listOf(TAB_WAITING, TAB_OFFICER, TAB_HANDLED)
 
     val BAR = listOf(HOME, INBOX, ACTIONS)
 
@@ -42,19 +46,23 @@ object NavShell {
     // Which bar button a stored tab lights up
     fun itemFor(tab: String?): String = when (tab) {
         TAB_HOME -> HOME
-        TAB_OFFICER, TAB_WAITING -> INBOX
+        TAB_OFFICER, TAB_WAITING, TAB_HANDLED -> INBOX
         else -> ACTIONS
     }
 
     // Where a bar tap goes. Inbox reopens the list used last (Waiting first time).
     fun tabFor(item: String, lastInbox: String?): String = when (item) {
         HOME -> TAB_HOME
-        INBOX -> if (lastInbox == TAB_OFFICER) TAB_OFFICER else TAB_WAITING
+        INBOX -> if (lastInbox == TAB_OFFICER || lastInbox == TAB_HANDLED) lastInbox else TAB_WAITING
         else -> TAB_QUICK
     }
 
     // What the tab looks like where there is no bar (small card / half screen): Home there shows Quick actions
-    fun tabWithoutBar(tab: String?): String = if (tab == null || tab == TAB_HOME) TAB_QUICK else tab
+    fun tabWithoutBar(tab: String?): String = when (tab) {
+        null, TAB_HOME -> TAB_QUICK
+        TAB_HANDLED -> TAB_WAITING           // the small card / half screen keep their three chips
+        else -> tab
+    }
 
     // System Back on the app screen: Inbox / Actions go to Home first; on Home Back leaves the app as before
     fun backTarget(tab: String?, barShown: Boolean): String? =

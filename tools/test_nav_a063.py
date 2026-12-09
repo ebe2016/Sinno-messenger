@@ -39,7 +39,7 @@ ok(badge(0) == "" and badge(7) == "7" and badge(150) == "99+", "Inbox count badg
 
 # ---- source mirrors ----
 ok('fun showBar(embedded: Boolean, mode: String): Boolean = embedded || mode == "full"' in NS, "NavShell.showBar matches")
-ok("TAB_OFFICER, TAB_WAITING -> INBOX" in NS and "if (lastInbox == TAB_OFFICER) TAB_OFFICER else TAB_WAITING" in NS, "NavShell.itemFor / tabFor match")
+ok("TAB_OFFICER, TAB_WAITING, TAB_HANDLED -> INBOX" in NS and "if (lastInbox == TAB_OFFICER || lastInbox == TAB_HANDLED) lastInbox else TAB_WAITING" in NS, "NavShell.itemFor / tabFor match (A064: + Handled)")
 ok("if (barShown && tab != TAB_HOME) TAB_HOME else null" in NS, "NavShell.backTarget matches")
 ok("val BAR = listOf(HOME, INBOX, ACTIONS)" in NS and "Posts" not in NS.split("val BAR")[1].split("\n")[0], "bar has Home, Inbox, Actions only (Posts / Audience are later phases)")
 
@@ -55,7 +55,7 @@ for k in ("store.waitingUnanswered()", "store.officerList()", "AutoReplyLog.stat
 ok("prefs.inboxTab = id" in FB and "fun setTab(id: String)" in FB, "Officer / Waiting remembered for Inbox")
 ok("home?.navBack() == true" in MA and "InfoMode.consumeBack()" in MA, "MainActivity Back goes through the shell")
 ok('str("panel_tab", "home")' in PR and 'str("inbox_tab", "waiting")' in PR, "new installs open on Home; stored tabs kept; inbox_tab added")
-ok('if (tab.isNullOrBlank() || tab == "home") FILTER_QUICK else tab' in TS and '"home" -> "tab_home"' in TS, "Home gear opens Quick actions settings; Info intro for Home")
+ok('if (tab.isNullOrBlank() || tab == "home") FILTER_QUICK else' in TS and '"home" -> "tab_home"' in TS, "Home gear opens Quick actions settings; Info intro for Home")
 for k in ("tab_home", "nav_bar", "nav_home", "nav_inbox", "nav_actions", "home_auto", "home_waiting", "home_officer", "home_alerts", "home_results"):
     ok(HT.count('"%s" to' % k) == 2, "help + title for " + k)
 # group rule untouched
