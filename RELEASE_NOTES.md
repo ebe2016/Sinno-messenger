@@ -1,3 +1,23 @@
+A062 – Fixed: the group invite message. The Preview now follows what you type (message AND link), the Save button shows saved / edited everywhere the invite is edited, and WhatsApp's "Follow this link to join my WhatsApp group:" sentence no longer goes out in invitations.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What was wrong:
+- 1. Preview did not update as you typed: it only listened to the message box. The link in the preview was always the link saved earlier, so typing or fixing the link changed nothing.
+- 2. Save did not show saved or edited: the Save button on the floating panel's Group check (Save group options) had no saved / edited state at all, and when a save was refused (for example a missing group name) it only flashed a short message, so the button looked unchanged and ✔ Done later said "Fix this section first".
+- 3. The sent message showed old text: "Follow this link to join my WhatsApp group: https://chat.whatsapp.com/…?s=sh&p=a&iam=2" is the sentence WhatsApp copies with "Share invite link". It had been pasted into the group's link box, so it was saved as part of the link and was put into every invitation (and the preview showed it, because the preview used the saved link). Also, an older open copy of a Save (Settings page, floating panel or gear) wrote every box back, so it could put an older message or link back over a newer one.
+
+What changed:
+- The Preview is rebuilt on every key from the live message box and the live link box.
+- A link is now only the web address: if you paste WhatsApp's whole sentence, only https://chat.whatsapp.com/CODE is kept (the share tracking part ?s=sh&p=a&iam=2 is dropped). This is applied when you Save, when a group is added or edited, and again when the invitation text is built, so an old saved link is sent clean too. Saved text in the link box is shown cut down after Save.
+- The invitation is still built in one place from the one saved message (and the one-group-per-person rule is unchanged: an automatic invitation carries ONE group link).
+- Group check on the floating panel now uses the same Save button as Settings: grey "Saved ✓" when saved, green when you edit the group choice, link, message or either delay, keyboard closes on Save, "No changes to save" when nothing changed. A live Preview is also shown there.
+- A refused save now says why, in red under the button (and as a toast): no group name, or a link that is not a web address.
+- Save writes only the boxes you changed, so an older open copy can no longer put an old message or link back.
+- New tests: tools/test_invite_a062.py and tools/test_upgrade_keeps_data.py (the upgrade check, run in every version and in the build: installing over the previous version keeps settings, chat history and Waiting entries; no renamed settings keys without a migration, no destructive database changes, same package and signing key).
+
+Package id and signing key are unchanged, so this installs over A061. The release file is SINNOGRAM_A062.apk (exactly one APK).
+
 A061 – Fixed: the Save button under "Instructions for the AI" gave no sign that it saved (it stayed green and no "Saved" message appeared).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

@@ -55,8 +55,28 @@ object GroupList {
         return t.substringBefore(" ").ifBlank { t }
     }
 
+    // A062: the link a customer gets is ONLY the URL. WhatsApp's "Share invite link" copies a whole sentence
+    // ("Follow this link to join my WhatsApp group: https://chat.whatsapp.com/CODE?s=sh&p=a&iam=2"); when that was
+    // pasted into the link box the sentence went out inside every invitation. The first web address in the text
+    // is kept (for chat.whatsapp.com without the share tracking query); text without any address is kept as typed.
+    private val URL_RX = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+    fun cleanLink(raw: String): String {
+        val t = raw.trim()
+        val m = URL_RX.find(t) ?: return t
+        val u = m.value.trimEnd('.', ',', ';', ':', ')', ']', '!', '?')
+        return if (u.contains("://chat.whatsapp.com/", ignoreCase = true)) u.substringBefore("?").substringBefore("#") else u
+    }
+
+    // A062: the groups as the preview shows them while typing: the first ticked group's link is the text now in the
+    // link box (not only the saved one). Nothing ticked yet: the link box alone makes one group.
+    fun withLiveLink(all: List<Group>, ticked: List<Group>, live: String): List<Group> {
+        val primary = primary(all)
+        if (ticked.isEmpty()) return if (live.isBlank()) emptyList() else listOf(Group("live", "", live, true))
+        return ticked.map { if (primary != null && it.id == primary.id) it.copy(link = live) else it }
+    }
+
     fun inviteText(template: String, firstName: String, groups: List<Group>): String {
-        val links = withLink(groups)
+        val links = withLink(groups).map { it.copy(link = cleanLink(it.link)) }.filter { it.link.isNotBlank() }
         val linkText = when (links.size) {
             0 -> ""
             1 -> links[0].link
@@ -85,9 +105,9 @@ object GroupList {
     }
 
     fun add(gs: List<Group>, name: String, link: String): List<Group> =
-        if (name.isBlank()) gs else gs + Group(newId(gs), name.trim(), link.trim(), true)
+        if (name.isBlank()) gs else gs + Group(newId(gs), name.trim(), cleanLink(link), true)
     fun edit(gs: List<Group>, id: String, name: String, link: String): List<Group> =
-        gs.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }, link = link.trim()) else it }
+        gs.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }, link = cleanLink(link)) else it }
     fun remove(gs: List<Group>, id: String): List<Group> = gs.filter { it.id != id }
     fun tick(gs: List<Group>, id: String, on: Boolean): List<Group> =
         gs.map { if (it.id == id) it.copy(selected = on) else it }

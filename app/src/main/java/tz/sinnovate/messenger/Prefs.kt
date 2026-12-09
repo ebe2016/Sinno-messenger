@@ -396,11 +396,12 @@ class Prefs(ctx: Context) {
     var groupInviteLink: String
         get() = GroupList.primary(inviteGroups)?.link ?: str("group_invite_link", "")
         set(v) {
-            put("group_invite_link", v.trim())
+            val clean = GroupList.cleanLink(v)      // A062: only the web address, never WhatsApp's share sentence
+            put("group_invite_link", clean)
             val gs = inviteGroups
             val p = GroupList.primary(gs)
-            inviteGroups = if (p == null) GroupList.migrate(GroupFlow.canonicalGroup(str("group_check_name", "")), v)
-            else GroupList.edit(gs, p.id, p.name, v)
+            inviteGroups = if (p == null) GroupList.migrate(GroupFlow.canonicalGroup(str("group_check_name", "")), clean)
+            else GroupList.edit(gs, p.id, p.name, clean)
         }
     var groupInviteTemplate: String
         get() = str("group_invite_tpl", DEFAULT_INVITE).let { if (it == OLD_DEFAULT_INVITE) DEFAULT_INVITE else it }

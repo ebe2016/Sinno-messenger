@@ -42,6 +42,10 @@ jobs:
           [ "$C" -eq "$EXPECT" ] || { echo "versionCode $C should be $EXPECT for $V"; exit 1; }
           echo "version $V -> versionCode $C OK"
 
+      # Upgrade check (every version): installing over the previous one must keep settings, chat history and Waiting entries
+      - name: Upgrade check (data survives an update)
+        run: python3 tools/test_upgrade_keeps_data.py
+
       # The Android SDK is already installed on GitHub's ubuntu runners (ANDROID_HOME is set)
       - name: Build APK
         run: |

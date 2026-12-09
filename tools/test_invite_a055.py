@@ -261,7 +261,7 @@ ok(preview("Hello {name} {link}", TWO) == sent_text("Hello {name} {link}", "+255
 ok(preview(DEFAULT_TPL, [("G", "")]).startswith("Habari") , "group without a link adds no link text")
 IP, SETA = R("InvitePreview.kt"), R("SettingsActivity.kt")
 ok("GroupList.inviteText(template, GroupList.firstName(title)" in IP and "InvitePreview.build(prefs.groupInviteTemplate, p.name, withLinks)" in GC, "preview and send use the same InvitePreview.build")
-ok('"+255 753 676 696"' in IP and "InvitePreview.view(ctx, tpl)" in R("QuickGearPanels.kt") and "InvitePreview.view(this, tpl)" in SETA, "live preview box under the invite text editor (both gear panels)")
+ok('"+255 753 676 696"' in IP and "InvitePreview.view(ctx, tpl," in R("QuickGearPanels.kt") and "InvitePreview.view(this, tpl," in SETA, "live preview box under the invite text editor (both gear panels)")
 ok("afterTextChanged" in IP and 'InfoMode.mark(v, "invite_preview")' in IP and HT.count('"invite_preview" to') == 2, "preview updates while typing; Info help + title")
 ok("alwaysAsk" in GC and GC.index("if (alwaysAsk || prefs.askBeforeInvite)") < GC.index("a11y.fillAndSend(msg, true"), "preview is shown before anything is typed")
 ok(GC.split("fun sendInviteNow(")[1].split("Thread({")[0].count("alwaysAsk = true") == 1 and GC.count("alwaysAsk = true") == 1, "manual Send invite now always previews; automatic does not")

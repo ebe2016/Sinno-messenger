@@ -196,6 +196,13 @@ class SectionSave(private val ctx: Context) {
         st.visibility = View.VISIBLE
     }
 
+    // [A062] A save that cannot be done says why, in red under the button (and as a toast), instead of silently
+    // staying green. Call it from onSave right before returning false.
+    fun fail(why: String) {
+        showStatus(why, ok = false)
+        Toast.makeText(ctx, why, Toast.LENGTH_LONG).show()
+    }
+
     private fun hideStatus() {
         status?.visibility = View.GONE
     }

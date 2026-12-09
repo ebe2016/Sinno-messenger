@@ -3389,13 +3389,16 @@ class FloatingBubble(
             addView(rb2); addView(rb1); addView(rbC)
         }
         box.addView(radios)
+        val save = SectionSave(ctx)                    // A062: the same Saved / edited states as in Settings
+        fun which() = if (rb2.isChecked) "g2" else if (rb1.isChecked) "g1" else "custom"
+        save.track("which", which())
         val name = EditText(ctx).apply {
             hint = "Custom group name (exact, as shown in WhatsApp)"
             setText(if (!isG1 && !isG2) cur else "")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size() - 1f)
             isEnabled = rbC.isChecked
         }
-        radios.setOnCheckedChangeListener { _, _ -> name.isEnabled = rbC.isChecked }
+        radios.setOnCheckedChangeListener { _, _ -> name.isEnabled = rbC.isChecked; save.set("which", which()) }
         box.addView(name)
         box.addView(text("The name must match the group's row in WhatsApp's Add to groups list exactly. My status is never selected.", size() - 2f, MUTED, false))
         val link = EditText(ctx).apply {
@@ -3413,6 +3416,8 @@ class FloatingBubble(
             minLines = 2
         }
         box.addView(tpl)
+        box.addView(text(InvitePreview.HEADING, size() - 2f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
+        box.addView(InvitePreview.view(ctx, tpl, { GroupList.selected(prefs.inviteGroups) }, link, { prefs.inviteGroups }))
         val dmin = EditText(ctx).apply {
             hint = "Delay min (s)"
             setText(prefs.groupDelayMin.toString())
@@ -3430,25 +3435,32 @@ class FloatingBubble(
         delays.addView(dmax, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         box.addView(text("Delay between contacts (seconds, randomised)", size() - 2f, MUTED, false).apply { setPadding(0, dp(6), 0, 0) })
         box.addView(delays)
-        box.addView(pill("Save group options", true) {
+        val linkInit = link.text.toString()
+        val tplInit = tpl.text.toString()
+        save.watch("name", name, "bubble_group_name").watch("link", link, "bubble_group_link").watch("tpl", tpl, "bubble_group_tpl")
+            .watch("dmin", dmin, "bubble_group_dmin").watch("dmax", dmax, "bubble_group_dmax")
+        box.addView(save.button {
             val chosen = when {
                 rb2.isChecked -> GroupFlow.GROUP_2
                 rb1.isChecked -> GroupFlow.GROUP_1
                 else -> name.text.toString().trim()
             }
             if (chosen.isBlank() || GroupFlow.isStatusRow(chosen)) {
-                toast("Type a valid group name (not My status)")
-                return@pill
+                save.fail("Not saved: type a valid group name (not My status)")
+                return@button false
+            }
+            val newLink = link.text.toString()
+            if (newLink != linkInit && newLink.isNotBlank() && !GroupList.cleanLink(newLink).startsWith("http", ignoreCase = true)) {
+                save.fail("Not saved: the invite link must be a web address (https://chat.whatsapp.com/…)")
+                return@button false
             }
             prefs.groupCheckName = chosen
-            prefs.groupInviteLink = link.text.toString()
-            prefs.groupInviteTemplate = tpl.text.toString()
+            // A062: only the boxes that were changed are written (an older open copy never puts old text back)
+            if (newLink != linkInit) { prefs.groupInviteLink = newLink; link.setText(prefs.groupInviteLink) }
+            if (tpl.text.toString() != tplInit) prefs.groupInviteTemplate = tpl.text.toString()
             prefs.groupDelayMin = dmin.text.toString().toIntOrNull() ?: 8
             prefs.groupDelayMax = dmax.text.toString().toIntOrNull() ?: 12
-            groupGearOpen = false
-            setPanelFocusable(false)
-            toast("Saved – default group: ${prefs.groupCheckName}")
-            renderBody()
+            true
         })
         val g = prefs.groupCheckName
         if (g.isNotBlank()) {

@@ -30,20 +30,28 @@ object InvitePreview {
         return if (GroupList.withLink(ticked).isEmpty()) "$body\n(no ticked group has an invite link yet)" else body
     }
 
-    fun view(ctx: Context, tpl: EditText, ticked: () -> List<GroupList.Group>): TextView {
+    // A062: `link` (when the screen has a link box) makes the preview follow what is typed there too, and the
+    // text of the preview is recomputed from the live boxes on EVERY key (before, it only followed the message box
+    // and always used the link saved earlier).
+    fun view(ctx: Context, tpl: EditText, ticked: () -> List<GroupList.Group>, link: EditText? = null,
+             all: () -> List<GroupList.Group> = { emptyList() }): TextView {
         val v = TextView(ctx)
         v.setTextColor(UiKit.INK)
         v.textSize = UiKit.textSize(ctx) - 1f
         v.setPadding(UiKit.dp(ctx, 10), UiKit.dp(ctx, 8), UiKit.dp(ctx, 10), UiKit.dp(ctx, 8))
         v.setBackgroundColor(0xFFEFF7F1.toInt())
         v.setTextIsSelectable(true)
-        fun paint() { v.text = sample(tpl.text.toString(), ticked()) }
+        fun groups(): List<GroupList.Group> =
+            if (link == null) ticked() else GroupList.withLiveLink(all(), ticked(), link.text.toString())
+        fun paint() { v.text = sample(tpl.text.toString(), groups()) }
         paint()
-        tpl.addTextChangedListener(object : TextWatcher {
+        val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { paint() }
             override fun afterTextChanged(s: Editable?) { paint() }
-        })
+        }
+        tpl.addTextChangedListener(watcher)
+        link?.addTextChangedListener(watcher)
         InfoMode.mark(v, "invite_preview")
         return v
     }

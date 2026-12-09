@@ -392,14 +392,16 @@ class QuickGearPanels(
             GroupList.withLink(GroupList.selected(groups)).isEmpty()) {
             box.addView(UiKit.label(ctx, "Add the group invite link — required to send an invite.", 0.9f, true, UiKit.RED))
         }
-        val tpl = UiKit.input(ctx, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
+        val tplInit = prefs.groupInviteTemplate
+        val tpl = UiKit.input(ctx, "Invite message ({name} {link})", tplInit, lines = 2)
         save.watch("tpl", tpl, "qg_group_tpl")
         box.addView(UiKit.sectionHeading(ctx, "Invite message (the links of all ticked groups go in {link})"))
         box.addView(tpl)
         box.addView(UiKit.sectionHeading(ctx, InvitePreview.HEADING))
-        box.addView(InvitePreview.view(ctx, tpl) { GroupList.selected(groups) })
+        box.addView(InvitePreview.view(ctx, tpl, { GroupList.selected(prefs.inviteGroups) }))
         val btn = save.button {
-            prefs.groupInviteTemplate = tpl.text.toString()
+            // A062: written only when this box was changed (an older open copy never puts old text back)
+            if (tpl.text.toString() != tplInit) prefs.groupInviteTemplate = tpl.text.toString()
             true
         }
         footer(box, id, btn, save)

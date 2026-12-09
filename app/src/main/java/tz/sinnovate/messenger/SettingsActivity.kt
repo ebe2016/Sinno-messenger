@@ -1215,8 +1215,8 @@ class SettingsActivity : Activity() {
                     android.widget.Toast.makeText(this, "Paste the invite link, then tap Save invite link.", android.widget.Toast.LENGTH_LONG).show()
                     return@button
                 }
-                link.setText(v)
                 prefs.groupInviteLink = v
+                link.setText(prefs.groupInviteLink)      // A062: shows the stored address (a pasted sentence is cut down to the link)
                 android.widget.Toast.makeText(this, "Invite link saved", android.widget.Toast.LENGTH_SHORT).show()
                 refreshInviteWarn()
             })
@@ -1247,7 +1247,9 @@ class SettingsActivity : Activity() {
         InfoMode.mark(whichDd, "group_default_dropdown")
         card.addView(whichDd)
         card.addView(name)
-        val tpl = UiKit.input(this, "Invite message ({name} {link})", prefs.groupInviteTemplate, lines = 2)
+        val tplInit = prefs.groupInviteTemplate
+        val linkInit = link.text.toString()
+        val tpl = UiKit.input(this, "Invite message ({name} {link})", tplInit, lines = 2)
         val dmin = UiKit.input(this, "Delay min (s)", prefs.groupDelayMin.toString(), number = true)
         val dmax = UiKit.input(this, "Delay max (s)", prefs.groupDelayMax.toString(), number = true)
         track.watch("link", link, "group_link").watch("tpl", tpl, "group_tpl").watch("dmin", dmin, "group_dmin").watch("dmax", dmax, "group_dmax")
@@ -1256,7 +1258,7 @@ class SettingsActivity : Activity() {
         card.addView(UiKit.sectionHeading(this, "Invite message ({name} {link})"))
         card.addView(tpl)
         card.addView(UiKit.sectionHeading(this, InvitePreview.HEADING))
-        card.addView(InvitePreview.view(this, tpl) { GroupList.selected(prefs.inviteGroups) })
+        card.addView(InvitePreview.view(this, tpl, { GroupList.selected(prefs.inviteGroups) }, link, { prefs.inviteGroups }))
         card.addView(UiKit.sectionHeading(this, "Delay between contacts (seconds, randomised)"))
         val delays = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
         delays.addView(dmin, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -1273,12 +1275,22 @@ class SettingsActivity : Activity() {
                 else -> name.text.toString().trim()
             }
             if (group.isBlank() || GroupFlow.isStatusRow(group)) {
-                Toast.makeText(this, "Type a valid group name (not My status)", Toast.LENGTH_SHORT).show()
+                track.fail("Not saved: type a valid group name (not My status)")
+                return@button false
+            }
+            if (link.text.toString() != linkInit && link.text.toString().isNotBlank() &&
+                !GroupList.cleanLink(link.text.toString()).startsWith("http", ignoreCase = true)) {
+                track.fail("Not saved: the invite link must be a web address (https://chat.whatsapp.com/…)")
                 return@button false
             }
             prefs.groupCheckName = group
-            prefs.groupInviteLink = link.text.toString()
-            prefs.groupInviteTemplate = tpl.text.toString()
+            // A062: only the boxes that were changed are written, so a copy of this page that was opened earlier
+            // can never put its old link or old message back over a newer saved one
+            if (link.text.toString() != linkInit) {
+                prefs.groupInviteLink = link.text.toString()
+                link.setText(prefs.groupInviteLink)      // the box now shows exactly what is stored (just the address)
+            }
+            if (tpl.text.toString() != tplInit) prefs.groupInviteTemplate = tpl.text.toString()
             prefs.groupDelayMin = num(dmin, 8)
             prefs.groupDelayMax = num(dmax, 12)
             refreshInviteWarn()
