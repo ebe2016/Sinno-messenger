@@ -1,3 +1,21 @@
+A065 – New: the compact Actions panel on the small floating card and the half-screen panel (redesign, phase 1, step 3 – the last step of phase 1).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new (small floating card and half-screen panel):
+- The three tab chips (Quick actions, Officer, Waiting) are replaced by one compact Actions panel:
+  - Current chat: the chat open in WhatsApp (or the last chat, which is brought back when you tap an action).
+  - A one-line status (Auto-reply, sleeping, or an error – tap it for the details or settings, as before).
+  - Then the actions as large buttons (at least 48 dp): Draft reply (in Automatic send mode it says "SINNO reply (sends)"), Send course link, Inbox (Waiting and Officer counts), More actions and Open SINNOGRAM. In a WhatsApp chat the reply and course-link buttons come first.
+  - While invites run, ⏹ Stop inviting is always on top.
+- Inbox opens the Waiting and Officer lists inside the panel, so you can open a chat without leaving WhatsApp (Handled is in the app's Inbox). More actions shows all the quick actions you had before (Reply now, pause AI for this chat, sleep, group check, status). "‹ Actions" goes back.
+- Every button does exactly what it did before (same reply, course link, stop, lists and group checks); only the layout is new. The buttons hidden under "Which quick actions are shown" stay hidden.
+- The panel always opens on Actions. The app screen and the full-height panel keep Home · Inbox · ＋ Actions (A063–A064).
+- Settings, chats, Waiting and Officer entries are unchanged (checked by the upgrade test).
+- New test tools/test_actions_a065.py.
+
+Package id and signing key are unchanged, so this installs over A064. The release file is SINNOGRAM_A065.apk (exactly one APK).
+
 A064 – New: the Inbox – Waiting, Officer and Handled in one place, with Open chat, Draft reply and Mark handled / Resolve on every chat (redesign, phase 1, step 2).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

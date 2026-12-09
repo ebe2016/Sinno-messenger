@@ -274,6 +274,8 @@ class FloatingBubble(
     private var page: String? = null              // sleep, stats, hours, about (null = the tabs)
     // A063: bottom bar (Home · Inbox · ＋ Actions) on the app screen and the full-height panel
     private var barShown = false
+    // A065: what the compact panel (small card / half screen) shows: its Actions, the Inbox or More actions
+    private var compactView = ActionsSheet.VIEW_ACTIONS
     private var navBar: LinearLayout? = null
     private var shellView: FrameLayout? = null
     private var headView: View? = null
@@ -1067,6 +1069,7 @@ class FloatingBubble(
 
     // [P005] The panel
     private fun openPanel(keepIcon: Boolean = false) {
+        compactView = ActionsSheet.VIEW_ACTIONS          // A065: the compact panel always opens on its Actions
         if (!keepIcon) {
             bubbleView?.let { try { wm.removeView(it) } catch (_: Exception) { } }
             bubbleView = null; badge = null; bubbleCircle = null; bubbleMoon = null
@@ -1447,6 +1450,8 @@ class FloatingBubble(
         page?.let { renderPage(b, it); return }
         val tabNow = shownTab()
         if (tabNow == NavShell.TAB_HOME) { renderHome(b); applyInfoChrome(); return }
+        // A065: the small card / half screen open on the compact Actions panel (no tab chips)
+        if (!barShown && compactView == ActionsSheet.VIEW_ACTIONS) { renderCompact(b); applyInfoChrome(); return }
 
         val off = store.officerList()
         val wait = store.waiting()
@@ -1468,7 +1473,15 @@ class FloatingBubble(
             "quick" to ("⚡ Quick actions" to "tab_quick"),
             "officer" to ("Officer (${off.size})" to "tab_officer"),
             "waiting" to ("Waiting (${waitRed.size})" to "tab_waiting")
-        ).filter { (id, _) -> !barShown || NavShell.itemFor(id) == NavShell.itemFor(tabNow) }
+        ).filter { (id, _) -> NavShell.itemFor(id) == NavShell.itemFor(tabNow) }
+        // A065: compact panel: a "‹ Actions" chip leads back to the Actions panel
+        if (!barShown) {
+            val back = chip("‹ Actions", false) { compactView = ActionsSheet.VIEW_ACTIONS; quickGear = null; SwipeRevealRow.closeOpen(); renderBody() }
+            back.minHeight = dp(44)
+            back.contentDescription = "Back to Actions"
+            InfoMode.mark(back, "compact_back")
+            tabs.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(2), 0, dp(4), 0) })
+        }
         chipDefs.forEach { (id, pair) ->
             val (label, help) = pair
             val c = chip(label, tabNow == id) { setTab(id); listGearOpen = false; quickGear = null; setPanelFocusable(sleepNowOpen); SwipeRevealRow.closeOpen(); renderBody() }
@@ -1586,6 +1599,66 @@ class FloatingBubble(
         InfoMode.mark(c, help)
         rowV.addView(c, lp())
         return rowV
+    }
+
+    // A065: the compact Actions panel (small floating card and half screen): current chat first, then the actions.
+    // Every button calls the handler that already exists; only the layout is new.
+    private fun renderCompact(b: LinearLayout) {
+        val a11y = WaAccessibilityService.instance
+        val open = a11y?.readOpenChat()
+        val rem = WaAccessibilityService.rememberedChat()?.first
+        val chatLine = text(ActionsSheet.chatLine(open?.name, rem), size() + 0.5f, if (open != null) GREEN_DARK else MUTED, true).apply {
+            setPadding(dp(4), 0, 0, dp(2))
+        }
+        InfoMode.mark(chatLine, "compact_chat")
+        b.addView(chatLine)
+        if (a11y == null) {
+            b.addView(pill("Turn on accessibility", true) {
+                startAct(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+        }
+        // one short status line (tap for the details / settings as before)
+        val st = AutoReplyLog.statusLine(ctx, prefs, store)
+        val sleepNote = SleepSchedule.skipNote(prefs)
+        val stLine = text((sleepNote ?: st), size() - 2f, if (sleepNote != null || st.contains("Error:")) RED else MUTED, false).apply {
+            setPadding(dp(4), 0, 0, dp(6)); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { if (st.contains("Error:") && prefs.lastAutoErrorText.isNotBlank()) showAutoErrorSheet() else openGear("send") }
+        }
+        InfoMode.mark(stLine, "auto_reply_status")
+        b.addView(stLine)
+        val running = GroupAddAfterReply.workActive(ctx) || groupCheck?.running == true
+        val waitN = store.waitingUnanswered().size
+        val offN = store.officerList().size
+        ActionsSheet.items(open != null, running, prefs.quickAction("reply"), prefs.quickAction("course")).forEach { id ->
+            val label = if (id == ActionsSheet.REPLY && quickBusy) "Writing…" else ActionsSheet.label(id, waitN, offN, prefs.autoSendScreen)
+            val primary = id == ActionsSheet.REPLY || id == ActionsSheet.STOP
+            val v = pill(label, primary) {
+                when (id) {
+                    ActionsSheet.STOP -> stopInviting()
+                    ActionsSheet.REPLY -> withOpenChat { screenReply(courseOnly = false) }
+                    ActionsSheet.COURSE -> withOpenChat { screenReply(courseOnly = true) }
+                    ActionsSheet.INBOX -> { compactView = ActionsSheet.VIEW_INBOX; renderBody() }
+                    ActionsSheet.MORE -> { compactView = ActionsSheet.VIEW_MORE; renderBody() }
+                    else -> openFullScreen()
+                }
+            }
+            v.minHeight = dp(48)
+            v.contentDescription = label.replace(Regex("^[^A-Za-z]+"), "")
+            if (id == ActionsSheet.STOP) v.background = GradientDrawable().apply { setColor(RED); cornerRadius = dp(12).toFloat() }
+            if (id == ActionsSheet.REPLY || id == ActionsSheet.COURSE) styleQuickAction(v, busy = quickBusy)
+            InfoMode.mark(v, when (id) {
+                ActionsSheet.STOP -> "stop_inviting"
+                ActionsSheet.REPLY -> "reply"
+                ActionsSheet.COURSE -> "course"
+                ActionsSheet.INBOX -> "compact_inbox"
+                ActionsSheet.MORE -> "compact_more"
+                else -> "compact_open_app"
+            })
+            b.addView(v)
+            if (id == ActionsSheet.COURSE || (id == ActionsSheet.REPLY && !prefs.quickAction("course"))) {
+                if (open == null && a11y != null) noChatHint(b)
+            }
+        }
     }
 
     // A064: Inbox → Handled: what was replied, marked handled or resolved in the last 7 days. Tap opens the chat.
@@ -3827,7 +3900,11 @@ class FloatingBubble(
 
     // --- navigation ---
     // A063: the tab shown now. Without the bottom bar (small card / half screen) Home shows Quick actions.
-    private fun shownTab(): String = if (barShown) prefs.panelTab.ifBlank { NavShell.TAB_HOME } else NavShell.tabWithoutBar(prefs.panelTab)
+    // A065: the compact panel shows Quick actions under "More actions" and Waiting / Officer under "Inbox".
+    private fun shownTab(): String = if (barShown) prefs.panelTab.ifBlank { NavShell.TAB_HOME } else when (compactView) {
+        ActionsSheet.VIEW_INBOX -> ActionsSheet.inboxTab(if (prefs.panelTab == NavShell.TAB_OFFICER || prefs.panelTab == NavShell.TAB_WAITING) prefs.panelTab else prefs.inboxTab)
+        else -> NavShell.TAB_QUICK
+    }
 
     // A063: one place that changes the tab; Officer / Waiting are remembered so Inbox reopens the same list
     private fun setTab(id: String) {
@@ -3957,6 +4034,12 @@ class FloatingBubble(
     private fun goTab(id: String) {
         val was = gearOpen || page != null
         gearOpen = false; page = null
+        // A065: on the compact panel the drawer's Quick actions / Officer / Waiting open the matching view
+        if (!barShown) compactView = when (id) {
+            NavShell.TAB_QUICK -> ActionsSheet.VIEW_MORE
+            NavShell.TAB_OFFICER, NavShell.TAB_WAITING, NavShell.TAB_HANDLED -> ActionsSheet.VIEW_INBOX
+            else -> ActionsSheet.VIEW_ACTIONS
+        }
         setTab(id)
         listGearOpen = false
         SwipeRevealRow.closeOpen()

@@ -48,7 +48,7 @@ ok("barShown = NavShell.showBar(embedded, m)" in FB and "root.addView(bar," in F
 ok("ins.systemWindowInsetBottom" in FB, "bar stays above Android's navigation buttons")
 ok("minHeight = dp(52)" in FB and "contentDescription = NavShell.label(item)" in FB, "bar buttons: ≥48 dp and spoken names (TalkBack)")
 ok("if (tabNow == NavShell.TAB_HOME) { renderHome(b)" in FB, "Home page rendered for the home tab")
-ok(".filter { (id, _) -> !barShown || NavShell.itemFor(id) == NavShell.itemFor(tabNow) }" in FB, "Inbox shows Officer + Waiting chips; Actions shows Quick actions")
+ok(".filter { (id, _) -> NavShell.itemFor(id) == NavShell.itemFor(tabNow) }" in FB, "Inbox shows Officer + Waiting chips; Actions shows Quick actions")
 home = FB.split("private fun renderHome")[1].split("private fun goTab")[0]
 for k in ("store.waitingUnanswered()", "store.officerList()", "AutoReplyLog.statusLine", "Photo could not be read", "AiAlerts.count", "stopInviting()", "Stats.day(ctx, 0)"):
     ok(k in home, "Home reuses existing data: " + k)
