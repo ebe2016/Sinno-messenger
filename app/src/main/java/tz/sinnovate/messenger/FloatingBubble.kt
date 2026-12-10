@@ -1254,7 +1254,14 @@ class FloatingBubble(
         infoBanner = banner
         root.addView(banner)
 
-        val scroll = ScrollView(ctx).apply { tag = "sinno_panel_scroll" }
+        val scroll = UpdatePullScrollView(
+            ctx,
+            canCheck = { !InfoMode.on && !prefs.locked && !updateBusy },
+            check = {
+                toast("Checking for updates…")
+                checkForUpdates()
+            }
+        ).apply { tag = "sinno_panel_scroll" }
         val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll.addView(b)
         scroll.setOnScrollChangeListener { _, _, y, _, old -> if (y != old) SwipeRevealRow.closeOpen() }
