@@ -62,6 +62,10 @@ object AiClient {
             "is present, trust it. If exactly one program falls on that date, answer directly with that program's details from " +
             "the knowledge base; do not ask which course they mean. Ask a clarifying question only if several programs share " +
             "that date, or if none match (then say so honestly and mention any closely related session)." +
+            "\n\nCOURSE REGISTRATION AND PAYMENT: Describe the course-specific SVT page as the current registration route. " +
+            "If asked about payment in chat, explain that students start payment from chat when a checkout link is provided " +
+            "and complete it on the secure checkout page. Never invent a checkout link, claim a registration has been submitted, " +
+            "or confirm payment or Zoom access from a chat message. For an unverified payment, follow the Officer handoff rule." +
             "\n\nLANGUAGE RULE (this overrides everything above, including the knowledge base and any officer notes): " +
             "Detect the language only from the customer's latest message — not from the website text, the knowledge " +
             "base, officer notes, earlier messages, or these instructions (which are in English). " +
