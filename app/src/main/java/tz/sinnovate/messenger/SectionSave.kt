@@ -70,6 +70,9 @@ class SectionSave(private val ctx: Context) {
 
         // Test hook
         fun peekDraft(id: String): String? = drafts[id]
+        internal fun updateDraft(id: String, transform: (String) -> String) {
+            drafts[id]?.let { drafts[id] = transform(it) }
+        }
         fun clearDraftsForTest() { drafts.clear() }
     }
 

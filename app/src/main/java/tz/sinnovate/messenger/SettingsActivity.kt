@@ -38,6 +38,7 @@ import java.util.ArrayDeque
 class SettingsActivity : Activity() {
 
     companion object {
+        private const val PICK_TEACHING_SCREENSHOT = 6401
         const val EXTRA_CHECK_UPDATE = "check_update"
 
         const val EXTRA_SECTION = "section"
@@ -1378,6 +1379,43 @@ class SettingsActivity : Activity() {
             }
             true
         })
+        host.addView(UiKit.button(this, "Teach from a screenshot", primary = false) {
+            pickTeachingScreenshot()
+        })
+    }
+
+    private fun pickTeachingScreenshot() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, PICK_TEACHING_SCREENSHOT)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No image picker is available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Uses the system document picker from the existing Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_TEACHING_SCREENSHOT || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        io.execute {
+            val image = runCatching { ScreenshotTeaching.read(contentResolver, uri) }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (image == null) {
+                    Toast.makeText(this, "Could not read the screenshot", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                ScreenshotTeaching.show(this, prefs, image, io, ::pickTeachingScreenshot) {
+                    build()
+                    UiKit.scrollToSection(this, "ai")
+                }
+            }
+        }
     }
 
     // ---- A024: AI setup -------------------------------------------------------------------------
