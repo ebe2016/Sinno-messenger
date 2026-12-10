@@ -1455,6 +1455,11 @@ class FloatingBubble(
         page?.let { renderPage(b, it); return }
         val tabNow = shownTab()
         if (tabNow == NavShell.TAB_HOME) { renderHome(b); applyInfoChrome(); return }
+        when (tabNow) {
+            NavShell.POSTS -> { CampaignWorkspace.posts(workspaceContext(), b, ::renderBody); applyInfoChrome(); return }
+            NavShell.AUDIENCE -> { CampaignWorkspace.audience(workspaceContext(), b); applyInfoChrome(); return }
+            NavShell.COLLECTION -> { CampaignWorkspace.collection(workspaceContext(), b, ::renderBody); applyInfoChrome(); return }
+        }
         // A065: the small card / half screen open on the compact Actions panel (no tab chips)
         if (!barShown && compactView == ActionsSheet.VIEW_ACTIONS) { renderCompact(b); applyInfoChrome(); return }
 
@@ -3963,7 +3968,7 @@ class FloatingBubble(
                 gravity = Gravity.CENTER
                 maxLines = 3
                 minHeight = dp(52)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, minOf(size() - 1f, 16f))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, minOf(size() - 1f, 13f))
                 typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (raised) Color.WHITE else if (on) GREEN_DARK else MUTED)
                 contentDescription = NavShell.label(item) + (if (badge.isNotEmpty()) ", $badge waiting" else "")
@@ -3984,7 +3989,7 @@ class FloatingBubble(
     }
 
     private fun navTap(item: String) {
-        if (InfoMode.on) return
+        if (InfoMode.on || prefs.locked) return
         if (item == NavShell.ACTIONS) {
             showQuickActionsSheet()
             return
@@ -3995,6 +4000,8 @@ class FloatingBubble(
         if (target == shownTab() && !gearOpen && page == null) { renderBody(); return }
         goTab(target)
     }
+
+    private fun workspaceContext(): Context = embedAct ?: ctx
 
     private fun showQuickActionsSheet() {
         val bar = navBar ?: return
@@ -4013,6 +4020,13 @@ class FloatingBubble(
                     sub = if (automatic) "Sends the relevant course link" else "Prepares a course link for you to send"
                 ) { withOpenChat { screenReply(courseOnly = true) } })
             }
+            box.addView(menuItem("Create post", "nav_actions") {
+                goTab(NavShell.POSTS)
+                CampaignWorkspace.createPost(workspaceContext(), ::renderBody)
+            })
+            box.addView(menuItem("Select & Sender", "nav_actions", sub = "Review saved posts and share to WhatsApp") {
+                goTab(NavShell.COLLECTION)
+            })
             box.addView(menuItem("More actions", "compact_more", sub = "Pause AI, sleep schedule and group tools") {
                 goTab(NavShell.TAB_QUICK)
             })

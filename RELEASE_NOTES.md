@@ -1,3 +1,12 @@
+A068 – Five-button navigation and local campaign tools.
+
+- Home, Inbox, Actions, Posts and Audience are available from the full-screen bottom bar.
+- Posts can create and edit local text drafts.
+- Select & Sender saves shared text and links and opens Android sharing after preview. Choose recipients and confirm in WhatsApp.
+- Audience searches existing customer chats by name or number.
+
+Scheduling, media editing, audience lists and connected publishing are future work.
+
 A067 – Quick actions and Inbox navigation.
 
 - The centre Actions button opens a menu over the current screen. Back closes the menu first.
