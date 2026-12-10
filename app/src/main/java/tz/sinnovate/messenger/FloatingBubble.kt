@@ -1256,11 +1256,9 @@ class FloatingBubble(
 
         val scroll = UpdatePullScrollView(
             ctx,
+            installedLabel = "Installed ✓  Updated to ${Updater.installedVersion(host)}",
             canCheck = { !InfoMode.on && !prefs.locked && !updateBusy },
-            check = {
-                toast("Checking for updates…")
-                checkForUpdates()
-            }
+            check = { done -> checkForUpdates(done) }
         ).apply { tag = "sinno_panel_scroll" }
         val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll.addView(b)
@@ -2951,8 +2949,11 @@ class FloatingBubble(
     // [P013b] Same check as Settings: Updater.fetchLatest(). If nothing is newer, say so here.
     // If a newer APK exists, open Settings so its existing Update / permission dialogs can run
     // (AlertDialog and the installer confirm need an Activity, not this overlay).
-    private fun checkForUpdates() {
-        if (updateBusy) return
+    private fun checkForUpdates(onComplete: () -> Unit = {}) {
+        if (updateBusy) {
+            onComplete()
+            return
+        }
         updateBusy = true
         updateStatus = "Checking…"
         renderBody()
@@ -2962,6 +2963,7 @@ class FloatingBubble(
                 val mine = Updater.installedVersion(host)
                 main.post {
                     updateBusy = false
+                    onComplete()
                     if (Updater.versionNumber(rel.version) <= Updater.versionNumber(mine)) {
                         updateStatus = "You're on the latest version ($mine)"
                         toast(updateStatus!!)
@@ -2975,6 +2977,7 @@ class FloatingBubble(
             } catch (e: Exception) {
                 main.post {
                     updateBusy = false
+                    onComplete()
                     updateStatus = "Could not check: ${e.message}"
                     toast(updateStatus!!)
                     renderBody()
@@ -3873,6 +3876,7 @@ class FloatingBubble(
             InfoMode.mark(row, "update_banner")
             h.addView(row)
         }
+        if (UpdateProgress.state.phase == UpdateProgress.Phase.INSTALLED) return
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(4), dp(6), dp(6))

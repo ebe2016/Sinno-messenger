@@ -19,14 +19,16 @@ import kotlin.math.abs
 /** Checks for updates after a deliberate downward swipe starting at the top. */
 internal class UpdatePullScrollView(
     context: Context,
+    private val installedLabel: String,
     private val canCheck: () -> Boolean,
-    private val check: () -> Unit
+    private val check: (() -> Unit) -> Unit
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val pullDistance = 72f * density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var pullOffset = 0f
     private var ready = false
+    private var checking = false
     private val indicator = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF075E54.toInt()
         textAlign = Paint.Align.CENTER
@@ -37,22 +39,41 @@ internal class UpdatePullScrollView(
     private var startY = 0f
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (pullOffset <= 0f) {
+        val offset = if (checking) 42f * density else pullOffset
+        if (offset <= 0f) {
             super.dispatchDraw(canvas)
             return
         }
         val saved = canvas.save()
-        canvas.translate(0f, pullOffset)
+        canvas.translate(0f, offset)
         super.dispatchDraw(canvas)
         canvas.restoreToCount(saved)
 
         val top = scrollY.toFloat()
         val clipped = canvas.save()
-        canvas.clipRect(0f, top, width.toFloat(), top + pullOffset)
-        val baseline = top + pullOffset / 2f - (indicator.ascent() + indicator.descent()) / 2f
-        canvas.drawText(if (ready) "Release to check for updates" else "Pull down to check for updates",
-            width / 2f, baseline, indicator)
+        canvas.clipRect(0f, top, width.toFloat(), top + offset)
+        val baseline = top + offset / 2f - (indicator.ascent() + indicator.descent()) / 2f
+        val label = when {
+            checking -> "Checking for updates…"
+            ready -> "Release to check for updates"
+            else -> installedLabel
+        }
+        if (ready && !checking) {
+            val spacing = 9f * density
+            drawLabel(canvas, installedLabel, baseline - spacing)
+            drawLabel(canvas, label, baseline + spacing)
+        } else {
+            drawLabel(canvas, label, baseline)
+        }
         canvas.restoreToCount(clipped)
+    }
+
+    private fun drawLabel(canvas: Canvas, label: String, baseline: Float) {
+        val scale = ((width - 16f * density) / indicator.measureText(label)).coerceIn(0f, 1f)
+        val saved = canvas.save()
+        canvas.scale(scale, 1f, width / 2f, baseline)
+        canvas.drawText(label, width / 2f, baseline, indicator)
+        canvas.restoreToCount(saved)
     }
 
     private fun showPull(distance: Float) {
@@ -90,7 +111,16 @@ internal class UpdatePullScrollView(
                     cancel.action = MotionEvent.ACTION_CANCEL
                     super.dispatchTouchEvent(cancel)
                     cancel.recycle()
-                    post { if (isAttachedToWindow && canCheck()) check() }
+                    post {
+                        if (isAttachedToWindow && canCheck()) {
+                            checking = true
+                            invalidate()
+                            check {
+                                checking = false
+                                invalidate()
+                            }
+                        }
+                    }
                     return true
                 }
             }
