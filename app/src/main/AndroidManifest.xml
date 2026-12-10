@@ -105,6 +105,17 @@
         </provider>
 
         <activity
+            android:name=".PostShareActivity"
+            android:exported="true"
+            android:label="SINNOGRAM — save post">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:launchMode="singleTop" />
