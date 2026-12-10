@@ -6,7 +6,6 @@
  *               system Back does, and the short Home lines. The existing tabs keep their stored values: "quick"
  *               (Quick actions = Actions), "officer" and "waiting" (= Inbox); "home" is new. Nothing stored is renamed.
  *               The compact floating card and the half-screen panel keep their tab chips (no bar there).
- *               Posts and Audience (blueprint pages 3 and 5) are not part of this phase.
  * Created: 2026-12-09 (A063)
  */
 package tz.sinnovate.messenger
@@ -15,6 +14,9 @@ object NavShell {
     const val HOME = "home"
     const val INBOX = "inbox"
     const val ACTIONS = "actions"
+    const val POSTS = "posts"
+    const val AUDIENCE = "audience"
+    const val COLLECTION = "collection"
 
     // Stored panel_tab values (unchanged meaning; "home" added in A063)
     const val TAB_HOME = "home"
@@ -26,17 +28,21 @@ object NavShell {
     // A064: the Inbox lists, in the order shown
     val INBOX_TABS = listOf(TAB_WAITING, TAB_OFFICER, TAB_HANDLED)
 
-    val BAR = listOf(HOME, ACTIONS, INBOX)
+    val BAR = listOf(HOME, INBOX, ACTIONS, POSTS, AUDIENCE)
 
     fun label(item: String): String = when (item) {
         HOME -> "Home"
         INBOX -> "Inbox"
+        POSTS -> "Posts"
+        AUDIENCE -> "Audience"
         else -> "Actions"
     }
 
     fun icon(item: String): String = when (item) {
         HOME -> "🏠"
         INBOX -> "📥"
+        POSTS -> "▤"
+        AUDIENCE -> "♟"
         else -> "＋"
     }
 
@@ -46,6 +52,8 @@ object NavShell {
     // Which bar button a stored tab lights up
     fun itemFor(tab: String?): String = when (tab) {
         TAB_HOME -> HOME
+        POSTS -> POSTS
+        AUDIENCE -> AUDIENCE
         TAB_OFFICER, TAB_WAITING, TAB_HANDLED -> INBOX
         else -> ACTIONS
     }
@@ -53,6 +61,8 @@ object NavShell {
     // Where a bar tap goes. Inbox reopens the list used last (Waiting first time).
     fun tabFor(item: String, lastInbox: String?): String = when (item) {
         HOME -> TAB_HOME
+        POSTS -> POSTS
+        AUDIENCE -> AUDIENCE
         INBOX -> if (lastInbox == TAB_OFFICER || lastInbox == TAB_HANDLED) lastInbox else TAB_WAITING
         else -> TAB_QUICK
     }

@@ -41,7 +41,7 @@ ok(badge(0) == "" and badge(7) == "7" and badge(150) == "99+", "Inbox count badg
 ok('fun showBar(embedded: Boolean, mode: String): Boolean = embedded || mode == "full"' in NS, "NavShell.showBar matches")
 ok("TAB_OFFICER, TAB_WAITING, TAB_HANDLED -> INBOX" in NS and "if (lastInbox == TAB_OFFICER || lastInbox == TAB_HANDLED) lastInbox else TAB_WAITING" in NS, "NavShell.itemFor / tabFor match (A064: + Handled)")
 ok("if (barShown && tab != TAB_HOME) TAB_HOME else null" in NS, "NavShell.backTarget matches")
-ok("val BAR = listOf(HOME, ACTIONS, INBOX)" in NS and "Posts" not in NS.split("val BAR")[1].split("\n")[0], "bar has Home and Inbox with Actions centred (Posts / Audience are later phases)")
+ok("val BAR = listOf(HOME, INBOX, ACTIONS, POSTS, AUDIENCE)" in NS, "five-button blueprint order")
 
 # ---- wiring ----
 ok("barShown = NavShell.showBar(embedded, m)" in FB and "root.addView(bar," in FB, "bar pinned under the scrolling body")
