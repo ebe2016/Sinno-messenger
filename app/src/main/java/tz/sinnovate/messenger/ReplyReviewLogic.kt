@@ -40,7 +40,7 @@ object ReplyReviewLogic {
     val VERDICTS = listOf("ok", "minor", "material")
     val CATEGORIES = listOf(
         "date", "fee", "link", "name", "agenda", "language", "tax_advice", "officer_handover",
-        "invite_group", "contradicts_knowledge", "tone_safety", "other"
+        "invite_group", "contradicts_knowledge", "tone_safety", "question_coverage", "other"
     )
 
     // ---- data ----
@@ -156,13 +156,20 @@ object ReplyReviewLogic {
         "Judge every reply against the replier's own instructions and knowledge, given in full between the markers below " +
         "(persona, fixed rules, website text, live course records and the live block NEXT UPCOMING SESSION PER COURSE, " +
         "which is the ONLY valid source of session dates).\n" +
+        "Use the customer's original message to identify each explicit question or request. Check the reply " +
+        "against each part, including the intended course or session. If it answers a different question, " +
+        "misunderstands the request, or leaves an explicit part unanswered, name the gap in the explanation " +
+        "and classify it as question_coverage unless a more specific error applies. For example, giving only " +
+        "the correct fee when the customer asked for the fee and timetable leaves the timetable unanswered. " +
+        "Credit an appropriate clarification or Officer handover for unavailable details. Never invent those details " +
+        "in a corrected reply.\\n" +
         "verdict:\n" +
         "- \"material\" = a mistake that can mislead or harm the customer or the business: a wrong or invented date, fee, link, " +
         "name or agenda; a date that is not the soonest upcoming session of the course asked about; replying in a different " +
         "language from the customer's LATEST message; tax advice or tax figures; a missed hand-over to the Officer " +
         "(payment / registration problems, complaints, tax advice, asking for a person, or a missing answer); an invite / " +
         "group mistake (for example inviting someone already in a SINNOVATE group: one group per person); contradicting " +
-        "the knowledge base; rude or unsafe content.\n" +
+        "the knowledge base; rude or unsafe content; or omitting an explicit answer that affects the customer’s next step.\n" +
         "- \"minor\" = correct but could be clearly better (too long, missing a useful link, vague, a repeated greeting).\n" +
         "- \"ok\" = correct and appropriate.\n" +
         "category: one of " + CATEGORIES.joinToString(", ") + ".\n" +
