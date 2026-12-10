@@ -1,3 +1,28 @@
+A072 – New: pull down to update. Pulling down from the top of a page opens an update panel under the header, and you choose Install or Cancel.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- How to open it: at the top of Home, Inbox, Actions, Posts or Audience (in the app and in the floating panel), drag down.
+  - The green header stays where it is.
+  - The area under it stretches with your finger, with resistance, and gradually shows "Check for updates?" with Install and Cancel, centred.
+  - The page moves down as the panel opens.
+- When you let go:
+  - not pulled far enough (about 96 dp of panel): the panel slides closed;
+  - pulled far enough: it stays open so you can choose.
+  - Letting go never installs anything, and never taps a button under your finger.
+- Install checks for a new version.
+  - If there is one, the panel shows the progress: checking, downloading with a percentage, then Android's installer (the same install path as before).
+  - Errors are shown in the panel with Retry. If install permission is off, "Open setting" appears.
+  - If you already have the latest version, it says "You're up to date." and closes by itself after a few seconds.
+- Cancel (or Close) slides the panel shut.
+- Normal scrolling, sideways swipes on list rows and the floating icon work as before; a pull only starts at the very top and clearly downward. The pull is off in Info mode and while SINNOGRAM is locked.
+- This replaces the A069 pull-to-check, which started a check as soon as you let go.
+- No settings or data change. The upgrade test confirms nothing is renamed.
+- New test tools/test_pull_update_a072.py.
+
+Package id and signing key are unchanged, so this installs over A071. The release file is SINNOGRAM_A072.apk (exactly one APK).
+
 A071 – New: AI rule on the Audience page (write, let the AI polish, then save it to the AI or send it to a pool of people).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

@@ -285,6 +285,7 @@ class FloatingBubble(
     private var shellView: FrameLayout? = null
     private var headView: View? = null
     private var updateHost: LinearLayout? = null
+    private var updatePanel: UpdatePullPanel? = null      // A072
     private var sheetKind: String? = null
     private var sheetScrim: View? = null
     private var sheetView: View? = null
@@ -1238,6 +1239,10 @@ class FloatingBubble(
         }
         headView = headWrap
         root.addView(headWrap)
+        // A072: pull-down update panel, directly below the fixed header (height 0 until you pull)
+        val pullPanel = UpdatePullPanel(ctx, installCtx = { embedAct ?: host }, textSize = { size() })
+        updatePanel = pullPanel
+        root.addView(pullPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         val upHost = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         updateHost = upHost
         root.addView(upHost)
@@ -1254,13 +1259,11 @@ class FloatingBubble(
         infoBanner = banner
         root.addView(banner)
 
+        // A072: pulling down at the top stretches the update panel; releasing only opens or collapses it
         val scroll = UpdatePullScrollView(
             ctx,
-            canCheck = { !InfoMode.on && !prefs.locked && !updateBusy },
-            check = {
-                toast("Checking for updates…")
-                checkForUpdates()
-            }
+            canPull = { !InfoMode.on && !prefs.locked && !updateBusy },
+            panel = { updatePanel }
         ).apply { tag = "sinno_panel_scroll" }
         val b = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         scroll.addView(b)

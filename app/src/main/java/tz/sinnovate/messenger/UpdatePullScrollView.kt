@@ -1,54 +1,73 @@
 /*
  * File: UpdatePullScrollView.kt
- * Purpose: A069 – lets you check for a new SINNOGRAM version by pulling the panel down from the top.
- * What it does: A ScrollView that watches for a deliberate downward swipe (at least 72 dp, more down than
- *               sideways) that starts while the list is already at the top. When you let go it cancels the
- *               touch (so no button underneath gets tapped) and runs the update check.
- * Created: 2026-12-10 (A069)
+ * Purpose: A069 – pull down from the top to check for updates. A072 – the pull now stretches an update panel
+ *          (UpdatePullPanel) directly below the fixed header, like pull-to-refresh, and you choose Install or Cancel.
+ * What it does: A ScrollView that starts a pull only when the page is already at the top and the finger moves
+ *               clearly downward (more down than sideways). While pulling, the panel height follows the finger with
+ *               resistance; the touch is taken from the buttons underneath (they get a cancel, so nothing is tapped).
+ *               On release the panel stays open (pulled far enough) or collapses. Releasing never installs.
+ *               Normal scrolling, sideways swipes (swipe rows) and the floating icon are untouched.
+ * Created: 2026-12-10 (A069), A072 reworked
  */
 package tz.sinnovate.messenger
 
 import android.content.Context
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.widget.ScrollView
-import kotlin.math.abs
 
-/** Checks for updates after a deliberate downward swipe starting at the top. */
+/** Pull-to-reveal the update panel when the page is at the top. */
 internal class UpdatePullScrollView(
     context: Context,
-    private val canCheck: () -> Boolean,
-    private val check: () -> Unit
+    private val canPull: () -> Boolean,
+    private val panel: () -> UpdatePullPanel?
 ) : ScrollView(context) {
-    private val pullDistance = 72f * resources.displayMetrics.density
-    private var tracking = false
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var startX = 0f
     private var startY = 0f
+    private var topAtDown = false
+    private var pulling = false
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                tracking = !canScrollVertically(-1) && canCheck()
-                startX = event.x
-                startY = event.y
-            }
-            MotionEvent.ACTION_MOVE -> if (canScrollVertically(-1)) tracking = false
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tracking = false
-            MotionEvent.ACTION_UP -> {
-                val down = event.y - startY
-                val shouldCheck = tracking && down >= pullDistance &&
-                    down > abs(event.x - startX) && !canScrollVertically(-1) && canCheck()
-                tracking = false
-                if (shouldCheck) {
-                    // Cancel the original gesture so releasing over a button cannot also tap it.
-                    val cancel = MotionEvent.obtain(event)
-                    cancel.action = MotionEvent.ACTION_CANCEL
-                    super.dispatchTouchEvent(cancel)
-                    cancel.recycle()
-                    post { if (isAttachedToWindow && canCheck()) check() }
-                    return true
-                }
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            startX = ev.rawX
+            startY = ev.rawY
+            topAtDown = !canScrollVertically(-1)
+            pulling = false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun tryStart(ev: MotionEvent): Boolean {
+        if (pulling) return true
+        if (ev.actionMasked != MotionEvent.ACTION_MOVE || ev.pointerCount > 1) return false
+        val p = panel() ?: return false
+        val ok = PullUpdate.shouldStart(canPull(), p.isHidden, topAtDown, !canScrollVertically(-1),
+            ev.rawX - startX, ev.rawY - startY, slop)
+        if (ok) {
+            pulling = true
+            startY += slop                       // the panel starts at 0 height, without a jump
+            parent?.requestDisallowInterceptTouchEvent(true)
+            p.beginDrag()
+        }
+        return ok
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (tryStart(ev)) return true            // the child under the finger gets ACTION_CANCEL: no tap
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (!pulling && !tryStart(ev)) return super.onTouchEvent(ev)
+        val p = panel()
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> p?.dragTo(ev.rawY - startY)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                pulling = false
+                p?.release()                     // open or collapse; never installs
             }
         }
-        return super.dispatchTouchEvent(event)
+        return true
     }
 }
