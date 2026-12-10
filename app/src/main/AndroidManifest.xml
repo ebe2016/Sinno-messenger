@@ -166,6 +166,12 @@
             android:name=".UnansweredActivity"
             android:exported="false" />
 
+        <!-- A070: Customer buttons (customer quick-action buttons), opened from Actions -->
+        <activity
+            android:name=".CustomerButtonsActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <!-- A018: profile setup, PIN lock, backup/restore and CSV export -->
         <activity
             android:name=".ProfileActivity"

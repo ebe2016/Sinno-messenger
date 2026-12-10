@@ -12,6 +12,7 @@
         <include domain="sharedpref" path="sinno_stats.xml" />
         <include domain="file" path="." />
         <exclude domain="file" path="imports" />
+        <exclude domain="file" path="customer_private" />
         <exclude domain="sharedpref" path="sinno_secure.xml" />
         <exclude domain="sharedpref" path="sinno_auth.xml" />
         <exclude domain="sharedpref" path="sinno_auth_plain.xml" />
@@ -22,6 +23,7 @@
         <include domain="sharedpref" path="sinno_stats.xml" />
         <include domain="file" path="." />
         <exclude domain="file" path="imports" />
+        <exclude domain="file" path="customer_private" />
         <exclude domain="sharedpref" path="sinno_secure.xml" />
         <exclude domain="sharedpref" path="sinno_auth.xml" />
         <exclude domain="sharedpref" path="sinno_auth_plain.xml" />

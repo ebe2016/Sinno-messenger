@@ -299,7 +299,12 @@ class WaListenerService : NotificationListenerService() {
     // [P009] New messages arrived for a chat: log them, record them as waiting, check rules,
     // (re)start the reading timer
     private fun onIncoming(chatKey: String, chatName: String, isGroup: Boolean, pkg: String,
-                           items: List<Pair<String, Long>>) {
+                           itemsIn: List<Pair<String, Long>>) {
+        // A070: first message ever from this chat (for the customer segment and the first-contact menu)
+        val firstContact = store.chat(chatKey) == null
+        // A070: an ID number typed during the in-chat registration is masked before it is logged or stored
+        val items = if (isGroup) itemsIn else itemsIn.map { (t, time) -> Pair(CustomerFlow.maskForLog(this, chatKey, t), time) }
+        val lastRaw = itemsIn.lastOrNull()?.first ?: ""
         items.forEach { (t, time) ->
             store.log(chatName, "IN", t)
             store.add(chatKey, "user", t, maxOf(prefs.historySize, 30))
@@ -323,6 +328,8 @@ class WaListenerService : NotificationListenerService() {
             if (hold) deferStored(chatKey, chatName, isGroup, pkg, why) else store.noteReason(chatKey, why)
             return
         }
+        // A070: customer buttons (menu number, keyword, registration form, first-contact menu); off by default
+        if (!isGroup && prefs.cbOn && customerButtons(chatKey, chatName, pkg, lastRaw, firstContact)) return
         val now = System.currentTimeMillis()
         // A reply for this chat is already being written or typed. It re-reads every unanswered
         // message just before sending, so this new one is included; do not start a second reply.
@@ -348,6 +355,53 @@ class WaListenerService : NotificationListenerService() {
         val r = Runnable { think(p) }
         p.timer = r
         main.postDelayed(r, delay)
+    }
+
+    // A070: answer a customer-button reply straight away through the notification's Reply button.
+    // Returns true when a button message was sent (then no AI reply is written for this message).
+    private fun customerButtons(chatKey: String, chatName: String, pkg: String, text: String, firstContact: Boolean): Boolean {
+        val chat = store.chat(chatKey) ?: return false
+        if (chat.group) return false
+        val action = latestAction[chatKey]
+        val inputs = action?.remoteInputs
+        if (action == null || inputs.isNullOrEmpty()) return false      // no Reply button: the normal path handles it
+        val r = try {
+            CustomerFlow.handle(this, prefs, chat, text, firstContact)
+        } catch (e: Exception) {
+            store.log(chatName, "ERR", "Customer buttons: " + AutoReplyLog.scrub(e.message ?: "failed"))
+            null
+        } ?: return false
+        try {
+            val results = Bundle()
+            inputs.forEach { results.putCharSequence(it.resultKey, r.text) }
+            val intent = Intent()
+            RemoteInput.addResultsToIntent(inputs, intent, results)
+            waiting.remove(chatKey)?.let { it.cancelled = true; it.timer?.let { t -> main.removeCallbacks(t) } }
+            working.remove(chatKey)?.let { it.cancelled = true }
+            sentByUsAt[chatKey] = System.currentTimeMillis()
+            action.actionIntent.send(this, 0, intent)
+            sentTimes.getOrPut(chatKey) { mutableListOf() }.add(System.currentTimeMillis())
+            store.add(chatKey, "assistant", r.text, prefs.historySize)
+            store.log(chatName, "OUT", "[Customer buttons] " + r.text)
+            store.log(chatName, "INFO", "Customer buttons: " + r.logLine)
+            store.markReplied(chatKey, "customer button")
+            ReplyQueue.remove(this, chatKey)
+            AutoReplyLog.record(this, chatName, "SENT", "Customer button: " + r.logLine)
+            if (r.officer) {
+                store.noteOfficer(chatKey, chatName, pkg, CustomerButtons.maskDigits(text), r.text)
+                val mins = PauseLen.minutesNow(prefs)
+                pausedUntil[chatKey] = System.currentTimeMillis() + mins * 60_000L
+                store.log(chatName, "INFO", "Added to Officer to respond; AI paused $mins min (the customer asked for an officer)")
+            }
+            r.officerNote?.let {
+                store.noteOfficer(chatKey, chatName, pkg, it, r.text)
+                store.log(chatName, "INFO", "Added to Officer to respond: $it")
+            }
+            return true
+        } catch (e: Exception) {
+            store.log(chatName, "ERR", "Customer buttons: send failed: " + AutoReplyLog.scrub(e.message ?: "failed"))
+            return false
+        }
     }
 
     // A018: a random wait in milliseconds, uniform between the reply-delay limits

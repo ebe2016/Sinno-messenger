@@ -1828,6 +1828,14 @@ class FloatingBubble(
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
         addGearPanel(b, "status")
+        // A070: Customer buttons (the menu customers reply to with a number) – its own screen, separate from these Quick actions
+        val cbBtn = pill("🧾 Customer buttons" + (if (prefs.cbOn) " · on" else " · off"), false) {
+            if (InfoMode.on) return@pill
+            startAct(Intent(ctx, CustomerButtonsActivity::class.java))
+        }
+        cbBtn.contentDescription = "Customer buttons, " + (if (prefs.cbOn) "on" else "off")
+        InfoMode.mark(cbBtn, "customer_buttons")
+        b.addView(cbBtn)
         b.addView(checkInviteQuickCard(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(0, 0, 0, dp(10)) })
         addGearPanel(b, "groupcard")

@@ -34,7 +34,10 @@ class ChatStore(ctx: Context) {
         val reason: String, val imported: Boolean, val pending: List<WaitMsg>,
         val answeredAt: Long = 0L,
         val repliedAt: Long = 0L,         // A048: newest time a reply / "handled" was recorded; never cleared
-        val officerDoneAt: Long = 0L      // A064: when the Officer hand-over of this chat was resolved (Inbox → Handled)
+        val officerDoneAt: Long = 0L,     // A064: when the Officer hand-over of this chat was resolved (Inbox → Handled)
+        // A070: customer segment stored once at first contact ("new"); chats from before A070 have none = existing
+        val segment: String = CustomerButtons.SEG_EXISTING,
+        val firstContactAt: Long = 0L
     ) {
         val isNew: Boolean get() = !answeredEver
     }
@@ -146,7 +149,8 @@ class ChatStore(ctx: Context) {
         return Chat(o.getString("key"), o.optString("name"), o.optString("pkg"),
             o.optString("number").ifEmpty { null }, o.optBoolean("group"), o.optLong("firstSeen"),
             o.optLong("lastInAt"), o.optBoolean("answeredEver"), o.optString("reason"),
-            o.optBoolean("imported"), list, o.optLong("answeredAt"), o.optLong("repliedAt"), o.optLong("officerDoneAt"))
+            o.optBoolean("imported"), list, o.optLong("answeredAt"), o.optLong("repliedAt"), o.optLong("officerDoneAt"),
+            CustomerButtons.segmentOf(o.optString("segment")), o.optLong("firstContactAt"))
     }
 
     private fun record(all: JSONObject, chatKey: String, name: String, pkg: String, group: Boolean): JSONObject {
@@ -164,7 +168,10 @@ class ChatStore(ctx: Context) {
     @Synchronized
     fun noteIncoming(chatKey: String, name: String, pkg: String, group: Boolean, msgs: List<Pair<String, Long>>) {
         val all = loadAll()
+        val fresh = !all.has(chatKey)
         val o = record(all, chatKey, name, pkg, group)
+        // A070: the first message ever from this chat: remember once that this is a new customer
+        if (fresh) o.put("segment", CustomerButtons.SEG_NEW).put("firstContactAt", System.currentTimeMillis())
         val p = o.getJSONArray("pending")
         msgs.forEach { (t, time) -> p.put(JSONObject().put("text", t).put("time", time)) }
         while (p.length() > 30) p.remove(0)

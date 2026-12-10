@@ -78,7 +78,7 @@ for k in ('"app"', '"kind"', '"format"', '"version"', '"saved"', '"settings"', '
 ok("backupSkipKey" in b, "settings in the backup must skip secrets")
 ok('PREF_FILES = listOf("sinno_messenger_chats", "sinno_stats")' in FB, "chats + stats prefs must be included")
 ok("SECRET_PREF_FILES" in FB and "pf.remove(it)" in FB, "import must drop secret pref files")
-ok('SKIP_DIRS = setOf("imports")' in FB, "imports folder skip")
+ok('SKIP_DIRS = setOf("imports"' in FB, "imports folder skip")   # A070: customer_private is also skipped
 ok('is Set<*> -> o.put("t", "ss")' in FB and '"ss" ->' in FB, "string sets (stats, group allow list) must round-trip")
 pa = FB[FB.find("fun parse(text"):FB.find("// ---------- apply")]
 ok("newer SINNOGRAM" in pa and "not a SINNOGRAM backup" in pa and "KIND_SETTINGS" in pa, "parse() must validate app/kind/format")

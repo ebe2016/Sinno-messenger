@@ -3,6 +3,8 @@
  "data_files": [
   "auto_reply_log.json",
   "chats.json",
+  "customer_registrations.json",
+  "customer_state.json",
   "group_add_after_reply.json",
   "group_check_report.txt",
   "group_invited.json",
@@ -43,6 +45,7 @@
   "count",
   "d",
   "detail",
+  "firstContactAt",
   "firstSeen",
   "g",
   "greetings",
@@ -70,6 +73,7 @@
   "repliedAt",
   "result",
   "results",
+  "segment",
   "t",
   "text",
   "time",
@@ -112,6 +116,21 @@
   "bubble_on",
   "bubble_x",
   "bubble_y",
+  "cb_auto_menu",
+  "cb_available",
+  "cb_batch_cap",
+  "cb_delay_max",
+  "cb_delay_min",
+  "cb_login_template",
+  "cb_menu_footer",
+  "cb_menu_header",
+  "cb_on",
+  "cb_overrides",
+  "cb_pay_template",
+  "cb_set_existing",
+  "cb_set_new",
+  "cb_svt_hook_on",
+  "cb_window_min",
   "check_invite_after_reply",
   "check_invite_migrated_a040",
   "coexist_active",
@@ -260,5 +279,5 @@
   "work_days_only"
  ],
  "signing_block_sha256": "5e2fab3b90cc978746eaca9b35c3c3f29bedc5cdc7dc6df24873c9c8dbbc6cdf",
- "version_code": 66
+ "version_code": 70
 }

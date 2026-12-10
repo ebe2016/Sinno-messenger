@@ -49,7 +49,8 @@ object FullBackup {
     // Never put these in a backup (secrets / per-install data)
     val SECRET_PREF_FILES = listOf(Prefs.SECURE_FILE, AuthStore.FILE, "sinno_auth_plain")
     // Folders in the app's files dir that are left out (imported chat photos are large)
-    val SKIP_DIRS = setOf("imports")
+    // A070: customer_private (in-chat registrations with NIDA / passport numbers) never goes into a backup file
+    val SKIP_DIRS = setOf("imports", "customer_private")
 
     private val io = Executors.newSingleThreadExecutor()
     @Volatile private var autoRunning = false

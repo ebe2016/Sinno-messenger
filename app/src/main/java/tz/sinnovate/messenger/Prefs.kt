@@ -746,6 +746,65 @@ class Prefs(ctx: Context) {
     }
     fun issueDismissedAt(kind: String): Long = IssueLog.dismissedParse(issuesDismissed)[kind] ?: 0L
 
+    // A070: customer quick-action buttons (separate from the operator qa_* quick actions). All off / empty
+    // by default, so an update changes nothing until you turn them on.
+    var cbOn: Boolean
+        get() = bool("cb_on", false)
+        set(v) = put("cb_on", v)
+    var cbAutoMenu: Boolean
+        get() = bool("cb_auto_menu", false)
+        set(v) = put("cb_auto_menu", v)
+    var cbAvailable: String
+        get() = str("cb_available", CustomerButtons.toCsv(CustomerButtons.ALL))
+        set(v) = put("cb_available", v)
+    var cbSetNew: String
+        get() = str("cb_set_new", CustomerButtons.toCsv(CustomerButtons.DEFAULT_NEW))
+        set(v) = put("cb_set_new", v)
+    var cbSetExisting: String
+        get() = str("cb_set_existing", CustomerButtons.toCsv(CustomerButtons.DEFAULT_EXISTING))
+        set(v) = put("cb_set_existing", v)
+    // chat key -> comma list of buttons (a per-customer set wins over the default set)
+    var cbOverrides: String
+        get() = str("cb_overrides", "{}")
+        set(v) = put("cb_overrides", v)
+    var cbMenuHeader: String
+        get() = str("cb_menu_header", CustomerButtons.DEFAULT_HEADER)
+        set(v) = put("cb_menu_header", v)
+    var cbMenuFooter: String
+        get() = str("cb_menu_footer", CustomerButtons.DEFAULT_FOOTER)
+        set(v) = put("cb_menu_footer", v)
+    var cbPayTemplate: String
+        get() = str("cb_pay_template", "")
+        set(v) = put("cb_pay_template", v)
+    var cbLoginTemplate: String
+        get() = str("cb_login_template", "")
+        set(v) = put("cb_login_template", v)
+    var cbDelayMin: Int
+        get() = int("cb_delay_min", CustomerButtons.DELAY_MIN_DEFAULT)
+        set(v) = put("cb_delay_min", v)
+    var cbDelayMax: Int
+        get() = int("cb_delay_max", CustomerButtons.DELAY_MAX_DEFAULT)
+        set(v) = put("cb_delay_max", v)
+    var cbBatchCap: Int
+        get() = int("cb_batch_cap", CustomerButtons.CAP_DEFAULT)
+        set(v) = put("cb_batch_cap", v)
+    var cbWindowMin: Int
+        get() = int("cb_window_min", CustomerButtons.WINDOW_MIN_DEFAULT)
+        set(v) = put("cb_window_min", v)
+    // Placeholder for a future SVT matching service: off, and nothing is ever called (no SVT API is known)
+    var cbSvtHookOn: Boolean
+        get() = bool("cb_svt_hook_on", false)
+        set(v) = put("cb_svt_hook_on", v)
+    fun cbOverrideFor(chatKey: String): List<String>? = try {
+        val o = org.json.JSONObject(cbOverrides)
+        if (o.has(chatKey)) CustomerButtons.parseList(o.optString(chatKey)) else null
+    } catch (_: Exception) { null }
+    fun cbSetOverride(chatKey: String, ids: List<String>?) {
+        val o = try { org.json.JSONObject(cbOverrides) } catch (_: Exception) { org.json.JSONObject() }
+        if (ids == null) o.remove(chatKey) else o.put(chatKey, CustomerButtons.toCsv(ids))
+        cbOverrides = o.toString()
+    }
+
     fun recordGroupCheckLine(line: String, version: String) {
         if (StatusExplain.groupProblem(StatusExplain.splitGroupLine(line).what)) recordIssue(IssueLog.GROUP, line)
         put("last_group_check_line", line)

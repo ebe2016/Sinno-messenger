@@ -1,3 +1,39 @@
+A070 – New: Customer buttons, a numbered menu your customers reply to (List of courses, Next sessions, How to pay, Register and more).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Actions → 🧾 Customer buttons opens a new screen. It is separate from your own Quick actions, which are unchanged.
+- Everything is OFF after the update. Nothing changes until you turn on "Answer customer buttons".
+- 8 buttons: Main menu, List of courses, Next sessions, View course content, How to pay, Register, Login and Talk to an officer. Tick which ones are available.
+- Default buttons for new customers: Main menu, List of courses, Next sessions, View course content, Register, Talk to an officer.
+- Default buttons for existing customers: Main menu, List of courses, Next sessions, View course content, How to pay, Login, Talk to an officer.
+- You can give one customer their own buttons ("Buttons…" next to their name). Their own set wins over the default set.
+- New or existing is saved once, at the customer's first message. Everyone who wrote before this update counts as existing.
+- The menu goes out as numbered text, with your own first and last lines in English. The screen shows a preview.
+- A customer's reply of a bare number counts as a menu choice only within 60 minutes of a menu or list sent to that chat. Keywords also work, in English and Swahili, for example MENU, COURSES, REGISTER, KOZI, RATIBA, LIPA, JISAJILI or AFISA. Any other message gets the normal AI reply.
+- Next sessions uses the live timetable (as in A059). List of courses and View course content use the live course data and the course page on svt.ac.tz.
+- How to pay: the customer picks a course and gets your payment link straight away, with {course} and {phone} filled in. If you set no link, they get the course page. SINNOGRAM never asks for a PIN or password, and warns the customer if one is sent.
+- Register: SINNOGRAM asks in the chat, one step at a time, for:
+  - name;
+  - course, filled in from the course already chosen;
+  - email;
+  - phone;
+  - NIDA number, or a passport number for non-Tanzanians.
+- Registrations are kept only on this phone and left out of backups. The NIDA or passport number is never repeated in WhatsApp and is masked in the app and its logs.
+- An officer sets each registration's SVT match (Unmatched, Matched or Needs officer) and the SVT id. Nothing is sent to SVT. The "SVT matching service" switch is a placeholder for later and stays off.
+- Login sends your portal link (with {svt_id}) only to registered customers marked Matched.
+- Talk to an officer puts the chat on the Officer list and pauses the AI for that chat.
+- Send a button to one chat, or the menu or general information to a batch of ticked customers:
+  - one chat at a time, 30–90 seconds apart, and at most 30 chats per batch (both editable);
+  - a WhatsApp ban-risk warning, plus a Stop button;
+  - a batch stops at sleep or quiet hours;
+  - a batch never sends a payment link or a login link.
+- Optional: send the menu automatically to a new customer's first message (off by default).
+- New test tools/test_customer_buttons_a070.py. The upgrade test now also covers the new settings (all cb_…, nothing renamed) and the customer files.
+
+Package id and signing key are unchanged, so this installs over A069. The release file is SINNOGRAM_A070.apk (exactly one APK).
+
 A069 – Pull down to check for updates, clearer course payment replies.
 
 - Pull the SINNOGRAM panel down from the top to check for a new version.
