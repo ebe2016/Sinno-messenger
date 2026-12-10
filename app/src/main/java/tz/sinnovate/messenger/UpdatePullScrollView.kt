@@ -1,3 +1,11 @@
+/*
+ * File: UpdatePullScrollView.kt
+ * Purpose: A069 – lets you check for a new SINNOGRAM version by pulling the panel down from the top.
+ * What it does: A ScrollView that watches for a deliberate downward swipe (at least 72 dp, more down than
+ *               sideways) that starts while the list is already at the top. When you let go it cancels the
+ *               touch (so no button underneath gets tapped) and runs the update check.
+ * Created: 2026-12-10 (A069)
+ */
 package tz.sinnovate.messenger
 
 import android.content.Context

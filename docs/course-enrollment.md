@@ -1,3 +1,9 @@
+<!--
+  File: docs/course-enrollment.md
+  Purpose: The approved plan for course enrollment and payment from WhatsApp and Instagram.
+  What it does: Lists the requirements and the step-by-step build and acceptance checks.
+  Created: 2026-12-10
+-->
 # Course enrollment and payment handoff
 
 Approved 10 December 2026. Baseline A067.
