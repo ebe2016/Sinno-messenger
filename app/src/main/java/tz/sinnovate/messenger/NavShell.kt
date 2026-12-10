@@ -26,7 +26,7 @@ object NavShell {
     // A064: the Inbox lists, in the order shown
     val INBOX_TABS = listOf(TAB_WAITING, TAB_OFFICER, TAB_HANDLED)
 
-    val BAR = listOf(HOME, INBOX, ACTIONS)
+    val BAR = listOf(HOME, ACTIONS, INBOX)
 
     fun label(item: String): String = when (item) {
         HOME -> "Home"

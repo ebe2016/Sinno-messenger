@@ -3870,7 +3870,10 @@ class FloatingBubble(
     }
 
     // A small panel over the body: left = modules drawer, right = a dropdown menu. Tap outside to close.
-    private fun openSheet(kind: String, left: Boolean, widthDp: Int, topPx: Int, build: (LinearLayout) -> Unit) {
+    private fun openSheet(
+        kind: String, left: Boolean, widthDp: Int, topPx: Int, bottomPx: Int? = null,
+        build: (LinearLayout) -> Unit
+    ) {
         val sh = shellView ?: return
         val same = sheetKind == kind
         closeSheet()
@@ -3891,8 +3894,11 @@ class FloatingBubble(
         build(box)
         val scroll = ScrollView(ctx).apply { addView(box) }
         val maxW = (sh.width.takeIf { it > 0 } ?: dp(340)) - dp(16)
-        val lp = FrameLayout.LayoutParams(minOf(dp(widthDp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT,
-            (if (left) Gravity.START else Gravity.END) or Gravity.TOP).apply { setMargins(dp(6), topPx + dp(4), dp(6), dp(6)) }
+        val gravity = if (bottomPx != null) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            else (if (left) Gravity.START else Gravity.END) or Gravity.TOP
+        val lp = FrameLayout.LayoutParams(minOf(dp(widthDp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT, gravity).apply {
+            setMargins(dp(6), topPx + dp(4), dp(6), (bottomPx ?: 0) + dp(6))
+        }
         // A020: add the sheet on top of the info-mode catcher so taps reach the menu
         sh.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             .apply { topMargin = topPx })
@@ -3915,6 +3921,8 @@ class FloatingBubble(
                          onTap: () -> Unit): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(10), dp(9), dp(10), dp(9))
+        minimumHeight = dp(48)
+        isFocusable = true
         addView(text(label, size(), if (enabled) INK else MUTED, true))
         if (sub != null) addView(text(sub, size() - 3f, MUTED, false))
         alpha = if (enabled) 1f else 0.7f
@@ -3937,7 +3945,7 @@ class FloatingBubble(
     // A063: one place that changes the tab; Officer / Waiting are remembered so Inbox reopens the same list
     private fun setTab(id: String) {
         prefs.panelTab = id
-        if (id == NavShell.TAB_OFFICER || id == NavShell.TAB_WAITING) prefs.inboxTab = id
+        if (id in NavShell.INBOX_TABS) prefs.inboxTab = id
     }
 
     // A063: the bottom bar, repainted with every body render (selected button, Inbox count)
@@ -3977,6 +3985,10 @@ class FloatingBubble(
 
     private fun navTap(item: String) {
         if (InfoMode.on) return
+        if (item == NavShell.ACTIONS) {
+            showQuickActionsSheet()
+            return
+        }
         closeSheet()
         quickGear = null
         val target = NavShell.tabFor(item, prefs.inboxTab)
@@ -3984,10 +3996,35 @@ class FloatingBubble(
         goTab(target)
     }
 
-    // A063: system Back on the app screen: Inbox / Actions (or an open page) go back to Home first.
+    private fun showQuickActionsSheet() {
+        val bar = navBar ?: return
+        openSheet("quick_actions", left = false, widthDp = 480, topPx = 0, bottomPx = bar.height) { box ->
+            box.addView(section("Quick actions", GREEN_DARK))
+            val automatic = prefs.autoSendScreen
+            if (prefs.quickAction("reply")) {
+                box.addView(menuItem(
+                    if (automatic) "Reply with SINNO" else "Draft reply", "reply",
+                    sub = if (automatic) "Writes and sends to the WhatsApp chat" else "Writes a reply for you to send"
+                ) { withOpenChat { screenReply(courseOnly = false) } })
+            }
+            if (prefs.quickAction("course")) {
+                box.addView(menuItem(
+                    "Send course link", "course",
+                    sub = if (automatic) "Sends the relevant course link" else "Prepares a course link for you to send"
+                ) { withOpenChat { screenReply(courseOnly = true) } })
+            }
+            box.addView(menuItem("More actions", "compact_more", sub = "Pause AI, sleep schedule and group tools") {
+                goTab(NavShell.TAB_QUICK)
+            })
+            box.addView(menuItem("Close", "nav_actions") {})
+        }
+    }
+
+    // Back dismisses menus before changing the current screen.
     // Returns false when Back should do what it did before (leave the app).
     fun navBack(): Boolean {
         if (!barShown) return false
+        if (sheetKind != null) { closeSheet(); return true }
         if (gearOpen || page != null) { goTab(shownTab()); return true }
         val to = NavShell.backTarget(shownTab(), barShown) ?: return false
         goTab(to)

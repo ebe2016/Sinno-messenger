@@ -1,3 +1,11 @@
+A067 – Quick actions and Inbox navigation.
+
+- The centre Actions button opens a menu over the current screen. Back closes the menu first.
+- Reply actions show whether SINNOGRAM sends automatically or prepares a draft.
+- Inbox remembers the last list opened, including Handled.
+
+Package ID and signing key stay the same. The build produces SINNOGRAM_A067.apk.
+
 A066 – Phase 1 tidy-up: a one-tap fix for "Photo could not be read" on Home, an issue history, the teal / mint / amber colours on the new screens, and Back / TalkBack / large text / narrow-screen fixes.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
