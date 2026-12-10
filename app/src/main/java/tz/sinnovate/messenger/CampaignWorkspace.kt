@@ -41,7 +41,13 @@ object CampaignWorkspace {
     }
 
     fun audience(ctx: Context, body: LinearLayout) {
-        body.addView(UiKit.label(ctx, "Audience", bold = true))
+        // A071: the Audience header has its own gear (Audience tools), separate from the settings gear in the top bar
+        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        head.addView(UiKit.label(ctx, "Audience", bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val gear = UiKit.gear(ctx, "Audience tools") { audienceTools(ctx) }
+        InfoMode.mark(gear, "audience_gear")
+        head.addView(gear)
+        body.addView(head)
         val customers = ChatStore(ctx).allPeople().filterNot { it.group }
             .sortedByDescending { it.lastInAt }
         body.addView(UiKit.label(ctx, "${customers.size} customer chats on this device"))
@@ -71,6 +77,19 @@ object CampaignWorkspace {
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
         show("")
+    }
+
+    // A071: Audience gear → a small menu with the AI rule tool
+    private fun audienceTools(ctx: Context) {
+        if (InfoMode.on) return
+        dialog(ctx, "Audience tools")
+            .setItems(arrayOf("🤖  AI rule – write, polish, send to the AI or a pool")) { _, _ ->
+                val i = Intent(ctx, AiRuleActivity::class.java)
+                if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { ctx.startActivity(i) } catch (_: Exception) { }
+            }
+            .setNegativeButton("Close", null)
+            .create().showInWorkspace(ctx)
     }
 
     fun createPost(ctx: Context, refresh: () -> Unit) = edit(ctx, DRAFTS, null, refresh = refresh)

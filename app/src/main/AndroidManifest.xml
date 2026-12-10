@@ -166,6 +166,12 @@
             android:name=".UnansweredActivity"
             android:exported="false" />
 
+        <!-- A071: AI rule (Audience → gear → AI rule) -->
+        <activity
+            android:name=".AiRuleActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <!-- A070: Customer buttons (customer quick-action buttons), opened from Actions -->
         <activity
             android:name=".CustomerButtonsActivity"

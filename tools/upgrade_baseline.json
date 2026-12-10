@@ -1,6 +1,7 @@
 {
  "application_id": "tz.sinnovate.messenger",
  "data_files": [
+  "audience_pools.json",
   "auto_reply_log.json",
   "chats.json",
   "customer_registrations.json",
@@ -102,6 +103,13 @@
  ],
  "pref_keys": [
   "add_group_after_auto_reply",
+  "ar_ai_target",
+  "ar_draft",
+  "ar_format",
+  "ar_polish_mode",
+  "ar_polished",
+  "ar_receiver",
+  "ar_tone",
   "ask_before_invite",
   "auto_backup",
   "auto_backup_last",
@@ -279,5 +287,5 @@
   "work_days_only"
  ],
  "signing_block_sha256": "5e2fab3b90cc978746eaca9b35c3c3f29bedc5cdc7dc6df24873c9c8dbbc6cdf",
- "version_code": 70
+ "version_code": 71
 }

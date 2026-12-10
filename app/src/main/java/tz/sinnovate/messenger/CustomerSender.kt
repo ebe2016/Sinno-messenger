@@ -51,6 +51,61 @@ object CustomerSender {
         return null
     }
 
+    // A071: send your own text (AI rule → Customers) to a pool of people: same pacing, cap, quiet-hours stop,
+    // Stop button and WhatsApp-through-accessibility sending as the Customer buttons batch.
+    fun startText(ctx: Context, text: String, people: List<AudiencePools.Member>): String? {
+        if (running) return "A send is already running. Stop it first."
+        val app = ctx.applicationContext
+        val prefs = Prefs(app)
+        if (text.isBlank()) return "Write or polish the message first."
+        val targets = AudiencePools.batch(people, prefs.cbBatchCap)
+        if (targets.isEmpty()) return "Add at least one person with a phone number to the pool."
+        if (WaAccessibilityService.instance == null) return "Turn on SINNO accessibility first (it opens the chat and taps Send)."
+        stop = false
+        running = true
+        status = "Starting…"
+        Thread { runText(app, prefs, text.trim(), targets) }.start()
+        return null
+    }
+
+    private fun runText(ctx: Context, prefs: Prefs, text: String, people: List<AudiencePools.Member>) {
+        val store = ChatStore(ctx)
+        val known = store.allPeople().filter { !it.number.isNullOrBlank() }
+        var sent = 0; var skipped = 0
+        try {
+            people.forEachIndexed { i, m ->
+                if (stop) return@forEachIndexed
+                if (SleepSchedule.skipNote(prefs) != null || SleepSchedule.inQuietHours(prefs)) {
+                    status = "Stopped: SINNOGRAM is sleeping or in quiet hours ($sent sent)."
+                    stop = true
+                    return@forEachIndexed
+                }
+                status = "Sending ${i + 1} of ${people.size}: ${m.name}"
+                val chat = known.firstOrNull { AudiencePools.sameNumber(it.number ?: "", m.number) }
+                if (sendOne(ctx, chat?.name ?: m.name, chat?.pkg ?: "", m.number, text)) {
+                    sent++
+                    if (chat != null) {
+                        store.add(chat.key, "assistant", text, prefs.historySize)
+                        WaListenerService.instance?.markSentByName(chat.name)
+                    }
+                    store.log(chat?.name ?: m.name, "OUT", "[AI rule pool] " + text)
+                } else {
+                    skipped++
+                    if (!stop) store.log(chat?.name ?: m.name, "ERR", "AI rule pool: could not send in WhatsApp")
+                }
+                if (i < people.size - 1 && !stop) {
+                    val wait = CustomerButtons.delayMs(prefs.cbDelayMin, prefs.cbDelayMax, Random.nextDouble())
+                    status = "Sent $sent of ${people.size}. Next in ${wait / 1000} s…"
+                    sleep(wait)
+                }
+            }
+        } catch (e: Exception) {
+            status = "Stopped: " + AutoReplyLog.scrub(e.message ?: "error")
+        }
+        if (!status.startsWith("Stopped")) status = (if (stop) "Stopped. " else "Done. ") + "$sent sent, $skipped skipped."
+        running = false
+    }
+
     private fun sleep(ms: Long) {
         var left = ms
         while (left > 0 && !stop) { Thread.sleep(minOf(left, 300L)); left -= 300L }
@@ -95,7 +150,7 @@ object CustomerSender {
                     store.log(chat.name, "SKIP", "Customer buttons: ${CustomerButtons.label(buttonId)} not available (no live course data)")
                     return@forEachIndexed
                 }
-                if (sendOne(ctx, chat, number, reply.text)) {
+                if (sendOne(ctx, chat.name, chat.pkg, number, reply.text)) {
                     sent++
                     store.add(key, "assistant", reply.text, prefs.historySize)
                     store.log(chat.name, "OUT", "[Customer buttons] " + reply.text)
@@ -118,18 +173,18 @@ object CustomerSender {
         running = false
     }
 
-    private fun sendOne(ctx: Context, chat: ChatStore.Chat, number: String, text: String): Boolean {
+    private fun sendOne(ctx: Context, name: String, pkg: String, number: String, text: String): Boolean {
         val a11y = WaAccessibilityService.instance ?: return false
         val digits = number.filter { it.isDigit() }
         fun inFront(): Boolean {
             val o = a11y.readOpenChat() ?: return false
             val d = o.name.filter { it.isDigit() }
-            return o.name.equals(chat.name, true) || (d.length >= 9 && digits.endsWith(d.takeLast(9)))
+            return o.name.equals(name, true) || (d.length >= 9 && digits.endsWith(d.takeLast(9)))
         }
         var opened = false
         for (attempt in 0 until 2) {
             if (stop) return false
-            main.post { WaOpen.open(ctx, digits, chat.pkg.ifBlank { null }, null) }
+            main.post { WaOpen.open(ctx, digits, pkg.ifBlank { null }, null) }
             opened = waitFor(10_000) { inFront() }
             if (opened) break
         }

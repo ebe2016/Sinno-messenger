@@ -746,6 +746,30 @@ class Prefs(ctx: Context) {
     }
     fun issueDismissedAt(kind: String): Long = IssueLog.dismissedParse(issuesDismissed)[kind] ?: 0L
 
+    // A071: AI rule screen (Audience → gear → AI rule). Only remembers your choices and texts; nothing is
+    // applied to the AI or sent until you tap Apply / Send and confirm.
+    var arPolishMode: String
+        get() = AiRule.cleanMode(str("ar_polish_mode", AiRule.AUTO))
+        set(v) = put("ar_polish_mode", AiRule.cleanMode(v))
+    var arFormat: String
+        get() = AiRule.cleanFormat(str("ar_format", AiRule.DEFAULT_FORMAT))
+        set(v) = put("ar_format", AiRule.cleanFormat(v))
+    var arTone: String
+        get() = AiRule.cleanTone(str("ar_tone", AiRule.DEFAULT_TONE))
+        set(v) = put("ar_tone", AiRule.cleanTone(v))
+    var arReceiver: String
+        get() = if (str("ar_receiver", AiRule.TO_AI) == AiRule.TO_CUSTOMERS) AiRule.TO_CUSTOMERS else AiRule.TO_AI
+        set(v) = put("ar_receiver", v)
+    var arAiTarget: String
+        get() = if (str("ar_ai_target", AiRule.AI_INSTRUCTION) == AiRule.AI_PROMPT) AiRule.AI_PROMPT else AiRule.AI_INSTRUCTION
+        set(v) = put("ar_ai_target", v)
+    var arDraft: String
+        get() = str("ar_draft", "")
+        set(v) = put("ar_draft", v)
+    var arPolished: String
+        get() = str("ar_polished", "")
+        set(v) = put("ar_polished", v)
+
     // A070: customer quick-action buttons (separate from the operator qa_* quick actions). All off / empty
     // by default, so an update changes nothing until you turn them on.
     var cbOn: Boolean

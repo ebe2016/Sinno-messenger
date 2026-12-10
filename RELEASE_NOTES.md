@@ -1,3 +1,32 @@
+A071 – New: AI rule on the Audience page (write, let the AI polish, then save it to the AI or send it to a pool of people).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Audience now has its own gear next to its title, separate from the settings gear in the top bar. It opens a small menu with 🤖 AI rule.
+- AI rule has two boxes:
+  - Upper box: you write a rule or a message.
+  - Lower box ("AI polished"): ✨ Polish asks your AI to polish it, using the same provider and key as replies (the key is never shown). You can edit the result. Copy copies it.
+- The gear at the top right of the lower box chooses how it polishes:
+  - Auto polish (the default): the AI works out the intention (prompt, instruction, response or message) and picks a fitting tone.
+  - Or choose a format (Prompt, Instruction, Response, Message) and a tone (Polite, Professional, Casual, Friendly).
+- Receiver: AI or Customers.
+  - AI, as an Instruction: the text is added as one more rule at the end of your AI instructions.
+  - AI, as a Prompt: the text replaces your AI instructions.
+  - Nothing changes until you tap "Apply to the AI…" and confirm a summary of the change. You can always see or edit the instructions in Settings → AI.
+  - Customers: build a pool of people.
+    - Add people from your chats or from phone contacts, with a search and several ticks at once. SINNOGRAM asks for Contacts permission only when you tap "Add from phone contacts"; without it, chats still work.
+    - The same number is never added twice. Tap a person to remove them.
+    - Save a pool with a name, then Use, Rename or Delete it later.
+- "Send to the pool…" uses the paced sender from A070:
+  - one chat at a time, with the same wait (30–90 s) and limit (30 people), which you change in Actions → Customer buttons → Batch pacing;
+  - a ban-risk warning and a confirmation first, and a Stop button;
+  - it stops at sleep or quiet hours, and the phone must stay unlocked.
+- Nothing changes after the update until you use the new screen. New settings: ar_… (polish choice, receiver, the two texts). New file: audience_pools.json. Nothing is renamed (checked by the upgrade test).
+- New test tools/test_ai_rule_a071.py.
+
+Package id and signing key are unchanged, so this installs over A070. The release file is SINNOGRAM_A071.apk (exactly one APK).
+
 A070 – New: Customer buttons, a numbered menu your customers reply to (List of courses, Next sessions, How to pay, Register and more).
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
