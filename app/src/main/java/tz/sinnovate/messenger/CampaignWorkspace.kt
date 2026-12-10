@@ -1,3 +1,12 @@
+/*
+ * File: CampaignWorkspace.kt
+ * Purpose: A068 – the Posts, Select & Sender and Audience pages of the five-button bar, plus the
+ *          "SINNOGRAM — save post" share target (PostShareActivity).
+ * What it does: Keeps local text drafts and saved shared text/links on the phone, lets you review a saved
+ *               post and hand it to Android sharing (you pick WhatsApp and the recipients and confirm there),
+ *               and searches existing one-to-one customer chats by name or number.
+ * Created: 2026-12-10 (A068)
+ */
 package tz.sinnovate.messenger
 
 import android.app.Activity
