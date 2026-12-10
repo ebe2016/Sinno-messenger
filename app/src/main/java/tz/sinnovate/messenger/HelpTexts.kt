@@ -279,6 +279,7 @@ object HelpTexts {
         "inbox_done" to "Mark handled",
         "inbox_resolve" to "Resolve",
         "compact_chat" to "Current chat",
+        "course" to "Send course link",
         "compact_back" to "‹ Actions",
         "compact_inbox" to "Inbox (in the panel)",
         "compact_more" to "More actions",

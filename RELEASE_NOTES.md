@@ -1,3 +1,12 @@
+A069 – Pull down to check for updates, clearer course payment replies.
+
+- Pull the SINNOGRAM panel down from the top to check for a new version.
+- The AI sends people to the course page on svt.ac.tz to register and pay, and hands payment questions to the Officer.
+- "Send course link" now has its title in Info mode.
+- Added the approved course enrollment and payment plan (docs/course-enrollment.md).
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
 A068 – Five-button navigation and local campaign tools.
 
 - Home, Inbox, Actions, Posts and Audience are available from the full-screen bottom bar.

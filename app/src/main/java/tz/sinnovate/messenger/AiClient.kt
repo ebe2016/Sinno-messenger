@@ -62,6 +62,11 @@ object AiClient {
             "is present, trust it. If exactly one program falls on that date, answer directly with that program's details from " +
             "the knowledge base; do not ask which course they mean. Ask a clarifying question only if several programs share " +
             "that date, or if none match (then say so honestly and mention any closely related session)." +
+            // A069 (2026-12-10): payment in chat is not built yet, so the AI points to the course page for both steps
+            "\n\nCOURSE REGISTRATION AND PAYMENT: For now, registration and payment both happen on the course's own page " +
+            "on svt.ac.tz; give that page when someone wants to register or pay. Never invent a payment or checkout link, never " +
+            "say a registration has been submitted, and never confirm a payment or Zoom access from a chat message. If the " +
+            "customer says they have paid or has a payment problem, hand the matter to the Officer as described above." +
             "\n\nLANGUAGE RULE (this overrides everything above, including the knowledge base and any officer notes): " +
             "Detect the language only from the customer's latest message — not from the website text, the knowledge " +
             "base, officer notes, earlier messages, or these instructions (which are in English). " +
