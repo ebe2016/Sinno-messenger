@@ -819,6 +819,10 @@ class Prefs(ctx: Context) {
     var cbSvtHookOn: Boolean
         get() = bool("cb_svt_hook_on", false)
         set(v) = put("cb_svt_hook_on", v)
+    // A073 (2026-12-11): the extra floating buttons (JSON list, see FloatButtons). Backed up with the other settings.
+    var fbButtons: String
+        get() = str("fb_buttons", "[]")
+        set(v) = put("fb_buttons", v)
     fun cbOverrideFor(chatKey: String): List<String>? = try {
         val o = org.json.JSONObject(cbOverrides)
         if (o.has(chatKey)) CustomerButtons.parseList(o.optString(chatKey)) else null

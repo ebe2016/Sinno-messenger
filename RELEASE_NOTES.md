@@ -1,3 +1,25 @@
+A073 – New: extra floating buttons. Make up to 6 small round buttons that show up where you choose, for example inside a WhatsApp chat.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Where to set them up:
+  - Long-press the main floating icon: ＋ New button here · ＋ Show an existing button here · ⚙ All floating buttons.
+  - Or: Settings → Floating icon → Floating buttons…, the Actions menu, or the small floating card.
+- Each button has:
+  - an On switch (activate or deactivate it);
+  - what it does: SINNO reply, Send course link, Send group invite, a customer button (menu, courses, next sessions, how to pay, register …), a saved text you write, open Inbox or open SINNOGRAM;
+  - its own send mode for buttons that write text: follow SINNOGRAM's setting, write only (you press Send), or write and press Send;
+  - a label and an icon;
+  - where it shows up: inside one-to-one chats, inside group chats, the WhatsApp chat list, other apps, and the suggested home screen, chats with an unsaved number, and chats waiting for a reply;
+  - its place: left, right, top or bottom of the screen, floating on its own (drag it anywhere), or attached to the main floating icon above, below, left or right of it (it moves with the icon).
+- Tap a button to run it on the open chat. Long-press it for: ⚙ Edit this button · ＋ Create a button here · Hide in this area · Remove (asks first).
+- The buttons follow the main icon: they hide with it, over SINNOGRAM itself, while it is locked and in Info mode. In "WhatsApp only" mode, buttons for the home screen or other apps stay hidden.
+- The main floating icon works as before (tap: full screen / back to the icon); only its long press is new.
+- New test tools/test_float_buttons_a073.py. New setting fb_buttons (backed up with your settings); nothing is renamed.
+
+Package id and signing key are unchanged, so this installs over A072. The release file is SINNOGRAM_A073.apk (exactly one APK).
+
 A072 – New: pull down to update. Pulling down from the top of a page opens an update panel under the header, and you choose Install or Cancel.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

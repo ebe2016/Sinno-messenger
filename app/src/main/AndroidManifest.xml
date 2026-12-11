@@ -44,6 +44,11 @@
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- A073: find the home-screen app, so floating buttons can be set to show on the home screen -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- A031: find a browser that supports Custom Tabs for Google sign-in -->
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
@@ -169,6 +174,12 @@
         <!-- A071: AI rule (Audience → gear → AI rule) -->
         <activity
             android:name=".AiRuleActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- A073: Floating buttons (extra floating buttons and their editor) -->
+        <activity
+            android:name=".FloatButtonsActivity"
             android:exported="false"
             android:launchMode="singleTop" />
 

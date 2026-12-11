@@ -33,6 +33,8 @@
  *               window layout (Half/Full/card) lives in Text size & display; the ⋮ button is gone.
  *               A021: drag the icon onto a close target at the bottom to hide it; it stays
  *               hidden until the user opens it again from the app (bubbleOn = false).
+ *               A073: extra floating buttons (FloatButtons / FloatButtonsOverlay): synced on every tick for the
+ *               screen in front, hidden with the icon; a long press on the icon opens their menu.
  * Created: 2026-12-05
  */
 package tz.sinnovate.messenger
@@ -184,6 +186,20 @@ class FloatingBubble(
     private var updateStatus: String? = null
     private var lastOpenChatName: String? = "__unset__"
     private var pauseGearOpen = false
+
+    // A073: the extra floating buttons (own small windows) and their long-press menus; overlay only
+    private val extras by lazy {
+        FloatButtonsOverlay(ctx, wm, prefs, { b -> runFloatButton(b) }, { b, x, y -> extraMenu(b, x, y) })
+    }
+    private var extrasGroupName: String? = null     // chat whose group / one-to-one check is cached
+    private var extrasGroup = false
+    private val launcherPkgs: Set<String> by lazy {
+        try {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            @Suppress("DEPRECATION")
+            host.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName.lowercase() }.toSet()
+        } catch (_: Exception) { emptySet() }
+    }
 
     // A043: which inline ⚙ settings panel is open under a Quick actions button or tab (one at a time)
     private var quickGear: String? = null
@@ -469,7 +485,164 @@ class FloatingBubble(
         }
         refreshBadge()
         refreshOpenChat()
+        syncExtras()
         if (prefs.bubbleLockScreen) LockNotify.sync(host)
+    }
+
+    // [A073] Extra floating buttons: shown only next to the icon (not over an open panel, SINNOGRAM itself,
+    // while locked or in Info mode) and only on the screens their areas name
+    private fun syncExtras() {
+        if (embedded) return
+        val list = extras.buttons()
+        if (list.none { it.on }) { extras.sync(emptySet(), false, 0, 0, 0); return }
+        val bv = bubbleView
+        val lp = bv?.layoutParams as? WindowManager.LayoutParams
+        val show = bv != null && lp != null && panelView == null && !App.inForeground() && !prefs.locked && !InfoMode.on
+        val tags = if (show) screenTags(list) else emptySet()
+        extras.sync(tags, show, lp?.x ?: 0, lp?.y ?: 0, dp(56))
+    }
+
+    // Area tags of the screen now (see FloatButtons.screenTags); the costly checks run only when a button needs them
+    private fun screenTags(list: List<FloatButtons.Btn>): Set<String> {
+        val a11y = WaAccessibilityService.instance
+        val pkg = a11y?.currentPkg()?.lowercase() ?: freshUsagePkg()
+        val fg = when {
+            pkg == null -> ""
+            pkg == WaListenerService.WA || pkg == WaListenerService.WAB -> "wa"
+            pkg == host.packageName.lowercase() || pkg.contains("systemui") -> ""
+            pkg in launcherPkgs -> "home"
+            else -> "other"
+        }
+        if (fg != "wa") return FloatButtons.screenTags(fg, false, false, null, false)
+        val used = list.filter { it.on }.flatMap { it.areas }.toSet()
+        val chatAreas = setOf(FloatButtons.AR_CHAT_ONE, FloatButtons.AR_CHAT_GROUP, FloatButtons.AR_NEW_NUMBER, FloatButtons.AR_WAITING)
+        if (used.none { it in chatAreas }) return FloatButtons.screenTags("wa", false, false, null, false)
+        val noChat = FloatButtons.screenTags("wa", false, false, null, false)
+        val acc = a11y ?: return noChat
+        val open = acc.readOpenChat() ?: return noChat
+        if (!open.name.equals(extrasGroupName, true)) {
+            extrasGroupName = open.name
+            extrasGroup = acc.isLikelyGroupChat()
+        }
+        val waiting = FloatButtons.AR_WAITING in used && !extrasGroup &&
+            store.waitingUnanswered().any { it.name.equals(open.name, true) }
+        return FloatButtons.screenTags("wa", true, extrasGroup, open.name, waiting)
+    }
+
+    // [A073] Long press on the main floating button: new button here, show an existing one here, all buttons
+    private fun mfbMenu(x: Int, y: Int) {
+        if (embedded) return
+        if (prefs.locked) { toast("SINNOGRAM is locked"); return }
+        val tags = extras.tags
+        val area = FloatButtons.mainArea(tags)
+        val side = FloatButtons.defaultSide(x, ctx.resources.displayMetrics.widthPixels)
+        val list = extras.buttons()
+        val rows = mutableListOf<Pair<String, () -> Unit>>()
+        if (FloatButtons.canAdd(list.size)) rows.add("＋  New button here" to {
+            FloatButtonsActivity.newHere(host, area, FloatButtons.P_MFB, side)
+        })
+        val hidden = if (area == null) emptyList() else list.filter { !FloatButtons.visible(it, tags) }
+        if (area != null && hidden.isNotEmpty()) rows.add("＋  Show an existing button here" to {
+            extras.menu("Show here (${FloatButtons.areaLabel(area).replace(" (suggested)", "")})", x, y,
+                hidden.map { b ->
+                    "${b.icon}  ${b.label.ifBlank { FloatButtons.actionLabel(b.action) }}" to {
+                        extras.save(FloatButtons.upsert(extras.buttons(), b.copy(on = true, areas = b.areas + area)))
+                        toast("${b.label} now shows here")
+                    }
+                })
+        })
+        rows.add("⚙  All floating buttons" to { FloatButtonsActivity.open(host) })
+        extras.menu("Floating buttons", x, y, rows)
+    }
+
+    // [A073] Long press on an extra button: edit it, create a button next to it, hide it here, remove it
+    private fun extraMenu(b: FloatButtons.Btn, x: Int, y: Int) {
+        if (prefs.locked) { toast("SINNOGRAM is locked"); return }
+        val tags = extras.tags
+        val name = b.label.ifBlank { FloatButtons.actionLabel(b.action) }
+        val rows = mutableListOf<Pair<String, () -> Unit>>()
+        rows.add("⚙  Edit this button" to { FloatButtonsActivity.edit(host, b.id) })
+        if (FloatButtons.canAdd(extras.buttons().size)) rows.add("＋  Create a button here" to {
+            FloatButtonsActivity.newHere(host, FloatButtons.mainArea(tags), b.pos, b.side)
+        })
+        rows.add("🙈  Hide in this area" to {
+            val left = FloatButtons.hideHere(b.areas, tags)
+            if (left.isEmpty()) {
+                extras.save(FloatButtons.upsert(extras.buttons(), b.copy(on = false)))
+                toast("$name is turned off (it only showed here). Turn it on again in Floating buttons.")
+            } else {
+                extras.save(FloatButtons.upsert(extras.buttons(), b.copy(areas = left)))
+                toast("$name is hidden here")
+            }
+        })
+        rows.add("🗑  Remove" to {
+            extras.menu("Remove “$name”? This cannot be undone.", x, y, listOf(
+                "Remove" to {
+                    extras.save(FloatButtons.remove(extras.buttons(), b.id))
+                    toast("$name removed")
+                },
+                "Cancel" to { }
+            ))
+        })
+        extras.menu(name, x, y, rows)
+    }
+
+    // [A073] Tap on an extra button: run its action on the open chat, with the button's own send mode
+    private fun runFloatButton(b: FloatButtons.Btn) {
+        if (InfoMode.on) return
+        if (prefs.locked) { toast("SINNOGRAM is locked"); return }
+        val press = FloatButtons.pressSend(b.send, prefs.autoSendScreen)
+        when (b.action) {
+            FloatButtons.A_REPLY -> withOpenChat { screenReply(courseOnly = false, sendOverride = press, notify = true) }
+            FloatButtons.A_COURSE -> withOpenChat { screenReply(courseOnly = true, sendOverride = press, notify = true) }
+            FloatButtons.A_INVITE -> {
+                if (WaAccessibilityService.instance?.readOpenChat() == null) { toast("Open the customer's chat in WhatsApp first"); return }
+                val before = quickStatus
+                sendGroupInviteNow()
+                val now = quickStatus
+                if (now != null && now != before && now.contains("already invited")) toast(now)
+            }
+            FloatButtons.A_CUSTOMER -> withOpenChat { sendCustomerButtonHere(b.arg, press) }
+            FloatButtons.A_TEXT -> withOpenChat { sendTextHere(b.arg, press, "Saved text") }
+            FloatButtons.A_INBOX -> { prefs.panelTab = NavShell.TAB_WAITING; openFullScreen() }
+            else -> openFullScreen()
+        }
+    }
+
+    // A customer button's message for the open one-to-one chat (same message as the Customer buttons screen)
+    private fun sendCustomerButtonHere(id: String, press: Boolean) {
+        val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
+        val open = a11y.readOpenChat() ?: return toast("Open a chat in WhatsApp first")
+        if (a11y.isLikelyGroupChat()) return toast("Customer buttons are for one-to-one chats")
+        val label = CustomerButtons.label(id)
+        val key = store.keyForName(open.name, open.pkg)
+        val chat = store.chat(key) ?: return toast("SINNOGRAM has no messages from ${open.name} yet, so $label cannot be made")
+        if (id == CustomerButtons.LOGIN && !CustomerFlow.loginAllowed(host, prefs, key))
+            return toast("Login link: ${open.name} is not registered and matched yet")
+        val reply = CustomerFlow.button(host, prefs, chat, id) ?: return toast("$label is not available now (no live course data)")
+        sendTextHere(reply.text, press, label, logLine = reply.logLine) {
+            if (reply.officer) store.noteOfficer(key, open.name, open.pkg, "", reply.text)
+            reply.officerNote?.let { store.noteOfficer(key, open.name, open.pkg, it, reply.text) }
+        }
+    }
+
+    // Write text into the open chat; press Send when asked. Logged like a quick reply.
+    private fun sendTextHere(text: String, press: Boolean, what: String, logLine: String = "", afterSent: (() -> Unit)? = null) {
+        val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
+        val open = a11y.readOpenChat() ?: return toast("Open a chat in WhatsApp first")
+        if (text.isBlank()) return toast("This button has no text")
+        if (press) svc?.markSentByName(open.name)
+        a11y.fillAndSend(text, press) { msg ->
+            toast(if (msg == "Sent") "$what sent to ${open.name}" else msg)
+            if (msg == "Sent") {
+                val key = store.keyForName(open.name, open.pkg)
+                store.add(key, "assistant", text, prefs.historySize)
+                store.answeredByName(open.name)
+                store.log(open.name, "OUT", "[Floating button] $text")
+                store.log(open.name, "INFO", "Floating button: $what" + if (logLine.isNotBlank()) " ($logLine)" else "")
+                afterSent?.invoke()
+            }
+        }
     }
 
     // What may SINNO draw right now?
@@ -866,6 +1039,7 @@ class FloatingBubble(
                         val over = magnetizeIfNearClose(lp, handle)
                         safeUpdate(handle, lp)
                         if (handle === bubbleView) refreshStopFloater()
+                        if (handle === bubbleView && !embedded) extras.mfbMoved(lp.x, lp.y)
                         if (over && !closeVibrated) {
                             closeVibrated = true
                             handle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -887,8 +1061,14 @@ class FloatingBubble(
                             lp.y = lp.y.coerceAtLeast(0)
                             safeUpdate(handle, lp)
                             prefs.bubbleX = lp.x; prefs.bubbleY = lp.y
+                            if (!embedded) extras.mfbMoved(lp.x, lp.y)
                         }
-                        else -> { }   // long press without movement, or a cancelled touch: do nothing
+                        // A073: a long press without movement opens the floating-buttons menu
+                        isUp && !moved && ev.eventTime - downAt > BubbleTap.LONG_PRESS_MS && !embedded -> {
+                            handle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            mfbMenu(lp.x, lp.y)
+                        }
+                        else -> { }   // a cancelled touch: do nothing
                     }
                     if (!isUp && moved) {
                         // cancelled mid-drag: keep the icon where it is, remember the spot
@@ -1114,6 +1294,7 @@ class FloatingBubble(
         bubbleCircle = null; bubbleMoon = null
         removeStopFloater()
         dropShell()
+        if (!embedded) extras.hideAll()
     }
 
     fun dismiss() { hideAll() }
@@ -1693,6 +1874,11 @@ class FloatingBubble(
                 if (open == null && a11y != null) noChatHint(b)
             }
         }
+        // A073: settings for the extra floating buttons (also: long-press the floating icon)
+        val fb = pill("⚙  Floating buttons", false, dark = true) { FloatButtonsActivity.open(host) }
+        fb.minHeight = dp(44)
+        InfoMode.mark(fb, "fb_settings")
+        b.addView(fb)
     }
 
     // A064: Inbox → Handled: what was replied, marked handled or resolved in the last 7 days. Tap opens the chat.
@@ -2405,8 +2591,10 @@ class FloatingBubble(
         WaAccessibilityService.instance?.readOpenChat()?.name ?: svc?.lastChat()?.second
 
     // [P012] AI reply (or course link) for the open chat → typed into WhatsApp → sent if allowed
-    private fun screenReply(courseOnly: Boolean) {
-        if (quickBusy) return
+    // A073: sendOverride = a floating button's own send mode (null = SINNOGRAM's setting); notify = also toast the result
+    private fun screenReply(courseOnly: Boolean, sendOverride: Boolean? = null, notify: Boolean = false) {
+        if (quickBusy) { if (notify) toast("SINNO is still writing – wait a moment"); return }
+        val autoSend = sendOverride ?: prefs.autoSendScreen
         val a11y = WaAccessibilityService.instance ?: return toast("Turn on SINNO accessibility first")
         val chat = a11y.readOpenChat() ?: return toast("Open a chat in WhatsApp first")
         if (prefs.apiKey(prefs.provider).isBlank()) return toast("Add an API key in Settings first")
@@ -2424,6 +2612,7 @@ class FloatingBubble(
             "$sleepNote – you tapped reply, so SINNO will still write for ${chat.name}."
         else "SINNO is writing for ${chat.name}…"
         renderBody()
+        if (notify) toast("SINNO is writing for ${chat.name}…")
         io.execute {
             try {
                 CourseData.refreshIfStale(prefs)
@@ -2438,26 +2627,30 @@ class FloatingBubble(
                     val key = store.keyForName(chat.name, chat.pkg)
                     if (officer) store.noteOfficer(key, chat.name, chat.pkg,
                         chat.messages.lastOrNull { !it.first }?.second ?: "", text)
-                    if (prefs.autoSendScreen) svc?.markSentByName(chat.name)
+                    if (autoSend) svc?.markSentByName(chat.name)
                     // A041: quote the customer's message if it is not the newest bubble
                     val answering = chat.messages.lastOrNull { !it.first }?.second
-                    a11y.fillAndSend(text, prefs.autoSendScreen, quote = answering) { msg ->
+                    a11y.fillAndSend(text, autoSend, quote = answering) { msg ->
                         quickBusy = false
                         quickStatus = "$msg: $text"
+                        if (notify) toast(if (msg == "Sent") "Sent to ${chat.name}" else msg)
                         if (msg == "Sent") {
                             store.add(key, "assistant", text, prefs.historySize)
                             store.answeredByName(chat.name)
                             store.log(chat.name, "OUT", "[open chat] $text")
                             onReplyActuallySent(chat.name, chat.pkg, text)
                             ReplyReview.record(ctx, chat.name, null, chat.pkg, hist, text, prov, "quick reply on screen")
-                        } else if (!prefs.autoSendScreen && msg.startsWith("Reply written")) {
+                        } else if (!autoSend && msg.startsWith("Reply written")) {
                             beginWatchManualSend(chat.name, chat.pkg, text, key)
                         }
                         renderBody()
                     }
                 }
             } catch (e: Exception) {
-                main.post { quickBusy = false; quickStatus = "AI failed: ${e.message}"; renderBody() }
+                main.post {
+                    quickBusy = false; quickStatus = "AI failed: ${e.message}"; renderBody()
+                    if (notify) toast("AI failed: " + AutoReplyLog.scrub(e.message))
+                }
             }
         }
     }
@@ -4047,6 +4240,9 @@ class FloatingBubble(
             })
             box.addView(menuItem("More actions", "compact_more", sub = "Pause AI, sleep schedule and group tools") {
                 goTab(NavShell.TAB_QUICK)
+            })
+            box.addView(menuItem("Floating buttons", "fb_settings", sub = "Extra buttons inside WhatsApp chats and other screens") {
+                FloatButtonsActivity.open(workspaceContext())
             })
             box.addView(menuItem("Close", "nav_actions") {})
         }

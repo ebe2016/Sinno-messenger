@@ -585,6 +585,13 @@ class SettingsActivity : Activity() {
         }
         InfoMode.mark(lockSw, "lock_screen")
         fl.addView(lockSw)
+        // A073 (2026-12-11): extra floating buttons (also opened by a long press on the floating icon)
+        fl.addView(UiKit.sectionHeading(this, "Floating buttons"))
+        fl.addView(UiKit.label(this, "Extra buttons inside WhatsApp chats, the chat list, the home screen or other apps.",
+            0.85f, false, UiKit.MUTED))
+        val fbBtn = UiKit.button(this, "Floating buttons…", primary = false) { FloatButtonsActivity.open(this) }
+        InfoMode.mark(fbBtn, "fb_settings")
+        fl.addView(fbBtn)
         fl.addView(UiKit.label(this,
             "Android will not draw the floating icon over the lock screen on this phone. When this is on, a notification on the lock screen opens a SINNO panel there (status, pause, sleep, auto-reply). Anyone holding the phone could pause or wake the AI. Customer messages are never shown on the lock screen.",
             0.85f, false, UiKit.MUTED))
