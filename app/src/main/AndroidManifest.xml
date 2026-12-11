@@ -42,6 +42,9 @@
 
     <!-- ver003: lets the app open chats in WhatsApp / WhatsApp Business -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <!-- A073: find the home-screen app, so floating buttons can be set to show on the home screen -->

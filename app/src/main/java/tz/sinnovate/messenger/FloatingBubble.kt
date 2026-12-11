@@ -62,6 +62,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -149,6 +151,8 @@ class FloatingBubble(
     private val store = ChatStore(host)
     private var embedAct: Activity? = null
     private val main = Handler(Looper.getMainLooper())
+    private var inboxSpeech: TextToSpeech? = null
+    private var stopInboxSpeech: (() -> Unit)? = null
     private val io = Executors.newSingleThreadExecutor()
 
     private var running = false
@@ -1729,6 +1733,7 @@ class FloatingBubble(
                         onOpen = { WaOpen.open(host, o.number, o.pkg, null) },
                         onClear = { store.officerDone(o.key); renderBody() }
                     ))
+                    addReadAloud(b, o.question.ifBlank { o.aiReply })
                     // A064: open the chat, draft a reply (AI, you edit) or resolve the escalation
                     if (barShown) b.addView(inboxActions(o.name,
                         "Open chat" to { WaOpen.open(host, o.number, o.pkg, null) },
@@ -1750,6 +1755,7 @@ class FloatingBubble(
                         onOpen = { ManualReplyWatch.open(host, ch) },
                         onClear = { store.noteAnswered(ch.key); renderBody() }
                     ))
+                    addReadAloud(b, ch.pending.lastOrNull()?.text.orEmpty())
                     // A064: open the chat, review an AI draft, or mark it handled
                     if (barShown && unanswered) b.addView(inboxActions(ch.name,
                         "Open chat" to { ManualReplyWatch.open(host, ch) },
@@ -1774,6 +1780,89 @@ class FloatingBubble(
             else -> renderQuick(b)
         }
         applyInfoChrome()
+    }
+
+    private fun addReadAloud(b: LinearLayout, message: String) {
+        val spokenText = message.trim()
+        if (spokenText.isEmpty()) return
+
+        val label = "Read aloud"
+        lateinit var button: TextView
+        val stop: () -> Unit = {
+            val engine = inboxSpeech
+            inboxSpeech = null
+            stopInboxSpeech = null
+            engine?.stop()
+            engine?.shutdown()
+            button.text = label
+        }
+        button = pill(label, false) {
+            if (!InfoMode.on) {
+                val wasReading = stopInboxSpeech === stop
+                stopInboxSpeech?.invoke()
+                if (!wasReading) {
+                    stopInboxSpeech = stop
+                    button.text = "Stop reading"
+                    inboxSpeech = TextToSpeech(host.applicationContext) { status ->
+                        main.post {
+                            if (stopInboxSpeech === stop) {
+                                val engine = inboxSpeech
+                                if (status == TextToSpeech.SUCCESS && engine != null) {
+                                    speakInboxMessage(engine, spokenText) { failed ->
+                                        if (stopInboxSpeech === stop) {
+                                            stop()
+                                            if (failed) toast("Could not read this message aloud.")
+                                        }
+                                    }
+                                } else {
+                                    stop()
+                                    toast("Android text-to-speech is unavailable.")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        button.minHeight = dp(48)
+        button.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                if (stopInboxSpeech === stop) stop()
+            }
+        })
+        b.addView(button)
+    }
+
+    private fun speakInboxMessage(engine: TextToSpeech, message: String, finished: (Boolean) -> Unit) {
+        val lastId = "inbox-message-end"
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String) = Unit
+            override fun onDone(utteranceId: String) {
+                if (utteranceId == lastId) main.post { finished(false) }
+            }
+            @Suppress("DEPRECATION")
+            override fun onError(utteranceId: String) {
+                main.post { finished(true) }
+            }
+        })
+
+        val limit = TextToSpeech.getMaxSpeechInputLength()
+        var start = 0
+        while (start < message.length) {
+            var end = minOf(start + limit, message.length)
+            if (end < message.length) {
+                val boundary = message.substring(start, end).indexOfLast { it.isWhitespace() }
+                if (boundary > 0) end = start + boundary + 1
+                if (Character.isHighSurrogate(message[end - 1])) end--
+            }
+            val id = if (end == message.length) lastId else "inbox-message-$start"
+            if (engine.speak(message.substring(start, end), TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) {
+                finished(true)
+                return
+            }
+            start = end
+        }
     }
 
     // A064: one row of Inbox buttons under a chat (each ≥48 dp); the last one clears and asks to confirm
