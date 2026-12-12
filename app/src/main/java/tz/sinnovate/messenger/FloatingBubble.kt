@@ -536,8 +536,11 @@ class FloatingBubble(
         val tags = extras.tags
         val area = FloatButtons.mainArea(tags)
         val side = FloatButtons.defaultSide(x, ctx.resources.displayMetrics.widthPixels)
+        // A075: the menu title says what it now holds
         val list = extras.buttons()
         val rows = mutableListOf<Pair<String, () -> Unit>>()
+        // A075: search the whole app (places, chats, messages, courses)
+        rows.add("🔍  Search SINNOGRAM" to { SearchActivity.open(host) })
         if (FloatButtons.canAdd(list.size)) rows.add("＋  New button here" to {
             FloatButtonsActivity.newHere(host, area, FloatButtons.P_MFB, side)
         })
@@ -552,7 +555,7 @@ class FloatingBubble(
                 })
         })
         rows.add("⚙  All floating buttons" to { FloatButtonsActivity.open(host) })
-        extras.menu("Floating buttons", x, y, rows)
+        extras.menu("Search and floating buttons", x, y, rows)
     }
 
     // [A073] Long press on an extra button: edit it, create a button next to it, hide it here, remove it

@@ -7,6 +7,8 @@
  *               (UpdateProgress.installLatest: download with percentage, verify, Android's installer). Progress, errors
  *               (with Retry) and "You're up to date." appear inside the panel; up to date collapses by itself after
  *               2.5 s, Cancel collapses it. Releasing the pull never installs (PullUpdate.Release has no such outcome).
+ *               A075 (2026-12-12): a "🔍 Search settings, chats, messages, courses…" box at the top of the panel opens
+ *               Search SINNOGRAM.
  * Created: 2026-12-10 (A072)
  */
 package tz.sinnovate.messenger
@@ -67,10 +69,29 @@ internal class UpdatePullPanel(
 
     val isHidden: Boolean get() = !open && height == 0 && (layoutParams?.height ?: 0) == 0
 
+    // A075 (2026-12-12): pulling down also shows a search box at the top; tapping it opens 🔍 Search SINNOGRAM
+    private val searchBox = TextView(context).apply {
+        text = "🔍  Search settings, chats, messages, courses…"
+        setTextColor(0xFF5F6B7A.toInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize())
+        minHeight = dp(46)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.WHITE); cornerRadius = dp(23).toFloat(); setStroke(dp(2), 0xFF128C7E.toInt())
+        }
+        isClickable = true; isFocusable = true
+        contentDescription = "Search SINNOGRAM"
+        setOnClickListener { if (!InfoMode.on) { collapse(); SearchActivity.open(installCtx()) } }
+        InfoMode.mark(this, "search_open")
+    }
+
     init {
         setBackgroundColor(0xFFDDF3EC.toInt())          // mint, under the teal header
         clipChildren = true
         contentDescription = "Update panel"
+        content.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(10) })
         content.addView(title)
         content.addView(status)
         content.addView(bar, LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })

@@ -257,6 +257,7 @@
   "scan_confirm_open",
   "scan_hours",
   "scan_include_greeting",
+  "search_recent",
   "settings_only_unattended",
   "settings_order",
   "settings_sort",
@@ -288,5 +289,5 @@
   "work_days_only"
  ],
  "signing_block_sha256": "5e2fab3b90cc978746eaca9b35c3c3f29bedc5cdc7dc6df24873c9c8dbbc6cdf",
- "version_code": 73
+ "version_code": 75
 }

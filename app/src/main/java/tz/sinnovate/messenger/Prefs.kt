@@ -819,6 +819,12 @@ class Prefs(ctx: Context) {
     var cbSvtHookOn: Boolean
         get() = bool("cb_svt_hook_on", false)
         set(v) = put("cb_svt_hook_on", v)
+    // A075 (2026-12-12): last 10 searches of 🔍 Search SINNOGRAM, newest first (one per line)
+    var searchRecent: List<String>
+        get() = str("search_recent", "").split("\n").map { it.trim() }.filter { it.isNotEmpty() }.take(SearchRecent.MAX)
+        set(v) = put("search_recent", v.map { it.replace("\n", " ").trim() }.filter { it.isNotEmpty() }
+            .take(SearchRecent.MAX).joinToString("\n"))
+
     // A073 (2026-12-11): the extra floating buttons (JSON list, see FloatButtons). Backed up with the other settings.
     var fbButtons: String
         get() = str("fb_buttons", "[]")

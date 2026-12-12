@@ -44,6 +44,7 @@ class SettingsActivity : Activity() {
         const val EXTRA_SEARCH = "focus_search"
         const val EXTRA_FILTER = "filter"
         const val EXTRA_START_INSTALL = "start_install"
+        const val EXTRA_HIGHLIGHT = "highlight"   // A075: opened from 🔍 Search – the section blinks after scrolling
 
         // Open Settings and run the existing update check (used by the floating panel gear)
         fun launchCheck(ctx: Context) {
@@ -219,6 +220,10 @@ class SettingsActivity : Activity() {
             pendingSection = null
             intent?.removeExtra(EXTRA_SECTION)
             UiKit.scrollToSection(this, sec)
+            if (intent?.getBooleanExtra(EXTRA_HIGHLIGHT, false) == true) {
+                intent?.removeExtra(EXTRA_HIGHLIGHT)
+                UiKit.flashSection(this, sec)
+            }
         }
         if (pendingSearch) {
             pendingSearch = false

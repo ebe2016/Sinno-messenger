@@ -361,6 +361,20 @@ object UiKit {
         scroll.post { scroll.smoothScrollTo(0, target.top) }
     }
 
+    // A075 (2026-12-12): after a 🔍 Search result scrolls to a section, it blinks twice so you can see it
+    fun flashSection(act: Activity, tag: String) {
+        val target = act.window.decorView.findViewWithTag<View>(tag) ?: return
+        target.postDelayed({
+            target.animate().alpha(0.3f).setDuration(220).withEndAction {
+                target.animate().alpha(1f).setDuration(220).withEndAction {
+                    target.animate().alpha(0.3f).setDuration(220).withEndAction {
+                        target.animate().alpha(1f).setDuration(260).start()
+                    }.start()
+                }.start()
+            }.start()
+        }, 500L)
+    }
+
     // [P003] Basic pieces
     fun label(ctx: Context, s: String, scale: Float = 1f, bold: Boolean = false, color: Int = INK): TextView =
         TextView(ctx).apply {

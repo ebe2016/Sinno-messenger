@@ -183,6 +183,13 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <!-- A075: Search SINNOGRAM (from the floating button and the pull-down box) -->
+        <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
         <!-- A073: Floating buttons (extra floating buttons and their editor) -->
         <activity
             android:name=".FloatButtonsActivity"

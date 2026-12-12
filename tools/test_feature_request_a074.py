@@ -17,7 +17,10 @@ def ok(c, m):
 # [T001] wiring
 ok('android:name=".FeatureRequestActivity"' in MF, "activity in the manifest")
 ok("FeatureRequestActivity.open(this)" in ST and '"suggest_feature"' in ST, "Settings → About button")
-ok('versionName = "A074"' in GR and "versionCode = 74" in GR, "version A074 / 74")
+# A075 (2026-12-12): later versions keep this feature, so the version only has to be A074 or newer
+import re as _re
+_vc = _re.search(r"versionCode = (\d+)", GR)
+ok(_vc is not None and int(_vc.group(1)) >= 74, "version A074 or newer")
 ok('"FEATURE_URL"' in GR and '"FEATURE_TOKEN"' in GR and "SINNOGRAM_FEATURE_URL" in GR, "BuildConfig fields from env")
 ok("secrets.SINNOGRAM_FEATURE_URL" in WF and "secrets.SINNOGRAM_FEATURE_TOKEN" in WF, "workflow passes the secrets")
 ok(not re.search(r"script\.google\.com/macros/s/", FR + FA + GR), "no receiver link written in the source")

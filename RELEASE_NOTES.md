@@ -1,3 +1,23 @@
+A075 – New: 🔍 Search SINNOGRAM. Find any setting, tab, screen, chat, message or course and go straight to it.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Where:
+  - Long-press the floating icon → 🔍 Search SINNOGRAM (the menu is now called "Search and floating buttons").
+  - Pull down the SINNOGRAM screen: a search box now sits at the top of the pull-down panel, above "Check for updates?". Tap it.
+- Results appear while you type, under category headers, best match first:
+  - Places: every Settings section, the tabs (Home, Inbox › Waiting / Officer / Handled, Actions, Posts, Select & Sender, Audience) and screens (Customer buttons, Floating buttons, Suggest a feature, Profile, Import chats), each with its path, e.g. "Settings › Floating icon over WhatsApp". Help texts and Settings synonyms count too ("night" finds Sleep schedule).
+  - Chats and contacts: by name or number (0757…, +255757… or the last digits).
+  - Messages: chats whose saved messages contain the words, with a short piece of the message.
+  - Courses: the live svt.ac.tz courses.
+- Tap a result to go there. A Settings section is scrolled to and blinks twice; a chat opens in WhatsApp; a course opens its page.
+- "‹ Back to results" chip: stays at the top of the screen you landed on for 3 minutes. Tap it to return to the same search and results and pick another; ✕ closes it.
+- Your last 10 searches show when the box is empty (Clear forgets them).
+- New test tools/test_search_a075.py. New setting search_recent; nothing is renamed.
+
+Package id and signing key are unchanged, so this installs over A074. The release file is SINNOGRAM_A075.apk (exactly one APK).
+
 A074 – New: Suggest a feature. Send your ideas for SINNOGRAM straight from the app.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
