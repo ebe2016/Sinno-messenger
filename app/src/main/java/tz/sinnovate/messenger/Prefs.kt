@@ -819,6 +819,25 @@ class Prefs(ctx: Context) {
     var cbSvtHookOn: Boolean
         get() = bool("cb_svt_hook_on", false)
         set(v) = put("cb_svt_hook_on", v)
+    // A074 (2026-12-11): Suggest a feature – shake to start (off until you turn it on), shake strength
+    // (0 firm, 1 normal, 2 light), offer phone screenshots (needs photo access), speech and handwriting language
+    var frShake: Boolean
+        get() = bool("fr_shake", false)
+        set(v) = put("fr_shake", v)
+    var frShakeLevel: Int
+        get() = int("fr_shake_level", 1).coerceIn(0, 2)
+        set(v) = put("fr_shake_level", v.coerceIn(0, 2))
+    var frShotWatch: Boolean
+        get() = bool("fr_shot_watch", false)
+        set(v) = put("fr_shot_watch", v)
+    var frLang: String
+        get() = str("fr_lang", "en")
+        set(v) = put("fr_lang", if (v == "sw") "sw" else "en")
+    // A074: Quick actions rows (JSON, see QuickActionsConfig); "" = the original list
+    var qaRows: String
+        get() = str("qa_rows", "")
+        set(v) = put("qa_rows", v)
+
     // A073 (2026-12-11): the extra floating buttons (JSON list, see FloatButtons). Backed up with the other settings.
     var fbButtons: String
         get() = str("fb_buttons", "[]")

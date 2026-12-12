@@ -271,6 +271,7 @@ class SettingsActivity : Activity() {
         if (requestCode == SavedContact.REQ) Toast.makeText(this,
             if (SavedContact.granted(this)) "Contacts access allowed" else "Contacts access not allowed: SINNO will use the chat title instead",
             Toast.LENGTH_LONG).show()
+        if (requestCode == 7) FeatureGestures.sync(this)   // A074: start watching screenshots once allowed
         if (requestCode == 7) Toast.makeText(this,
             if (ImageUtil.canReadPhotos(this)) "Photo access allowed" else
                 "Photo access not allowed (choose \"Allow all\" if Android asks)", Toast.LENGTH_LONG).show()
@@ -829,6 +830,46 @@ class SettingsActivity : Activity() {
         c.addView(quiet)
         }
 
+        // A074 (2026-12-11): Suggest a feature – open it, shake to start it, offer the phone's own screenshots
+        if (include("about")) {
+            val fr = UiKit.card(this, "Suggest a feature", "💡")
+            fr.tag = "feature"
+            InfoMode.mark(fr, "fr_settings")
+            fr.addView(UiKit.label(this, "Ask for a new SINNOGRAM feature by typing, voice or handwriting, with a screenshot. " +
+                "It goes to the \"11 Feature requests\" tab of the roadmap Google Sheet, or share it with any app.",
+                0.85f, false, UiKit.MUTED))
+            val frOpen = UiKit.button(this, "💡  Suggest a feature") { FeatureRequestActivity.open(this) }
+            InfoMode.mark(frOpen, "fr_settings")
+            fr.addView(frOpen)
+            val shake = UiKit.switch(this, "Shake the phone to suggest a feature (takes a screenshot first)", prefs.frShake) { on ->
+                prefs.frShake = on
+                FeatureGestures.sync(this)
+                if (on && WaAccessibilityService.instance == null) Toast.makeText(this,
+                    "Turn on SINNO accessibility so a shake can attach a screenshot", Toast.LENGTH_LONG).show()
+            }
+            InfoMode.mark(shake, "fr_shake")
+            fr.addView(shake)
+            val strength = UiKit.dropdown(this, (0..2).map { it.toString() to FeatureRequests.shakeLabel(it) },
+                prefs.frShakeLevel.toString()) { prefs.frShakeLevel = it.toInt() }
+            InfoMode.mark(strength, "fr_shake_level")
+            fr.addView(strength)
+            val shots = UiKit.switch(this, "Offer my phone's screenshots (also the three-finger swipe)", prefs.frShotWatch) { on ->
+                prefs.frShotWatch = on
+                if (on && ImageUtil.access(this) != ImageUtil.Access.FULL) requestPermissions(ImageUtil.permissionRequest(), 7)
+                FeatureGestures.sync(this)
+            }
+            InfoMode.mark(shots, "fr_shot_watch")
+            fr.addView(shots)
+            if (prefs.frShotWatch && ImageUtil.access(this) != ImageUtil.Access.FULL) {
+                fr.addView(UiKit.label(this, "Needs photo access with \"Allow all\" so new screenshots can be seen.",
+                    0.85f, true, UiKit.RED))
+            }
+            fr.addView(UiKit.label(this, "Android does not let apps catch a three-finger swipe themselves, so SINNOGRAM " +
+                "watches for the screenshot your phone makes and asks in a notification whether to attach it.",
+                0.8f, false, UiKit.MUTED))
+            c.addView(fr)
+        }
+
         if (include("about")) {
             val about = UiKit.card(this, "About", "ℹ")
             about.tag = "about"
@@ -903,6 +944,7 @@ class SettingsActivity : Activity() {
         "log" -> "activity log refresh clear history sent"
         "profile" -> "profile pin lock backup restore export signature photo security app settings text size window floating sleep ai updates"
         "about" -> "about version sinnogram"
+        "feature" -> "suggest a feature request idea new feature voice speech handwriting screenshot shake three finger google sheet"
         "ai" -> "ai setup provider chatgpt openai claude anthropic gemini google api key model fallback connect " +
             "how the ai should reply prompt persona instructions rules role tone"
         "ai_provider" -> "connect api key openai chatgpt anthropic claude google gemini ai studio disconnect connected paste clipboard model test"

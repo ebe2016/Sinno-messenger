@@ -1,3 +1,22 @@
+A074 – New: Suggest a feature (type, speak or write by hand, with a screenshot), and a ⚙ on Quick actions to add your own actions.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Suggest a feature (Settings → Suggest a feature):
+  - Describe it by typing, by voice (English or Kiswahili), or by handwriting turned into text on the phone (you correct it before adding).
+  - Attach a screenshot, or any picture you choose; remove it if you do not want it.
+  - "Send to the Google Sheet" adds a row to the "11 Feature requests" tab of the SINNOGRAM roadmap sheet (the screenshot goes to a Drive folder). "Share…" sends it to any app.
+  - My requests: your last 50, whether each reached the sheet, Retry, Share and Delete.
+- Gestures (both off until you turn them on in Settings → Suggest a feature):
+  - Shake the phone: SINNOGRAM takes a screenshot of the screen you are on and opens Suggest a feature with it. Choose firm, normal or light. Needs SINNO accessibility for the screenshot.
+  - Phone screenshots (including your phone's three-finger swipe): a notification asks whether to attach the new screenshot. Needs photo access ("Allow all"). Android does not let apps catch a three-finger swipe directly, so this uses the screenshot your phone makes.
+- Quick actions: a ⚙ next to the title opens an editor. Show or hide each row, move rows up or down, add up to 8 actions of your own (SINNO reply, course link, group invite, a customer button, a saved text, Inbox or open SINNOGRAM, each with its own send mode), and restore the original list. "Close" always stays last.
+- The first handwriting use downloads Google's handwriting model once (needs internet); after that it works offline.
+- New tests tools/test_feature_requests_a074.py. New settings fr_shake, fr_shake_level, fr_shot_watch, fr_lang and qa_rows; nothing is renamed.
+
+Package id and signing key are unchanged, so this installs over A073. The release file is SINNOGRAM_A074.apk (exactly one APK).
+
 A073 – New: extra floating buttons. Make up to 6 small round buttons that show up where you choose, for example inside a WhatsApp chat.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

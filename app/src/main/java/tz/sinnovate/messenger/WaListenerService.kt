@@ -105,6 +105,7 @@ class WaListenerService : NotificationListenerService() {
         // Start the floating icon as soon as the service exists so it comes back after a restart
         if (bubble == null) bubble = FloatingBubble(this).also { it.start() }
         LockNotify.sync(this)
+        FeatureGestures.sync(this)   // A074: shake / phone-screenshot watchers, when switched on
         main.post {
             bindActionsFromActive()
             catchUpWaiting("service-start")
@@ -114,6 +115,7 @@ class WaListenerService : NotificationListenerService() {
     override fun onDestroy() {
         bubble?.stop(); bubble = null
         LockNotify.cancel(this)
+        FeatureGestures.stop(this)
         if (instance === this) instance = null
         super.onDestroy()
     }

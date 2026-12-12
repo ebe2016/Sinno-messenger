@@ -590,9 +590,14 @@ class FloatingBubble(
     // [A073] Tap on an extra button: run its action on the open chat, with the button's own send mode
     private fun runFloatButton(b: FloatButtons.Btn) {
         if (InfoMode.on) return
+        runAction(b.action, b.arg, b.send, b.label)
+    }
+
+    // A074: one action of the kinds a floating button or an added Quick actions row can run
+    private fun runAction(action: String, arg: String, send: String, label: String) {
         if (prefs.locked) { toast("SINNOGRAM is locked"); return }
-        val press = FloatButtons.pressSend(b.send, prefs.autoSendScreen)
-        when (b.action) {
+        val press = FloatButtons.pressSend(send, prefs.autoSendScreen)
+        when (action) {
             FloatButtons.A_REPLY -> withOpenChat { screenReply(courseOnly = false, sendOverride = press, notify = true) }
             FloatButtons.A_COURSE -> withOpenChat { screenReply(courseOnly = true, sendOverride = press, notify = true) }
             FloatButtons.A_INVITE -> {
@@ -602,8 +607,8 @@ class FloatingBubble(
                 val now = quickStatus
                 if (now != null && now != before && now.contains("already invited")) toast(now)
             }
-            FloatButtons.A_CUSTOMER -> withOpenChat { sendCustomerButtonHere(b.arg, press) }
-            FloatButtons.A_TEXT -> withOpenChat { sendTextHere(b.arg, press, "Saved text") }
+            FloatButtons.A_CUSTOMER -> withOpenChat { sendCustomerButtonHere(arg, press) }
+            FloatButtons.A_TEXT -> withOpenChat { sendTextHere(arg, press, label.ifBlank { "Saved text" }) }
             FloatButtons.A_INBOX -> { prefs.panelTab = NavShell.TAB_WAITING; openFullScreen() }
             else -> openFullScreen()
         }
@@ -4217,33 +4222,55 @@ class FloatingBubble(
     private fun showQuickActionsSheet() {
         val bar = navBar ?: return
         openSheet("quick_actions", left = false, widthDp = 480, topPx = 0, bottomPx = bar.height) { box ->
-            box.addView(section("Quick actions", GREEN_DARK))
+            // A074: the title has a ⚙ that opens the Quick actions editor (show / hide, order, add actions)
+            val head = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            head.addView(section("Quick actions", GREEN_DARK),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val gear = ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_gear)
+                setColorFilter(GREEN_DARK)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                contentDescription = "Edit the Quick actions menu: show, hide, order and add actions"
+                isClickable = true; isFocusable = true
+                setOnClickListener { if (!InfoMode.on) { closeSheet(); QuickActionsActivity.open(workspaceContext()) } }
+            }
+            InfoMode.mark(gear, "qa_gear")
+            head.addView(gear, LinearLayout.LayoutParams(dp(48), dp(48)))
+            box.addView(head)
             val automatic = prefs.autoSendScreen
-            if (prefs.quickAction("reply")) {
-                box.addView(menuItem(
-                    if (automatic) "Reply with SINNO" else "Draft reply", "reply",
-                    sub = if (automatic) "Writes and sends to the WhatsApp chat" else "Writes a reply for you to send"
-                ) { withOpenChat { screenReply(courseOnly = false) } })
+            for (r in QuickActionsConfig.visible(QuickActionsConfig.parse(prefs.qaRows))) {
+                when (r.id) {
+                    QuickActionsConfig.REPLY -> if (prefs.quickAction("reply")) {
+                        box.addView(menuItem(
+                            if (automatic) "Reply with SINNO" else "Draft reply", "reply",
+                            sub = if (automatic) "Writes and sends to the WhatsApp chat" else "Writes a reply for you to send"
+                        ) { withOpenChat { screenReply(courseOnly = false) } })
+                    }
+                    QuickActionsConfig.COURSE -> if (prefs.quickAction("course")) {
+                        box.addView(menuItem(
+                            "Send course link", "course",
+                            sub = if (automatic) "Sends the relevant course link" else "Prepares a course link for you to send"
+                        ) { withOpenChat { screenReply(courseOnly = true) } })
+                    }
+                    QuickActionsConfig.POST -> box.addView(menuItem("Create post", "nav_actions") {
+                        goTab(NavShell.POSTS)
+                        CampaignWorkspace.createPost(workspaceContext(), ::renderBody)
+                    })
+                    QuickActionsConfig.SENDER -> box.addView(menuItem("Select & Sender", "nav_actions",
+                        sub = "Review saved posts and share to WhatsApp") { goTab(NavShell.COLLECTION) })
+                    QuickActionsConfig.MORE -> box.addView(menuItem("More actions", "compact_more",
+                        sub = "Pause AI, sleep schedule and group tools") { goTab(NavShell.TAB_QUICK) })
+                    QuickActionsConfig.FLOATING -> box.addView(menuItem("Floating buttons", "fb_settings",
+                        sub = "Extra buttons inside WhatsApp chats and other screens") {
+                        FloatButtonsActivity.open(workspaceContext())
+                    })
+                    else -> box.addView(menuItem("${r.icon} ${r.label}".trim(), "qa_custom",
+                        sub = QuickActionsConfig.customSub(r)) { runAction(r.action, r.arg, r.send, r.label) })
+                }
             }
-            if (prefs.quickAction("course")) {
-                box.addView(menuItem(
-                    "Send course link", "course",
-                    sub = if (automatic) "Sends the relevant course link" else "Prepares a course link for you to send"
-                ) { withOpenChat { screenReply(courseOnly = true) } })
-            }
-            box.addView(menuItem("Create post", "nav_actions") {
-                goTab(NavShell.POSTS)
-                CampaignWorkspace.createPost(workspaceContext(), ::renderBody)
-            })
-            box.addView(menuItem("Select & Sender", "nav_actions", sub = "Review saved posts and share to WhatsApp") {
-                goTab(NavShell.COLLECTION)
-            })
-            box.addView(menuItem("More actions", "compact_more", sub = "Pause AI, sleep schedule and group tools") {
-                goTab(NavShell.TAB_QUICK)
-            })
-            box.addView(menuItem("Floating buttons", "fb_settings", sub = "Extra buttons inside WhatsApp chats and other screens") {
-                FloatButtonsActivity.open(workspaceContext())
-            })
             box.addView(menuItem("Close", "nav_actions") {})
         }
     }

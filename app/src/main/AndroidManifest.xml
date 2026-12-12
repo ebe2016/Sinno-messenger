@@ -177,6 +177,15 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <!-- A074: Suggest a feature (typing, voice, handwriting, screenshot) and the Quick actions editor -->
+        <activity
+            android:name=".FeatureRequestActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <activity
+            android:name=".QuickActionsActivity"
+            android:exported="false" />
+
         <!-- A073: Floating buttons (extra floating buttons and their editor) -->
         <activity
             android:name=".FloatButtonsActivity"
