@@ -171,6 +171,12 @@
             android:name=".UnansweredActivity"
             android:exported="false" />
 
+        <!-- A074: Suggest a feature (Settings → About) -->
+        <activity
+            android:name=".FeatureRequestActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <!-- A071: AI rule (Audience → gear → AI rule) -->
         <activity
             android:name=".AiRuleActivity"

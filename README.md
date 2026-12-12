@@ -3,7 +3,7 @@
   Purpose: How to build, install and use SINNO MESSENGER.
   Created: 2026-12-05
 -->
-# SINNOGRAM — A073
+# SINNOGRAM — A074
 
 Android app that reads incoming WhatsApp / WhatsApp Business messages from their notifications
 and replies with the AI you choose: **OpenAI (ChatGPT)**, **Claude (Anthropic)** or **Google Gemini**.
@@ -34,6 +34,9 @@ To build it yourself instead, open this folder in Android Studio and choose *Bui
 5. Turn on **Auto-reply ON**.
 
 Not sure what is missing? SINNOGRAM lists every unfinished step each time you open it (**Finish setting up SINNOGRAM**) with a button that jumps to the right screen. You can run it any time from ⚙ → **Phone permissions → Check setup** or the floating icon menu ☰ → **Check setup**.
+
+## Suggest a feature (A074)
+⚙ Settings → About → **💡 Suggest a feature** sends an idea (optional screenshot) to the "11 Feature requests" tab of the SINNOGRAM roadmap sheet through the Apps Script receiver "SINNOGRAM feature requests". One-time setup on GitHub: repo **Settings → Secrets and variables → Actions** → add `SINNOGRAM_FEATURE_URL` (the web app link ending in `/exec`) and `SINNOGRAM_FEATURE_TOKEN` (the code `setupToken` wrote to the receiver's log), then build again. Without them the screen says "Not set up in this build".
 
 ## Settings views and the 🔔 bell (A034)
 - Under the search box: **View** = List, Cards (drag the card's ⠿ bar down for the next one) or Steps; **Sort** = Default or Unattended first; **Show only unattended**.

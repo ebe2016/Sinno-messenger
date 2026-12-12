@@ -1,3 +1,19 @@
+A074 – New: Suggest a feature. Send your ideas for SINNOGRAM straight from the app.
+
+If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.
+
+What is new:
+- Where: ⚙ Settings → About → 💡 Suggest a feature (Settings search also finds "suggest", "feature", "idea", "feedback").
+- Write your idea (up to 5000 characters). It is kept on this phone while you type, so leaving the screen or a failed send loses nothing.
+- 📎 Add screenshot (optional): pick a picture from the phone; it is made smaller (1600 px) before it is sent. ✖ Remove takes it off.
+- "Include my name and phone" (on by default): your profile name and the phone you signed in with go with the request. Untick to send without them. The app version is always sent.
+- 📨 Send: the idea goes into the "11 Feature requests" tab of the SINNOGRAM roadmap sheet. If it fails, the text stays and Send tries again without making a second copy.
+- Test connection checks that the app can reach the receiver. "Sent from this phone" lists your last 20 ideas with their row number.
+- The receiver link and its secret code are added when the app is built (GitHub secrets SINNOGRAM_FEATURE_URL and SINNOGRAM_FEATURE_TOKEN); they are not in the source code. A build without them shows "Not set up in this build" and Send stays off.
+- No settings are renamed; the draft and the sent list are kept in their own small file. New test tools/test_feature_request_a074.py.
+
+Package id and signing key are unchanged, so this installs over A073. The release file is SINNOGRAM_A074.apk (exactly one APK).
+
 A073 – New: extra floating buttons. Make up to 6 small round buttons that show up where you choose, for example inside a WhatsApp chat.
 
 If Google Play Protect says "App blocked" or "Unsafe app" when you install: tap More details, then Install anyway (or Install without scanning). SINNOGRAM is safe; it is just not from the Play Store.

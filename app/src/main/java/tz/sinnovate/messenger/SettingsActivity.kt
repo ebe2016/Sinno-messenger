@@ -838,6 +838,10 @@ class SettingsActivity : Activity() {
             about.addView(UiKit.label(this,
                 "The assistant that answers WhatsApp customers from the svt.ac.tz knowledge base.",
                 0.85f, false, UiKit.MUTED))
+            // A074: Suggest a feature (sends the idea to the SINNOGRAM roadmap sheet)
+            val suggest = UiKit.button(this, "💡  Suggest a feature", primary = false) { FeatureRequestActivity.open(this) }
+            InfoMode.mark(suggest, "suggest_feature")
+            about.addView(suggest)
             c.addView(about)
         }
 

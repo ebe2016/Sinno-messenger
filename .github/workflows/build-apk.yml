@@ -5,6 +5,7 @@
 #               then B001 … Z999; ver001 … ver017 before that) and attaches it to a
 #               GitHub Release for that version, ready to download on the phone. If the
 #               RELEASES_TOKEN secret exists, also publishes it to the public releases repo.
+#               A074: passes SINNOGRAM_FEATURE_URL / SINNOGRAM_FEATURE_TOKEN secrets to the build (Suggest a feature).
 # Created: 2026-12-05
 name: Build APK
 
@@ -48,6 +49,10 @@ jobs:
 
       # The Android SDK is already installed on GitHub's ubuntu runners (ANDROID_HOME is set)
       - name: Build APK
+        # A074: Suggest a feature receiver link + secret code (repo secrets; empty = the screen says "not set up")
+        env:
+          SINNOGRAM_FEATURE_URL: ${{ secrets.SINNOGRAM_FEATURE_URL }}
+          SINNOGRAM_FEATURE_TOKEN: ${{ secrets.SINNOGRAM_FEATURE_TOKEN }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace

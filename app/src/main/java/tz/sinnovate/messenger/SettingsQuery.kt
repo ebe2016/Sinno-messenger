@@ -34,7 +34,7 @@ object SettingsQuery {
         listOf("tabs", "lists", "waiting", "officer", "clear", "confirm", "answered"),
         listOf("chats", "groups", "ignore", "reply-only", "whatsapp", "business",
             "require my approval for group replies", "pause auto-reply after I reply myself"),
-        listOf("info", "help", "about"),
+        listOf("info", "help", "about", "suggest", "feature", "idea", "feedback", "suggest a feature"),
         listOf("permissions", "notification access", "battery", "background", "display over other apps", "overlay permission"),
         listOf("customers waiting", "unanswered", "waiting", "officer", "new customer"),
         listOf("current rules", "rules"),
